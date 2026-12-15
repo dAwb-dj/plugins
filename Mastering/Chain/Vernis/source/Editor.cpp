@@ -178,6 +178,7 @@ void Editor::applyMode()
 {
     shownMode = plugin.mode();
     const auto& colour = palettes()[(size_t) shownMode];
+    modeBox.setSelectedId (shownMode + 1, juce::dontSendNotification); // le menu suit tout de suite, sans attendre l'attache
     setLookAndFeel (nullptr);
     look = std::make_unique<Look> (colour.theme);
     setLookAndFeel (look.get());
