@@ -1,5 +1,10 @@
 # Vernis changelog
 
+## 0.8.1
+- **Much less distortion when pushed.** The tube stage saturated too early: at the default Drive it already added 1 % distortion at -18 dBFS, and 4 % near 0 dBFS. Drive now has a progressive course: the first quarter is only a trace (0.25 % at -18 dBFS), real saturation comes at the end of the knob. At the default setting, distortion is 12 dB lower at every level.
+- Vari-Mu adds less tube heat as it compresses.
+- Lighter interface: knobs are only redrawn when they move, screen backgrounds and the gain reduction dial are drawn once. While playing: 24 % to 16 % of one core.
+
 ## 0.8.0
 - **Glue style**: VCA (precise and clean, like a console bus compressor) or Vari-Mu (like a tube compressor: the ratio grows with level, gentler on transients, with a touch of tube warmth as it compresses).
 - **Tape**: a mastering tape stage after Push, before the clipper. Rounds off loud peaks, highs first, with a gentle low-end bump and a slight top roll-off. At 0 it is bypassed.

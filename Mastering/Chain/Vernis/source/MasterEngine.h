@@ -321,7 +321,7 @@ public:
         eq.process (f);
         m.glue = glue.process (f);
         // En Vari-Mu, les lampes de la colle chauffent d'autant plus qu'elles compressent : leur couleur passe par l'étage à lampe.
-        tube.advance (glue.tubeStyle() ? std::min (0.5f, 0.06f * m.glue) : 0.0f);
+        tube.advance (glue.tubeStyle() ? std::min (0.15f, 0.018f * m.glue) : 0.0f);
         for (int c = 0; c < 2; ++c)
         {
             auto fine = tubeUp[(size_t) c].process (f[c]);

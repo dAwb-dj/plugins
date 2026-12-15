@@ -21,6 +21,7 @@ class TubeEq
 {
 public:
     static constexpr size_t numBands = 4;
+    static constexpr float fullDrive = 2.5f;
 
     static std::array<Biquad::Coefs, numBands> design (const TubeSettings& t, double rate)
     {
@@ -66,7 +67,9 @@ public:
         const auto k = t.on ? t.amount : 0.0f;
         weight.target = k * t.weight; dip.target = k * t.dip; forward.target = k * t.forward; air.target = k * t.air;
         weightHz.target = t.weightHz; forwardHz.target = t.forwardHz; airHz.target = t.airHz;
-        drive.target = 2.5f * k * t.drive;
+        // Course progressive : le premier quart reste une trace (0,2 % de 2e harmonique à -18 dBFS), la saturation franche
+        // n'arrive qu'en fin de course. Avant 0.8.1, la course était linéaire et le réglage par défaut saturait déjà à 1 %.
+        drive.target = fullDrive * k * t.drive * t.drive;
         level.target = toGain (makeUp (t));
         if (snap) { for (auto* g : { &weight, &weightHz, &dip, &forward, &forwardHz, &air, &airHz, &drive, &level }) g->snap(); refresh(); }
     }

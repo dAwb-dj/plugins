@@ -187,10 +187,6 @@ void NeedleView::paint (juce::Graphics& g)
 {
     const auto& colour = paletteOf (*this);
     const auto area = getLocalBounds().toFloat();
-    shared::style::drawScreen (g, area, colour.theme);
-    juce::Graphics::ScopedSaveState clip (g);
-    g.reduceClipRegion (getLocalBounds().reduced (1));
-
     // Le pivot est sous le cadre : seul l'arc utile se voit.
     const auto pivot = juce::Point<float> (area.getCentreX(), area.getBottom() + area.getHeight() * 0.34f);
     const auto radius = area.getHeight() * 0.98f;
@@ -198,28 +194,40 @@ void NeedleView::paint (juce::Graphics& g)
     // Les premiers dB prennent le plus de place : c'est là que tout se joue.
     const auto angle = [&] (float db) { return spread - 2 * spread * std::pow (juce::jlimit (0.0f, depthDb, db) / depthDb, 0.7f); };
 
-    g.setGradientFill (juce::ColourGradient (colour.emerald.withAlpha (0.20f), pivot, colour.emerald.withAlpha (0.0f), pivot.translated (0, -radius * 1.1f), true));
-    g.fillRect (area);
+    // Fond, halo, arc, graduations et légende ne changent qu'avec le mode : dessinés une fois.
+    backdrop.paint (g, getLocalBounds(), shared::style::keyOf (&colour), [&] (juce::Graphics& l)
+    {
+        shared::style::drawScreen (l, area, colour.theme);
+        juce::Graphics::ScopedSaveState clip (l);
+        l.reduceClipRegion (getLocalBounds().reduced (1));
+        l.setGradientFill (juce::ColourGradient (colour.emerald.withAlpha (0.20f), pivot, colour.emerald.withAlpha (0.0f), pivot.translated (0, -radius * 1.1f), true));
+        l.fillRect (area);
+        juce::Path arc;
+        arc.addCentredArc (pivot.x, pivot.y, radius, radius, 0, -spread, spread, true);
+        l.setColour (colour.moss);
+        l.strokePath (arc, juce::PathStrokeType (1.2f));
+        l.setFont (font (11.0f));
+        for (int db = 0; db <= 20; ++db)
+        {
+            const auto numbered = db == 0 || db == 3 || db == 6 || db == 10 || db == 20;
+            if (! numbered && (db > 10 && db % 5 != 0)) continue;
+            const auto a = angle ((float) db);
+            l.setColour (numbered ? colour.paper : colour.moss.withAlpha (0.6f));
+            l.drawLine ({ pivot.getPointOnCircumference (radius, a), pivot.getPointOnCircumference (radius + (numbered ? 7.0f : 4.0f), a) }, numbered ? 1.5f : 1.0f);
+            if (numbered) l.drawText (juce::String (db), juce::Rectangle<float> (26, 13).withCentre (pivot.getPointOnCircumference (radius + 15, a)), juce::Justification::centred);
+        }
+        l.setColour (colour.moss);
+        l.setFont (font (11.0f));
+        l.drawText ("Gain reduction", area.reduced (10, 7), juce::Justification::topLeft);
+    });
 
-    juce::Path arc;
-    arc.addCentredArc (pivot.x, pivot.y, radius, radius, 0, -spread, spread, true);
-    g.setColour (colour.moss);
-    g.strokePath (arc, juce::PathStrokeType (1.2f));
+    juce::Graphics::ScopedSaveState clip (g);
+    g.reduceClipRegion (getLocalBounds().reduced (1));
     if (needle > 0.05f)
     {
         juce::Path worked;
         worked.addCentredArc (pivot.x, pivot.y, radius, radius, 0, angle (needle), spread, true);
         glow (g, worked, colour.emerald, 2.4f);
-    }
-    g.setFont (font (11.0f));
-    for (int db = 0; db <= 20; ++db)
-    {
-        const auto numbered = db == 0 || db == 3 || db == 6 || db == 10 || db == 20;
-        if (! numbered && (db > 10 && db % 5 != 0)) continue;
-        const auto a = angle ((float) db);
-        g.setColour (numbered ? colour.paper : colour.moss.withAlpha (0.6f));
-        g.drawLine ({ pivot.getPointOnCircumference (radius, a), pivot.getPointOnCircumference (radius + (numbered ? 7.0f : 4.0f), a) }, numbered ? 1.5f : 1.0f);
-        if (numbered) g.drawText (juce::String (db), juce::Rectangle<float> (26, 13).withCentre (pivot.getPointOnCircumference (radius + 15, a)), juce::Justification::centred);
     }
     juce::Path hand;
     hand.startNewSubPath (pivot.getPointOnCircumference (radius * 0.42f, angle (needle)));
@@ -229,9 +237,6 @@ void NeedleView::paint (juce::Graphics& g)
     g.setColour (colour.honey);
     g.setFont (font (13.0f, true));
     g.drawText ((peak < 0.05f ? "0.0" : "-" + juce::String (peak, 1)) + " dB", area.reduced (10, 7), juce::Justification::topRight);
-    g.setColour (colour.moss);
-    g.setFont (font (11.0f));
-    g.drawText ("Gain reduction", area.reduced (10, 7), juce::Justification::topLeft);
 }
 
 //==============================================================================
@@ -256,7 +261,7 @@ void ReductionView::paint (juce::Graphics& g)
 {
     const auto& colour = paletteOf (*this);
     const auto area = getLocalBounds().toFloat();
-    shared::style::drawScreen (g, area, colour.theme);
+    backdrop.paint (g, getLocalBounds(), shared::style::keyOf (&colour), [&] (juce::Graphics& l) { shared::style::drawScreen (l, area, colour.theme); });
     const auto stage = area.withTrimmedTop (22);
     const auto two = names[1].isNotEmpty();
     const auto y = [&] (float db) { return juce::jmap (juce::jlimit (0.0f, depthDb, db), 0.0f, depthDb, stage.getY(), stage.getBottom() - 3); };
@@ -323,7 +328,7 @@ void StereoView::paint (juce::Graphics& g)
 {
     const auto& colour = paletteOf (*this);
     const auto area = getLocalBounds().toFloat();
-    shared::style::drawScreen (g, area, colour.theme);
+    backdrop.paint (g, getLocalBounds(), shared::style::keyOf (&colour), [&] (juce::Graphics& l) { shared::style::drawScreen (l, area, colour.theme); });
     juce::Graphics::ScopedSaveState clip (g);
     g.reduceClipRegion (getLocalBounds());
 
@@ -406,13 +411,13 @@ void TubeView::paint (juce::Graphics& g)
     const auto& colour = paletteOf (*this);
     static const juce::String names[] { "Weight", "Forward", "Air" };
     const auto area = getLocalBounds().toFloat();
-    shared::style::drawScreen (g, area, colour.theme);
+    backdrop.paint (g, getLocalBounds(), shared::style::keyOf (&colour), [&] (juce::Graphics& l) { shared::style::drawScreen (l, area, colour.theme); });
     juce::Graphics::ScopedSaveState clip (g);
     g.reduceClipRegion (getLocalBounds().reduced (1));
     const auto t = processor.readSettings().tube;
 
     // Le filament chauffe avec la saturation.
-    const auto heat = t.on ? juce::jmin (1.0f, t.amount * t.drive * 1.6f) : 0.0f;
+    const auto heat = t.on ? juce::jmin (1.0f, t.amount * t.drive * t.drive * 1.6f) : 0.0f; // suit la course progressive du Drive
     g.setGradientFill (juce::ColourGradient (colour.honey.withAlpha (0.05f + 0.35f * heat), area.getCentreX(), area.getBottom(), colour.honey.withAlpha (0.0f), area.getCentreX(), area.getY(), false));
     if (heat > 0) g.fillRect (area);
 

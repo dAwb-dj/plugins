@@ -21,11 +21,11 @@ public:
 
     void paint (juce::Graphics& g) override
     {
-        const auto& theme = *this->theme;
+        const auto& look = *theme;
         const auto area = getLocalBounds().toFloat().reduced (0.5f);
-        g.setColour (theme.night.withAlpha (0.7f));
+        g.setColour (look.night.withAlpha (0.7f));
         g.fillRoundedRectangle (area, 6);
-        g.setColour (theme.seam);
+        g.setColour (look.seam);
         g.drawRoundedRectangle (area, 6, 1);
         const auto each = area.getWidth() / (float) juce::jmax (1, names.size());
         g.setFont (font (12.0f, true));
@@ -34,10 +34,10 @@ public:
             const auto cell = area.withX (area.getX() + each * (float) i).withWidth (each);
             if (i == selected)
             {
-                g.setColour (theme.accent);
+                g.setColour (look.accent);
                 g.fillRoundedRectangle (cell.reduced (2), 4.5f);
             }
-            g.setColour (i == selected ? theme.night : i == hovered ? theme.text : theme.soft);
+            g.setColour (i == selected ? look.night : i == hovered ? look.text : look.soft);
             g.drawText (names[i], cell, juce::Justification::centred);
         }
     }

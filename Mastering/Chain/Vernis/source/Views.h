@@ -99,6 +99,7 @@ public:
     void paint (juce::Graphics&) override;
 
 private:
+    shared::style::Layer backdrop; // le fond de l'écran, redessiné seulement quand le mode change
     static constexpr float depthDb = 20;
     float needle = 0, peak = 0;
     juce::int64 shown = -1;
@@ -113,6 +114,7 @@ public:
     void paint (juce::Graphics&) override;
 
 private:
+    shared::style::Layer backdrop; // le fond de l'écran, redessiné seulement quand le mode change
     static constexpr float depthDb = 12;
     std::array<juce::String, 2> names;
     std::array<std::array<float, 2>, 120> history {};
@@ -130,6 +132,7 @@ public:
     void paint (juce::Graphics&) override;
 
 private:
+    shared::style::Layer backdrop; // le fond de l'écran, redessiné seulement quand le mode change
     static constexpr int dots = 1400;
     Processor& processor;
     float correlation = 1;
@@ -152,6 +155,7 @@ public:
     void mouseUp (const juce::MouseEvent&) override;
 
 private:
+    shared::style::Layer backdrop; // le fond de l'écran, redessiné seulement quand le mode change
     static constexpr float rangeDb = 9;
     static constexpr const char* hz[] { id::weightHz, id::forwardHz, id::tubeAirHz };
     static constexpr const char* db[] { id::weight, id::forward, id::tubeAir };

@@ -66,7 +66,7 @@ private:
     TubeView tubeView;
     LoudnessView loudness;
     std::array<std::unique_ptr<Knob>, 4> eqKnobs;
-    Knob input, cut, threshold, ratio, attack, release, mono, widthMid, widthHigh, open, dose, weight, dip, forward, tubeAir, drive, clip, tape, push, ceiling, limitRelease;
+    Knob input, cut, threshold, ratio, attack, release, mono, widthMid, widthHigh, open, dose, weight, dip, forward, tubeAir, drive, tape, clip, push, ceiling, limitRelease;
     shared::style::Choice glueStyle;
 
     juce::TextButton automatic, undo { "Undo Auto Mode" }, calibrate, resetMeasure { "Reset" };

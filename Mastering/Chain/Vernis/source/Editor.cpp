@@ -26,6 +26,7 @@ Knob::Knob (Processor& p, const char* name, const char* title, const char* help)
 {
     slider.setColour (juce::Slider::textBoxOutlineColourId, juce::Colours::transparentBlack);
     slider.setTextBoxStyle (juce::Slider::TextBoxBelow, false, 70, 18);
+    setBufferedToImage (true); // un bouton ne se redessine que quand il bouge, pas quand un écran voisin s'anime
     slider.setTooltip (fr (help));
     slider.setTitle (fr (title));
     auto* parameter = p.state.getParameter (name);
