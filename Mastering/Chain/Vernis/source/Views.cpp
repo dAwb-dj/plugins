@@ -561,7 +561,7 @@ void LoudnessView::paint (juce::Graphics& g)
         g.setColour (colour.paper);
         g.fillPath (diamond);
     }
-    flag (target, "Target " + juce::String (target, 1), colour.paper);
+    flag (target, juce::String (juce::CharPointer_UTF8 ("\xe2\x97\x82 Target ")) + juce::String (target, 1) + juce::String (juce::CharPointer_UTF8 (" \xe2\x96\xb8")), colour.paper); // les flèches disent qu'on peut la glisser
 
     const auto row = area.withTop (area.getBottom() - 40).withHeight (40);
     const auto cell = row.getWidth() / 4;

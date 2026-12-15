@@ -173,7 +173,10 @@ private:
 class LoudnessView final : public juce::Component, public juce::SettableTooltipClient
 {
 public:
-    explicit LoudnessView (Processor& p) : processor (p) {}
+    explicit LoudnessView (Processor& p) : processor (p)
+    {
+        setTooltip ("Target loudness for the whole track: drag the white marker, or click on the meter. Your choice; the mode does not change it.");
+    }
     /** Résumé de ce qui est affiché : l'interface ne redessine que s'il change. */
     juce::int64 state() const;
     void paint (juce::Graphics&) override;

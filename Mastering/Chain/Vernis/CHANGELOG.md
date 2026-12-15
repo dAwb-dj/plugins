@@ -1,5 +1,8 @@
 # Vernis changelog
 
+## 0.7.1
+- The loudness target is easier to find: arrows on its marker and a tooltip. The target is always yours: modes never change it.
+
 ## 0.7.0
 - **Electro modes**: Com / WGM, Mainstage, House and Techno, measured on 357 electronic tracks. Mainstage aims louder and wider, House and Techno keep more low end and more dynamics.
 
