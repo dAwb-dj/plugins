@@ -1,5 +1,5 @@
 # Version shown in the plugin header and reported to the host.
-set(PLUGIN_VERSION 0.2.2)
+set(PLUGIN_VERSION 0.2.3)
 
 # Deux variantes du même code, car Logic Pro range les effets pilotés en MIDI à part :
 #   Ressac       effet audio classique   (modes Sync et Audio)

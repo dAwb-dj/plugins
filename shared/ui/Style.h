@@ -193,7 +193,10 @@ public:
     /** Toujours sous la case, sans défiler jusqu'au choix en cours, avec des lignes hautes : le clic tombe où on vise. */
     juce::PopupMenu::Options getOptionsForComboBoxPopupMenu (juce::ComboBox& box, juce::Label&) override
     {
-        return juce::PopupMenu::Options().withTargetComponent (&box).withMinimumWidth (box.getWidth()).withMaximumNumColumns (1)
+        // Dessiné dans la fenêtre du plugin et non dans une fenêtre à part : dans Logic, une fenêtre à part
+        // mangeait le premier clic pour prendre le focus, et le choix tombait à côté ou pas du tout.
+        return juce::PopupMenu::Options().withTargetComponent (&box).withParentComponent (box.getTopLevelComponent())
+            .withMinimumWidth (box.getWidth()).withMaximumNumColumns (1)
             .withStandardItemHeight (26).withPreferredPopupDirection (juce::PopupMenu::Options::PopupDirection::downwards);
     }
 
