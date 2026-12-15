@@ -28,35 +28,62 @@ WaveView::WaveView (Processor& p) : processor (p), length (parameter (p, id::len
     startTimerHz (30);
 }
 
+// Ce que montre la vue : rien de neuf (lecture arrêtée, réglages immobiles), rien à redessiner.
+juce::int64 WaveView::state() const
+{
+    auto key = shared::style::keyOf (processor.playhead.load (std::memory_order_relaxed),
+                                     processor.state.getRawParameterValue (id::curve)->load(),
+                                     processor.state.getRawParameterValue (id::length)->load(),
+                                     processor.state.getRawParameterValue (id::mix)->load());
+    for (const auto& s : processor.scope) key = key * 1099511628211LL + (juce::int64) std::hash<float>{} (s.load (std::memory_order_relaxed));
+    return key;
+}
+
+void WaveView::timerCallback()
+{
+    if (! isVisible()) return; // l'éditeur n'existe que fenêtre ouverte
+    if (const auto now = state(); now != shown) { shown = now; repaint(); }
+}
+
 void WaveView::paint (juce::Graphics& g)
 {
-    shared::style::drawScreen (g, getLocalBounds().toFloat(), theme);
+    screen.paint (g, getLocalBounds(), 0, [&] (juce::Graphics& s) { shared::style::drawScreen (s, getLocalBounds().toFloat(), theme); });
     const auto area = getLocalBounds().toFloat().reduced (12.0f);
-    const auto curve = (int) processor.state.getRawParameterValue (id::curve)->load();
+    const auto curveIndex = (int) processor.state.getRawParameterValue (id::curve)->load();
     const auto l = processor.state.getRawParameterValue (id::length)->load();
     const auto m = processor.state.getRawParameterValue (id::mix)->load();
 
+    // Le gain de la courbe ne change qu'avec les réglages : calculé une fois par case, pas une fois par case et par image.
     const auto w = area.getWidth() / (float) Processor::scopeSize;
     juce::Path before, after;
+    before.preallocateSpace (Processor::scopeSize * 5 * 3); after.preallocateSpace (Processor::scopeSize * 5 * 3);
+    if (curveIndex != gainsCurve || ! juce::approximatelyEqual (l, lengthFor) || ! juce::approximatelyEqual (m, mixFor))
+    {
+        gainsCurve = curveIndex; lengthFor = l; mixFor = m;
+        for (int i = 0; i < Processor::scopeSize; ++i)
+            gains[(size_t) i] = 1.0f - m * (1.0f - curveGain (curveIndex, (float) i / (float) Processor::scopeSize / l));
+    }
     for (int i = 0; i < Processor::scopeSize; ++i)
     {
         const auto peak = juce::jmin (1.0f, processor.scope[(size_t) i].load (std::memory_order_relaxed));
-        const auto gain = 1.0f - m * (1.0f - curveGain (curve, (float) i / (float) Processor::scopeSize / l));
         const auto add = [&] (juce::Path& path, float level)
         { const auto h = level * area.getHeight(); path.addRectangle (area.getX() + (float) i * w, area.getCentreY() - h * 0.5f, w, h); };
         add (before, peak);
-        add (after, peak * gain);
+        add (after, peak * gains[(size_t) i]);
     }
     g.setColour (theme.seam);
     g.fillPath (before);
     g.setColour (theme.accent.withAlpha (0.45f));
     g.fillPath (after);
 
-    shared::style::glow (g, curvePath (curve, area, l, m), theme.accent, 2.5f);
-    g.setColour (theme.accent.withAlpha (0.30f));
-    g.fillEllipse (juce::Rectangle<float> (20.0f, 20.0f).withCentre ({ area.getX() + l * area.getWidth(), area.getY() }));
-    g.setColour (theme.text);
-    g.fillEllipse (juce::Rectangle<float> (11.0f, 11.0f).withCentre ({ area.getX() + l * area.getWidth(), area.getY() }));
+    curve.paint (g, getLocalBounds(), shared::style::keyOf (curveIndex, l, m), [&] (juce::Graphics& c)
+    {
+        shared::style::glow (c, curvePath (curveIndex, area, l, m), theme.accent, 2.5f);
+        c.setColour (theme.accent.withAlpha (0.30f));
+        c.fillEllipse (juce::Rectangle<float> (20.0f, 20.0f).withCentre ({ area.getX() + l * area.getWidth(), area.getY() }));
+        c.setColour (theme.text);
+        c.fillEllipse (juce::Rectangle<float> (11.0f, 11.0f).withCentre ({ area.getX() + l * area.getWidth(), area.getY() }));
+    });
 
     if (const auto phase = processor.playhead.load (std::memory_order_relaxed); phase >= 0.0f)
     {
@@ -184,6 +211,7 @@ Editor::Editor (Processor& p)
       triggerAttachment (parameter (p, id::trigger), [this] (float v) { updateTrigger (v < 0.5f); })
 {
     setLookAndFeel (&look);
+    setOpaque (true);
     if (! Processor::isMidiVariant) threshold = std::make_unique<Knob> (p, id::threshold, "Threshold");
 
     for (juce::Component* c : std::initializer_list<juce::Component*> { &presetBar, &wave, &grid, &sync, &external, &rate, &details, &mix, &length, &attack, &meters })
@@ -225,15 +253,19 @@ void Editor::showDetails (bool show)
 
 void Editor::paint (juce::Graphics& g)
 {
-    shared::style::drawBackground (g, getLocalBounds().toFloat(), theme);
-    // Emblème : le creux, puis la remontée.
-    juce::Path tide;
-    tide.startNewSubPath (0.0f, 0.1f);
-    tide.cubicTo (0.22f, 0.1f, 0.12f, 0.9f, 0.34f, 0.9f);
-    tide.cubicTo (0.68f, 0.9f, 0.62f, 0.1f, 1.0f, 0.1f);
-    shared::style::drawHeader (g, header.toFloat(), theme, "Ressac",
-                               Processor::isMidiVariant ? juce::String ("MIDI sidechain") : juce::String ("Rhythmic sidechain"), tide, JucePlugin_VersionString);
-    for (auto& card : cards) shared::style::drawCard (g, card.toFloat(), theme);
+    // Le décor ne bouge jamais : dessiné une fois, puis recopié sous les vues qui se rafraîchissent.
+    background.paint (g, getLocalBounds(), shared::style::keyOf ((int) cards.size()), [this] (juce::Graphics& b)
+    {
+        shared::style::drawBackground (b, getLocalBounds().toFloat(), theme);
+        // Emblème : le creux, puis la remontée.
+        juce::Path tide;
+        tide.startNewSubPath (0.0f, 0.1f);
+        tide.cubicTo (0.22f, 0.1f, 0.12f, 0.9f, 0.34f, 0.9f);
+        tide.cubicTo (0.68f, 0.9f, 0.62f, 0.1f, 1.0f, 0.1f);
+        shared::style::drawHeader (b, header.toFloat(), theme, "Ressac",
+                                   Processor::isMidiVariant ? juce::String ("MIDI sidechain") : juce::String ("Rhythmic sidechain"), tide, JucePlugin_VersionString);
+        for (auto& card : cards) shared::style::drawCard (b, card.toFloat(), theme);
+    });
 }
 
 void Editor::resized()

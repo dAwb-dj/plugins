@@ -23,8 +23,14 @@ public:
     void mouseDoubleClick (const juce::MouseEvent&) override;
 
 private:
-    void timerCallback() override { if (isShowing()) repaint(); }
+    void timerCallback() override;
+    juce::int64 state() const;
     Processor& processor;
+    shared::style::Layer screen, curve;
+    juce::int64 shown = 0;
+    std::array<float, Processor::scopeSize> gains {};
+    int gainsCurve = -1;
+    float lengthFor = -1, mixFor = -1;
     juce::RangedAudioParameter &length, &mix;
     float startLength = 1, startMix = 1;
 };
@@ -82,6 +88,7 @@ private:
     shared::style::Meters meters;
     juce::Rectangle<int> header;
     std::vector<juce::Rectangle<int>> cards;
+    shared::style::Layer background;
     juce::AudioProcessorValueTreeState::ComboBoxAttachment rateAttachment;
     juce::AudioProcessorValueTreeState::ButtonAttachment bandAttachment;
     juce::ParameterAttachment triggerAttachment;
