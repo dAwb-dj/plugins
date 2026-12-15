@@ -17,8 +17,12 @@ void ToneView::tick (float sibReduction)
         work[(size_t) i] = 0.5f * (processor.scope[0][at].load (std::memory_order_relaxed) + processor.scope[1][at].load (std::memory_order_relaxed));
     }
     std::fill (work.begin() + size, work.end(), 0.0f);
-    window.multiplyWithWindowingTable (work.data(), (size_t) size);
-    fft.performFrequencyOnlyForwardTransform (work.data(), true);
+    // Silence : le spectre d'un signal nul est nul, inutile de le calculer.
+    if (std::any_of (work.begin(), work.begin() + size, [] (float x) { return std::abs (x) > 0.0f; }))
+    {
+        window.multiplyWithWindowingTable (work.data(), (size_t) size);
+        fft.performFrequencyOnlyForwardTransform (work.data(), true);
+    }
 
     const auto rate = juce::jmax (8000.0, processor.getSampleRate());
     const auto points = (int) spectrum.size();
@@ -32,7 +36,17 @@ void ToneView::tick (float sibReduction)
         auto& s = spectrum[(size_t) i];
         s = db > s ? db + 0.4f * (s - db) : db + 0.9f * (s - db);
     }
-    repaint();
+    // Spectre au quart de point près, de-esser, réglages et survol : sans changement, pas de dessin.
+    auto key = shared::style::keyOf (hovered, held, sib > 0.1f ? juce::roundToInt (sib * 20.0f) : 0, settingsKey());
+    for (const auto v : spectrum) key = key * 1099511628211LL + juce::roundToInt (juce::jlimit (-84.0f, -6.0f, v) * 4.0f);
+    if (key != shown) { shown = key; repaint(); }
+}
+
+juce::int64 ToneView::settingsKey() const
+{
+    auto key = shared::style::keyOf (value (id::cleanOn), value (id::cut), value (id::toneOn), value (id::sib), value (id::sibHz), rate(), getWidth());
+    for (int b = 0; b < 4; ++b) key = key * 1099511628211LL + shared::style::keyOf (value (id::eqHz[b]), value (id::eqDb[b]));
+    return key;
 }
 
 float ToneView::curveDb (float hz) const
@@ -54,24 +68,26 @@ void ToneView::paint (juce::Graphics& g)
 {
     static const juce::String names[] { "Body", "Mud", "Presence", "Highs", "De-ess" };
     const auto area = getLocalBounds().toFloat();
-    drawStage (g, area);
     const auto on = value (id::toneOn) > 0.5f;
-
-    g.setFont (font (11.0f));
-    for (const auto& [hz, text] : { std::pair { 100.0f, "100" }, { 200.0f, "200" }, { 500.0f, "500" }, { 1000.0f, "1k" }, { 2000.0f, "2k" }, { 5000.0f, "5k" }, { 10000.0f, "10k" } })
+    grid.paint (g, getLocalBounds(), 0, [&] (juce::Graphics& l)
     {
-        g.setColour (colour::panel);
-        g.fillRect (toX (hz), 0.0f, 1.0f, area.getHeight());
-        g.setColour (colour::mauve.withAlpha (0.7f));
-        g.drawText (text, juce::Rectangle<float> (toX (hz) + 4, area.getBottom() - 16, 40, 14), juce::Justification::centredLeft);
-    }
-    for (const auto db : { -10.0f, 0.0f, 10.0f })
-    {
-        g.setColour (juce::exactlyEqual (db, 0.0f) ? colour::seam : colour::panel);
-        g.fillRect (0.0f, toY (db), area.getWidth(), 1.0f);
-        g.setColour (colour::mauve.withAlpha (0.7f));
-        g.drawText ((db > 0 ? "+" : "") + juce::String ((int) db), juce::Rectangle<float> (area.getRight() - 28, toY (db) - 14, 24, 14), juce::Justification::centredRight);
-    }
+        drawStage (l, area);
+        l.setFont (font (11.0f));
+        for (const auto& [hz, text] : { std::pair { 100.0f, "100" }, { 200.0f, "200" }, { 500.0f, "500" }, { 1000.0f, "1k" }, { 2000.0f, "2k" }, { 5000.0f, "5k" }, { 10000.0f, "10k" } })
+        {
+            l.setColour (colour::panel);
+            l.fillRect (toX (hz), 0.0f, 1.0f, area.getHeight());
+            l.setColour (colour::mauve.withAlpha (0.7f));
+            l.drawText (text, juce::Rectangle<float> (toX (hz) + 4, area.getBottom() - 16, 40, 14), juce::Justification::centredLeft);
+        }
+        for (const auto db : { -10.0f, 0.0f, 10.0f })
+        {
+            l.setColour (juce::exactlyEqual (db, 0.0f) ? colour::seam : colour::panel);
+            l.fillRect (0.0f, toY (db), area.getWidth(), 1.0f);
+            l.setColour (colour::mauve.withAlpha (0.7f));
+            l.drawText ((db > 0 ? "+" : "") + juce::String ((int) db), juce::Rectangle<float> (area.getRight() - 28, toY (db) - 14, 24, 14), juce::Justification::centredRight);
+        }
+    });
 
     juce::Path fill;
     fill.startNewSubPath (0, area.getBottom());
@@ -84,17 +100,43 @@ void ToneView::paint (juce::Graphics& g)
 
     const auto cutting = value (id::cleanOn) > 0.5f;
     const auto share = value (id::sib), sibHz = value (id::sibHz);
-    const auto now = DeEsser::response (rate(), sibHz, sib), most = DeEsser::response (rate(), sibHz, DeEsser::depth (share));
+    // La courbe et la limite du de-esser ne dépendent que des réglages : calculées une fois, filtres conçus une fois par point
+    // de réglage et non une fois par pixel. Seule la part creusée en direct est refaite à chaque image.
+    if (const auto key = settingsKey(); key != curveKey)
+    {
+        curveKey = key;
+        const auto r = rate();
+        std::array<Biquad::Coefs, 6> filters;
+        auto count = 0;
+        if (cutting) for (const auto q : cutQ) filters[(size_t) count++] = Biquad::highPass (r, value (id::cut), q);
+        if (on) for (int b = 0; b < 4; ++b) filters[(size_t) count++] = eqCoefs (b, r, value (id::eqHz[b]), value (id::eqDb[b]));
+        const auto most = DeEsser::response (r, sibHz, DeEsser::depth (share));
+        curveDbs.clear(); losses.clear(); hzs.clear();
+        for (float x = 0; x <= area.getWidth(); x += 2)
+        {
+            const auto hz = toHz (x);
+            double db = 0;
+            for (int f = 0; f < count; ++f) db += Biquad::responseDb (filters[(size_t) f], r, hz);
+            hzs.push_back (hz); curveDbs.push_back ((float) db); losses.push_back ((float) Biquad::responseDb (most, r, hz));
+        }
+    }
+    const auto now = DeEsser::response (rate(), sibHz, sib);
+    const auto digs = sib > 0.1f;
     juce::Path curve, removed, limit;
     std::vector<juce::Point<float>> under;
     auto digging = false;
-    for (float x = 0; x <= area.getWidth(); x += 2)
+    auto x = 0.0f;
+    for (size_t i = 0; i < curveDbs.size(); ++i, x += 2)
     {
-        const auto hz = toHz (x), db = curveDb (hz);
+        const auto hz = hzs[i], db = curveDbs[i];
         const auto add = [&] (juce::Path& p, float v, bool first) { const juce::Point<float> at { x, juce::jlimit (-4.0f, area.getBottom() + 4, toY (v)) }; if (first) p.startNewSubPath (at); else p.lineTo (at); };
-        add (curve, db, x <= 0); add (removed, db, x <= 0);
-        under.push_back ({ x, juce::jlimit (-4.0f, area.getBottom() + 4, toY (db + (float) Biquad::responseDb (now, rate(), hz))) });
-        if (const auto loss = (float) Biquad::responseDb (most, rate(), hz); loss < -0.15f) { add (limit, db + loss, ! digging); digging = true; }
+        add (curve, db, x <= 0);
+        if (digs)
+        {
+            add (removed, db, x <= 0);
+            under.push_back ({ x, juce::jlimit (-4.0f, area.getBottom() + 4, toY (db + (float) Biquad::responseDb (now, rate(), hz))) });
+        }
+        if (const auto loss = losses[i]; loss < -0.15f) { add (limit, db + loss, ! digging); digging = true; }
     }
     for (auto p = under.rbegin(); p != under.rend(); ++p) removed.lineTo (*p);
     removed.closeSubPath();
@@ -103,7 +145,7 @@ void ToneView::paint (juce::Graphics& g)
         g.reduceClipRegion (getLocalBounds());
         // Le trait fin : jusqu'où le de-esser peut creuser. La zone pleine : ce qu'il creuse en ce moment.
         if (cutting) { g.setColour (colour::honey.withAlpha (0.45f)); g.strokePath (limit, juce::PathStrokeType (1.2f)); }
-        if (sib > 0.1f) { g.setColour (colour::honey.withAlpha (0.55f)); g.fillPath (removed); }
+        if (digs) { g.setColour (colour::honey.withAlpha (0.55f)); g.fillPath (removed); }
         glow (g, curve, on ? colour::rose : colour::mauve, 2.0f);
     }
 
@@ -172,7 +214,15 @@ void VoiceView::push (float before, float after)
 {
     history[head] = { shared::toDb (before), shared::toDb (after) };
     head = (head + 1) % history.size();
-    repaint();
+    // Hauteurs des barres au pixel près et seuil de la gate : un silence qui défile ne change rien à l'image.
+    const auto y = [this] (float db) { return juce::roundToInt (juce::jlimit (floorDb, 0.0f, db) * (float) getHeight() / -floorDb); };
+    auto key = shared::style::keyOf (processor.state.getRawParameterValue (id::gate)->load(), processor.state.getRawParameterValue (id::cleanOn)->load());
+    for (size_t i = 0; i < history.size(); ++i)
+    {
+        const auto& h = history[(head + i) % history.size()];
+        key = key * 1099511628211LL + y (h.before) * 4099 + y (h.after);
+    }
+    if (key != shown) { shown = key; repaint(); }
 }
 
 void VoiceView::paint (juce::Graphics& g)
@@ -208,7 +258,9 @@ void ReductionView::push (float db)
     // L'aiguille part vite et revient doucement, comme un vrai cadran.
     needle += (db > needle ? 0.5f : 0.14f) * (db - needle);
     peak = juce::jmax (db, peak * 0.96f);
-    repaint();
+    // Aiguille au centième de dB et valeur affichée au dixième : sans changement, pas de dessin.
+    const auto key = shared::style::keyOf (juce::roundToInt (needle * 100.0f), juce::roundToInt (peak * 10.0f));
+    if (key != shown) { shown = key; repaint(); }
 }
 
 void ReductionView::paint (juce::Graphics& g)
@@ -265,7 +317,9 @@ void ReductionView::paint (juce::Graphics& g)
 void ShineView::tick()
 {
     for (size_t b = 0; b < 5; ++b) shown[b] += 0.4f * (processor.bandsDb[b].load (std::memory_order_relaxed) - shown[b]);
-    repaint();
+    auto key = 0LL;
+    for (const auto v : shown) key = key * 1099511628211LL + juce::roundToInt (juce::jlimit (-rangeDb, rangeDb, v) * 8.0f);
+    if (key != drawn) { drawn = key; repaint(); }
 }
 
 void ShineView::paint (juce::Graphics& g)
@@ -298,7 +352,10 @@ void LevelView::tick()
     const auto in = processor.before.momentary();
     const float now[] { in > silence ? in + value (id::input) : silence, processor.after.momentary() };
     for (size_t i = 0; i < 2; ++i) shown[i] = juce::jmax (now[i], shown[i] - 1.2f);
-    repaint();
+    // Segments d'un dB : sans changement, pas de dessin.
+    auto key = 0LL;
+    for (const auto v : shown) key = key * 4099 + (juce::int64) std::ceil (juce::jlimit (low - 1.0f, high + 1.0f, v));
+    if (key != drawn) { drawn = key; repaint(); }
 }
 
 void LevelView::paint (juce::Graphics& g)

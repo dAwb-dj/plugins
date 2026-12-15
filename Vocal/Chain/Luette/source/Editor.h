@@ -28,6 +28,7 @@ struct Stage final : juce::Component
     void resized() override { title.setBounds (12, 8, getWidth() - 24, 22); }
     void paint (juce::Graphics&) override;
     juce::ToggleButton title;
+    shared::style::Layer card;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> attachment;
 };
 
@@ -63,6 +64,8 @@ private:
     juce::TextButton mix, fit, original;
     juce::Rectangle<int> header, bar, adviceArea;
     float averageReduction = 0;
+    juce::int64 shownAdvice = 0;
+    shared::style::Layer background;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (Editor)
 };

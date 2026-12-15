@@ -53,7 +53,10 @@ Stage::Stage (Processor& p, const char* name, const char* enabler)
     addAndMakeVisible (title);
 }
 
-void Stage::paint (juce::Graphics& g) { shared::style::drawCard (g, getLocalBounds().toFloat(), theme); }
+void Stage::paint (juce::Graphics& g)
+{
+    card.paint (g, getLocalBounds(), 0, [this] (juce::Graphics& c) { shared::style::drawCard (c, getLocalBounds().toFloat(), theme); });
+}
 
 //==============================================================================
 Editor::Editor (Processor& p)
@@ -77,6 +80,7 @@ Editor::Editor (Processor& p)
       twin (p, id::twin, "Double", "Adds a slightly detuned copy on each side.")
 {
     setLookAndFeel (&look);
+    setOpaque (true);
     for (juce::Component* c : std::initializer_list<juce::Component*> { &presetBar, &compStage, &toneStage, &cleanStage, &colourStage,
              &levels, &voice, &compView, &tone, &shine, &mix, &fit, &original,
              &input, &output, &cut, &gate, &depth, &denoise, &sib, &sibHz, &comp, &attack, &warm, &impact, &bright, &air, &twin })
@@ -142,21 +146,27 @@ void Editor::tick()
     mix.setEnabled (! running || mixing);
     fit.setEnabled (! running || ! mixing);
     original.setToggleState (plugin.original, juce::dontSendNotification);
-    repaint (bar);
+    // Le conseil et la barre de progression ne sont redessinés que s'ils changent.
+    const auto key = shared::style::keyOf (advice().hashCode64(), running, juce::roundToInt (plugin.assistant.progress() * 400.0f));
+    if (key != shownAdvice) { shownAdvice = key; repaint (adviceArea.withHeight (adviceArea.getHeight() + 8)); }
 }
 
 void Editor::paint (juce::Graphics& g)
 {
-    shared::style::drawBackground (g, getLocalBounds().toFloat(), theme);
-    // L'emblème : un fond de gorge, et la luette qui pend au milieu.
-    juce::Path throat;
-    throat.startNewSubPath (0.0f, 0.95f);
-    throat.cubicTo (0.0f, -0.18f, 1.0f, -0.18f, 1.0f, 0.95f);
-    throat.startNewSubPath (0.5f, 0.12f);
-    throat.cubicTo (0.36f, 0.42f, 0.32f, 0.72f, 0.5f, 0.72f);
-    throat.cubicTo (0.68f, 0.72f, 0.64f, 0.42f, 0.5f, 0.12f);
-    shared::style::drawHeader (g, header.toFloat(), theme, "Luette", fr ("Vocal chain"), throat, JucePlugin_VersionString);
-    shared::style::drawCard (g, bar.toFloat(), theme);
+    // Le décor ne bouge jamais : dessiné une fois, puis recopié sous les vues qui se rafraîchissent.
+    background.paint (g, getLocalBounds(), shared::style::keyOf (bar.getY(), bar.getWidth()), [this] (juce::Graphics& b)
+    {
+        shared::style::drawBackground (b, getLocalBounds().toFloat(), theme);
+        // L'emblème : un fond de gorge, et la luette qui pend au milieu.
+        juce::Path throat;
+        throat.startNewSubPath (0.0f, 0.95f);
+        throat.cubicTo (0.0f, -0.18f, 1.0f, -0.18f, 1.0f, 0.95f);
+        throat.startNewSubPath (0.5f, 0.12f);
+        throat.cubicTo (0.36f, 0.42f, 0.32f, 0.72f, 0.5f, 0.72f);
+        throat.cubicTo (0.68f, 0.72f, 0.64f, 0.42f, 0.5f, 0.12f);
+        shared::style::drawHeader (b, header.toFloat(), theme, "Luette", fr ("Vocal chain"), throat, JucePlugin_VersionString);
+        shared::style::drawCard (b, bar.toFloat(), theme);
+    });
 }
 
 void Editor::paintOverChildren (juce::Graphics& g)

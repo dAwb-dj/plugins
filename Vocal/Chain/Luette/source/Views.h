@@ -58,8 +58,12 @@ private:
     juce::dsp::WindowingFunction<float> window { (size_t) size, juce::dsp::WindowingFunction<float>::hann };
     std::vector<float> work;
     std::array<float, 150> spectrum;
+    juce::int64 settingsKey() const;
     float sib = 0;
     int hovered = -1, held = -1;
+    shared::style::Layer grid;
+    juce::int64 shown = 0, curveKey = 0;
+    std::vector<float> curveDbs, losses, hzs;
 };
 
 /** Niveau de la voix dans le temps : en couleur ce qui reste, en sombre ce que le nettoyage enlève. */
@@ -76,6 +80,7 @@ private:
     struct Step { float before = -100, after = -100; };
     std::array<Step, 60> history {};
     size_t head = 0;
+    juce::int64 shown = 0;
 };
 
 /** Réduction de gain du compresseur, sur un cadran à aiguille : au repos à droite, elle part vers la gauche. */
@@ -88,6 +93,7 @@ public:
 private:
     static constexpr float depthDb = 20;
     float needle = 0, peak = 0;
+    juce::int64 shown = -1;
 };
 
 /** Ce que l'étage Éclat ajoute ou retire en direct : impact sur trois bandes, puis brillance et air. */
@@ -102,6 +108,7 @@ private:
     static constexpr float rangeDb = 15;
     Processor& processor;
     std::array<float, 5> shown {};
+    juce::int64 drawn = -1;
 };
 
 /** Niveaux d'entrée et de sortie, avec la zone où la voix doit tomber pour que les presets sonnent juste. */
@@ -116,5 +123,6 @@ private:
     static constexpr float low = -42, high = -6;
     Processor& processor;
     std::array<float, 2> shown { silence, silence };
+    juce::int64 drawn = -1;
 };
 }
