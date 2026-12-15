@@ -19,3 +19,8 @@ add_subdirectory(Dynamics/Sidechain/Ressac)
 add_subdirectory(Dynamics/Multiband/Laminoir)
 add_subdirectory(Mastering/Chain/Vernis)
 add_subdirectory(Vocal/Chain/Luette)
+
+option(DAWB_BENCH "Build the performance benches" OFF)
+if(DAWB_BENCH)
+    add_subdirectory(bench)
+endif()
