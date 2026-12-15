@@ -1,4 +1,5 @@
 #pragma once
+#include "Parameters.h"
 #include "Loudness.h"
 #include <complex>
 #include <vector>
@@ -139,6 +140,16 @@ inline const Profile& profileOf (int mode)
     static const Profile standard { commercialTone, { -10.2f, -6.0f, -2.8f }, { -10.0f, -5.6f, -2.0f }, 5.8f };
     static const Profile pop { {{ { 13.1f, 16.6f, 19.6f }, { 2.9f, 4.6f, 7.0f }, { 0.0f, 1.1f, 1.7f }, { -7.7f, -6.3f, -4.9f }, { -17.4f, -13.1f, -11.0f } }},
                                { -7.5f, -4.8f, -1.8f }, { -7.0f, -4.0f, -1.3f }, 5.3f };
-    return mode == 1 ? pop : standard;
+    // Rap : 363 titres d'une playlist de rap US et UK, rangés par artiste.
+    static const Profile trap { {{ { 15.6f, 19.8f, 23.7f }, { 6.2f, 8.6f, 11.2f }, { -0.7f, 0.5f, 1.4f }, { -11.7f, -9.6f, -7.5f }, { -22.0f, -17.1f, -12.9f } }},
+        { -13.9f, -9.4f, -5.7f }, { -19.8f, -12.7f, -7.6f }, 6.4f }; // 186 titres : Travis Scott, Drake, 21 Savage, Future, Kendrick Lamar…
+    static const Profile rage { {{ { 15.2f, 18.7f, 21.9f }, { 6.5f, 8.1f, 10.2f }, { -0.4f, 0.5f, 1.8f }, { -10.8f, -9.2f, -7.9f }, { -18.0f, -15.2f, -12.4f } }},
+        { -15.1f, -10.4f, -6.1f }, { -18.7f, -13.5f, -9.2f }, 6.7f }; // 86 titres : Playboi Carti, Yeat, Lil Uzi Vert, Ken Carson…
+    static const Profile drill { {{ { 18.4f, 21.0f, 23.2f }, { 7.5f, 9.0f, 11.0f }, { -0.3f, 0.8f, 1.5f }, { -12.0f, -10.4f, -8.4f }, { -19.1f, -16.1f, -12.9f } }},
+        { -17.7f, -10.8f, -6.8f }, { -21.8f, -13.3f, -8.2f }, 7.4f }; // 37 titres : Nemzzz, Kairo Keyz, ONEFOUR, Central Cee…
+    static const Profile rnb { {{ { 15.2f, 18.7f, 23.5f }, { 6.9f, 9.2f, 12.4f }, { -0.5f, 0.5f, 1.7f }, { -12.4f, -10.0f, -8.5f }, { -23.1f, -18.6f, -13.8f } }},
+        { -10.3f, -6.2f, -4.1f }, { -12.8f, -8.7f, -5.0f }, 6.3f }; // 54 titres : The Weeknd, Bryson Tiller, SZA, Steve Lacy…
+    static const Profile* all[] { &standard, &pop, &trap, &rage, &drill, &rnb };
+    return *all[std::clamp (mode, 0, numModes - 1)];
 }
 }

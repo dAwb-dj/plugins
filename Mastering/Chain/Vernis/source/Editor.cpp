@@ -83,9 +83,13 @@ Editor::Editor (Processor& p)
       ceiling (p, id::ceiling, "Ceiling", "Maximum true peak. -1 dB avoids distortion when encoding to MP3 or AAC."),
       limitRelease (p, id::limitRelease, "Release", "Short: louder and punchier. Long: cleaner and smoother.")
 {
-    modeBox.addItemList (juce::StringArray (id::modeNames), 1);
+    for (int m = 0; m < numModes; ++m)
+    {
+        if (m == 0 || juce::String (id::modeFamilies[m]) != id::modeFamilies[m - 1]) modeBox.addSectionHeading (id::modeFamilies[m]);
+        modeBox.addItem (fr (id::modeNames[m]), m + 1);
+    }
     modeAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (p.state, id::mode, modeBox);
-    modeBox.setTooltip ("What Auto aims for, and the colour of Vernis. Pop: 2010s pop and EDM, louder and brighter.");
+    modeBox.setTooltip ("What Auto aims for, and the colour of Vernis. Each mode is measured on hundreds of released tracks of that style.");
     addAndMakeVisible (modeBox);
     applyMode();
     for (auto* k : { &widthMid, &widthHigh }) k->slider.getProperties().set ("neutral", 1.0); // 100 % : largeur inchangée
