@@ -1,5 +1,6 @@
 #pragma once
 #include "Filters.h"
+#include <cstring>
 
 namespace shared
 {
@@ -7,10 +8,18 @@ namespace shared
 inline constexpr int factor = 4, taps = 48;
 inline constexpr int interpolatorDelay = taps / 2; // en échantillons, pour chaque sens
 
+/** Quatre flottants traités d'un coup par le processeur (un registre NEON ou SSE). */
+typedef float Quad __attribute__ ((vector_size (16)));
+static_assert (factor == 4, "un Quad porte exactement les quatre phases");
+
+inline Quad toQuad (const std::array<float, factor>& a) { Quad q; std::memcpy (&q, a.data(), sizeof q); return q; }
+inline std::array<float, factor> fromQuad (Quad q) { std::array<float, factor> a; std::memcpy (a.data(), &q, sizeof q); return a; }
+
+/** Le filtre, rangé pour que chaque multiplication du processeur serve aux quatre phases à la fois. */
 struct Kernel
 {
-    std::array<std::array<float, taps>, factor> phases {}; // montée
-    std::array<float, taps * factor> whole {};             // descente
+    std::array<Quad, taps> up {};       // up[j][p] : coefficient j de la phase p
+    std::array<Quad, taps + 1> down {}; // down[m][k] : coefficient de l'échantillon k du bloc d'il y a m blocs
 
     static const Kernel& get() { static const Kernel k; return k; }
 
@@ -25,6 +34,7 @@ private:
     Kernel()
     {
         constexpr int half = taps * factor / 2;
+        std::array<float, taps * factor> whole {}; // le filtre complet, à la cadence haute
         for (int p = 0; p < factor; ++p)
         {
             double sum = 0;
@@ -38,22 +48,23 @@ private:
             }
             for (int j = 0; j < taps; ++j)
             {
-                phases[(size_t) p][(size_t) j] = (float) (h[(size_t) j] / sum);
+                up[(size_t) j][p] = (float) (h[(size_t) j] / sum);
                 whole[(size_t) (factor * j + p)] = (float) (h[(size_t) j] / sum / factor);
             }
         }
+        // Le bloc d'il y a m blocs arrive avec le premier échantillon en tête : l'échantillon k
+        // est à factor * m - k échantillons du plus récent qui compte, pris au même retard qu'avant.
+        for (int m = 0; m <= taps; ++m)
+            for (int k = 0; k < factor; ++k)
+            {
+                const auto n = factor * m - k;
+                down[(size_t) m][k] = n >= 0 && n < taps * factor ? whole[(size_t) n] : 0.0f;
+            }
     }
 };
 
-/** Produit scalaire en huit voies, que le compilateur vectorise. */
-inline float dot (const float* a, const float* b, int n)
-{
-    float lanes[8] {};
-    for (int i = 0; i < n; i += 8)
-        for (int k = 0; k < 8; ++k) lanes[k] += a[i + k] * b[i + k];
-    return lanes[0] + lanes[1] + lanes[2] + lanes[3] + lanes[4] + lanes[5] + lanes[6] + lanes[7];
-}
-
+/** Suréchantillonne : chaque échantillon d'entrée devient quatre. Huit sommes en parallèle
+    pour que le processeur n'attende jamais le résultat de la précédente. */
 class Upsampler
 {
 public:
@@ -62,10 +73,12 @@ public:
     {
         at = (at + taps - 1) % taps;
         line[(size_t) at] = line[(size_t) (at + taps)] = x;
-        const auto& k = Kernel::get();
-        std::array<float, factor> out;
-        for (size_t p = 0; p < factor; ++p) out[p] = dot (k.phases[p].data(), line.data() + at, taps);
-        return out;
+        const auto& c = Kernel::get().up;
+        const auto* v = line.data() + at;
+        Quad sum[8] {};
+        for (int j = 0; j < taps; j += 8)
+            for (int k = 0; k < 8; ++k) sum[k] += c[(size_t) (j + k)] * v[j + k];
+        return fromQuad (((sum[0] + sum[1]) + (sum[2] + sum[3])) + ((sum[4] + sum[5]) + (sum[6] + sum[7])));
     }
 
 private:
@@ -73,23 +86,28 @@ private:
     int at = 0;
 };
 
+/** Redescend à la cadence d'origine : quatre échantillons en entrée, un en sortie. */
 class Downsampler
 {
 public:
     void reset() { line = {}; at = 0; }
     float process (const std::array<float, factor>& in)
     {
-        for (const auto x : in)
-        {
-            at = (at + size - 1) % size;
-            line[(size_t) at] = line[(size_t) (at + size)] = x;
-        }
-        return dot (Kernel::get().whole.data(), line.data() + at + factor - 1, taps * factor);
+        at = (at + size - 1) % size;
+        line[(size_t) at] = line[(size_t) (at + size)] = toQuad (in);
+        const auto& c = Kernel::get().down;
+        const auto* v = line.data() + at;
+        Quad sum[7] {};
+        for (int m = 0; m < size; m += 7)
+            for (int k = 0; k < 7; ++k) sum[k] += c[(size_t) (m + k)] * v[m + k];
+        const auto all = ((sum[0] + sum[1]) + (sum[2] + sum[3])) + ((sum[4] + sum[5]) + sum[6]);
+        return (all[0] + all[1]) + (all[2] + all[3]);
     }
 
 private:
-    static constexpr int size = (taps + 1) * factor;
-    std::array<float, size * 2> line {};
+    static constexpr int size = taps + 1;
+    static_assert (size % 7 == 0, "la boucle avance de sept blocs");
+    std::array<Quad, size * 2> line {};
     int at = 0;
 };
 
