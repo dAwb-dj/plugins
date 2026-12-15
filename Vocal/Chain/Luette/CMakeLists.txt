@@ -3,8 +3,8 @@ set(PLUGIN_VERSION 0.3.0)
 
 juce_add_plugin(Luette
     VERSION ${PLUGIN_VERSION}
-    COMPANY_NAME "Leo"
-    BUNDLE_ID "com.leoplugins.Luette"
+    COMPANY_NAME "dAwb"
+    BUNDLE_ID "com.dawb.Luette"
     PLUGIN_MANUFACTURER_CODE Leop
     PLUGIN_CODE Lut1
     FORMATS AU VST3

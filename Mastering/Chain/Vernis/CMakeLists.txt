@@ -3,8 +3,8 @@ set(PLUGIN_VERSION 0.4.0)
 
 juce_add_plugin(Vernis
     VERSION ${PLUGIN_VERSION}
-    COMPANY_NAME "Leo"
-    BUNDLE_ID "com.leoplugins.Vernis"
+    COMPANY_NAME "dAwb"
+    BUNDLE_ID "com.dawb.Vernis"
     PLUGIN_MANUFACTURER_CODE Leop
     PLUGIN_CODE Vrn1
     FORMATS AU VST3

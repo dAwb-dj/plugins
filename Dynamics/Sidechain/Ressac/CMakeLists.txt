@@ -7,8 +7,8 @@ set(PLUGIN_VERSION 0.2.0)
 function(add_ressac target product code midi)
     juce_add_plugin(${target}
         VERSION ${PLUGIN_VERSION}
-        COMPANY_NAME "Leo"
-        BUNDLE_ID "com.leoplugins.${target}"
+        COMPANY_NAME "dAwb"
+        BUNDLE_ID "com.dawb.${target}"
         PLUGIN_MANUFACTURER_CODE Leop
         PLUGIN_CODE ${code}
         FORMATS AU VST3

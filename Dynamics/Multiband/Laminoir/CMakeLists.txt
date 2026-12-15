@@ -3,8 +3,8 @@ set(PLUGIN_VERSION 0.3.0)
 
 juce_add_plugin(Laminoir
     VERSION ${PLUGIN_VERSION}
-    COMPANY_NAME "Leo"
-    BUNDLE_ID "com.leoplugins.Laminoir"
+    COMPANY_NAME "dAwb"
+    BUNDLE_ID "com.dawb.Laminoir"
     PLUGIN_MANUFACTURER_CODE Leop
     PLUGIN_CODE Lmn1
     FORMATS AU VST3

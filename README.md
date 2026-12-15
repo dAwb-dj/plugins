@@ -1,4 +1,4 @@
-# Leo Plugins
+# dAwb Plugins
 
 Free, open-source audio plugins for music production, made in Logic Pro for people who would rather spend their money on music than on plugins.
 
@@ -20,8 +20,8 @@ Formats: AU and VST3, macOS 12 or later. Every plugin ships with factory presets
 You need Apple's Command Line Tools (`xcode-select --install`) and CMake 3.22 or later (`brew install cmake`).
 
 ```bash
-git clone <this repository> LeoPlugins
-cd LeoPlugins
+git clone https://github.com/dAwb-dj/plugins.git dAwbPlugins
+cd dAwbPlugins
 scripts/build.sh
 ```
 
@@ -52,7 +52,7 @@ All plugins share one look, defined in `shared/ui/Style.h`: dark rounded cards, 
 
 ## Contributing
 
-Issues and pull requests are welcome. Keep a change focused on one plugin when you can, run `scripts/test.sh` before sending it, and follow the existing layout: a new plugin goes in `Family/Function/Name/` with factory presets in `source/Presets.h`.
+Issues and pull requests are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 
