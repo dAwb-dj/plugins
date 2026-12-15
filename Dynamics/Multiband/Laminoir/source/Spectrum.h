@@ -44,8 +44,13 @@ public:
     void update (const SampleTrail& trail, double sampleRate)
     {
         trail.read (work.data());
-        window.multiplyWithWindowingTable (work.data(), SampleTrail::size);
-        fft.performFrequencyOnlyForwardTransform (work.data(), true);
+        // Silence (lecture arrêtée) : le spectre d'un signal nul est nul, inutile de le calculer.
+        if (std::any_of (work.begin(), work.begin() + SampleTrail::size, [] (float x) { return std::abs (x) > 0.0f; }))
+        {
+            window.multiplyWithWindowingTable (work.data(), SampleTrail::size);
+            fft.performFrequencyOnlyForwardTransform (work.data(), true);
+        }
+        else std::fill (work.begin(), work.end(), 0.0f);
 
         constexpr int bins = SampleTrail::size / 2;
         const auto perHz = (float) (SampleTrail::size / sampleRate);

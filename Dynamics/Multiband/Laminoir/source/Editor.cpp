@@ -94,7 +94,13 @@ void SpectrumView::tick()
         gains[(size_t) b] += 0.4f * (target - gains[(size_t) b]);
     }
     placeTags();
-    repaint();
+
+    // Lecture arrêtée, spectres retombés : l'image ne change plus, on ne la redessine pas.
+    auto key = shared::style::keyOf (splits[0].hz, splits[1].hz, hovered, held);
+    for (const auto g : gains) key = key * 1099511628211LL + juce::roundToInt (g * 20.0f);
+    for (const auto* a : { &before, &after })
+        for (int i = 0; i < SpectrumAnalyser::points; ++i) key = key * 1099511628211LL + juce::roundToInt (juce::jlimit (-84.0f, -14.0f, (*a)[i]) * 8.0f);
+    if (key != shown) { shown = key; repaint(); }
 }
 
 juce::ColourGradient SpectrumView::bandGradient (float alpha) const
@@ -123,30 +129,37 @@ void SpectrumView::paint (juce::Graphics& g)
 {
     const auto area = getLocalBounds().toFloat();
     const auto stage = plot();
-    shared::style::drawScreen (g, area, theme);
+    // Écran, graduations et teinte des bandes : ne changent qu'avec les séparations, donc dessinés une fois.
+    grid.paint (g, getLocalBounds(), shared::style::keyOf (splits[0].hz, splits[1].hz), [&] (juce::Graphics& s)
+    {
+        shared::style::drawScreen (s, area, theme);
+        juce::Path frame;
+        frame.addRoundedRectangle (area.reduced (1.0f), 5.0f);
+        s.reduceClipRegion (frame);
+        s.setGradientFill (bandGradient (0.07f));
+        s.fillRect (area);
+
+        s.setFont (font (11.0f));
+        for (const auto& [hz, name] : { std::pair (50.0f, "50"), { 100.0f, "100" }, { 200.0f, "200" }, { 500.0f, "500" }, { 1000.0f, "1k" },
+                                       { 2000.0f, "2k" }, { 5000.0f, "5k" }, { 10000.0f, "10k" } })
+        {
+            s.setColour (theme.seam.withAlpha (0.35f));
+            s.fillRect (toX (hz), stage.getY(), 1.0f, area.getBottom() - stage.getY());
+            s.setColour (theme.soft.withAlpha (0.8f));
+            s.drawText (name, juce::Rectangle<float> (toX (hz) + 4.0f, area.getBottom() - 17.0f, 40.0f, 14.0f), juce::Justification::centredLeft);
+        }
+        for (const auto db : { -20, 0, 20 })
+        {
+            const auto y = juce::jmap ((float) db, -30.0f, 30.0f, stage.getBottom(), stage.getY());
+            s.setColour (theme.seam.withAlpha (db == 0 ? 1.0f : 0.35f));
+            s.fillRect (0.0f, y, area.getWidth(), 1.0f);
+            s.setColour (theme.soft.withAlpha (0.8f));
+            s.drawText ((db > 0 ? "+" : "") + juce::String (db), juce::Rectangle<float> (area.getRight() - 32.0f, y - 14.0f, 26.0f, 14.0f), juce::Justification::centredRight);
+        }
+    });
     juce::Path frame;
     frame.addRoundedRectangle (area.reduced (1.0f), 5.0f);
     g.reduceClipRegion (frame);
-    g.setGradientFill (bandGradient (0.07f));
-    g.fillRect (area);
-
-    g.setFont (font (11.0f));
-    for (const auto& [hz, name] : { std::pair (50.0f, "50"), { 100.0f, "100" }, { 200.0f, "200" }, { 500.0f, "500" }, { 1000.0f, "1k" },
-                                   { 2000.0f, "2k" }, { 5000.0f, "5k" }, { 10000.0f, "10k" } })
-    {
-        g.setColour (theme.seam.withAlpha (0.35f));
-        g.fillRect (toX (hz), stage.getY(), 1.0f, area.getBottom() - stage.getY());
-        g.setColour (theme.soft.withAlpha (0.8f));
-        g.drawText (name, juce::Rectangle<float> (toX (hz) + 4.0f, area.getBottom() - 17.0f, 40.0f, 14.0f), juce::Justification::centredLeft);
-    }
-    for (const auto db : { -20, 0, 20 })
-    {
-        const auto y = juce::jmap ((float) db, -30.0f, 30.0f, stage.getBottom(), stage.getY());
-        g.setColour (theme.seam.withAlpha (db == 0 ? 1.0f : 0.35f));
-        g.fillRect (0.0f, y, area.getWidth(), 1.0f);
-        g.setColour (theme.soft.withAlpha (0.8f));
-        g.drawText ((db > 0 ? "+" : "") + juce::String (db), juce::Rectangle<float> (area.getRight() - 32.0f, y - 14.0f, 26.0f, 14.0f), juce::Justification::centredRight);
-    }
 
     const auto curve = [&] (const SpectrumAnalyser& a)
     {
@@ -269,7 +282,10 @@ void BandLevel::tick()
     const auto now = m.levelDb.load (std::memory_order_relaxed);
     level = juce::jmax (now, level - 1.5f);
     result = juce::jmax (now + m.gainDb.load (std::memory_order_relaxed), result - 1.5f);
-    repaint();
+    // Segments de 2 dB allumés, position du repère (au demi-point) et seuils : sans changement, pas de dessin.
+    const auto key = shared::style::keyOf ((int) std::ceil (juce::jlimit (bottomDb - 2.0f, 2.0f, level) / 2.0f),
+                                           juce::roundToInt (2.0f * toX (juce::jmax (result, bottomDb - 1.0f))), value (floor), value (ceiling));
+    if (key != shown) { shown = key; repaint(); }
 }
 
 float BandLevel::toX (float db) const
@@ -390,8 +406,11 @@ BandStage::BandStage (Processor& p, int b)
 
 void BandStage::paint (juce::Graphics& g)
 {
-    shared::style::drawCard (g, getLocalBounds().toFloat(), theme);
-    drawTitle (g, bandNames()[(size_t) band], getLocalBounds(), bandColours[(size_t) band]);
+    card.paint (g, getLocalBounds(), 0, [this] (juce::Graphics& c)
+    {
+        shared::style::drawCard (c, getLocalBounds().toFloat(), theme);
+        drawTitle (c, bandNames()[(size_t) band], getLocalBounds(), bandColours[(size_t) band]);
+    });
 }
 
 void BandStage::resized()
@@ -418,7 +437,11 @@ void PeakMeters::tick()
         // La valeur écrite reste deux secondes sur la dernière crête, le temps de la lire.
         if (now[i] >= held[i] || ++wait[i] > 60) { held[i] = shown[i]; wait[i] = 0; }
     }
-    repaint();
+    // Segments d'un dB et valeur affichée au dixième : sans changement, pas de dessin.
+    auto key = 0LL;
+    for (size_t i = 0; i < 2; ++i)
+        key = key * 1000003LL + (juce::int64) std::ceil (juce::jlimit (low - 1.0f, high + 1.0f, shown[i])) * 4099 + juce::roundToInt (juce::jmax (-100.0f, held[i]) * 10.0f);
+    if (key != drawn) { drawn = key; repaint(); }
 }
 
 void PeakMeters::paint (juce::Graphics& g)
@@ -457,6 +480,7 @@ Editor::Editor (Processor& p)
       output (p, id::output, "Output", "Final level. Turn it down if the output meter gets close to 0 dB.")
 {
     setLookAndFeel (&look);
+    setOpaque (true);
     for (juce::Component* c : std::initializer_list<juce::Component*> { &spectrum, &presetBar, &meters, &depth, &time, &input, &output }) addAndMakeVisible (c);
     for (int b = 0; b < numBands; ++b) addAndMakeVisible (*(stages[(size_t) b] = std::make_unique<BandStage> (p, b)));
     setSize (1060, 664);
@@ -472,17 +496,21 @@ void Editor::tick()
 
 void Editor::paint (juce::Graphics& g)
 {
-    shared::style::drawBackground (g, getLocalBounds().toFloat(), theme);
-    // Emblème : trois bandes pressées entre deux rouleaux.
-    juce::Path rolls;
-    rolls.addLineSegment ({ 0.0f, 0.0f, 1.0f, 0.0f }, 0.01f);
-    rolls.addLineSegment ({ 0.0f, 1.0f, 1.0f, 1.0f }, 0.01f);
-    for (const auto& [x, reach] : { std::pair { 0.15f, 0.26f }, { 0.5f, 0.16f }, { 0.85f, 0.26f } })
-        rolls.addLineSegment ({ x, 0.5f - reach, x, 0.5f + reach }, 0.01f);
-    shared::style::drawHeader (g, header.toFloat(), theme, "Laminoir", "Multiband compressor", rolls, JucePlugin_VersionString);
-    for (const auto& panel : { press, split, bar }) shared::style::drawCard (g, panel.toFloat(), theme);
-    drawTitle (g, "Compression", press);
-    drawTitle (g, "Frequency bands", split);
+    // Le décor ne bouge jamais : dessiné une fois, puis recopié sous les vues qui se rafraîchissent.
+    background.paint (g, getLocalBounds(), shared::style::keyOf (press.getWidth(), split.getWidth()), [this] (juce::Graphics& b)
+    {
+        shared::style::drawBackground (b, getLocalBounds().toFloat(), theme);
+        // Emblème : trois bandes pressées entre deux rouleaux.
+        juce::Path rolls;
+        rolls.addLineSegment ({ 0.0f, 0.0f, 1.0f, 0.0f }, 0.01f);
+        rolls.addLineSegment ({ 0.0f, 1.0f, 1.0f, 1.0f }, 0.01f);
+        for (const auto& [x, reach] : { std::pair { 0.15f, 0.26f }, { 0.5f, 0.16f }, { 0.85f, 0.26f } })
+            rolls.addLineSegment ({ x, 0.5f - reach, x, 0.5f + reach }, 0.01f);
+        shared::style::drawHeader (b, header.toFloat(), theme, "Laminoir", "Multiband compressor", rolls, JucePlugin_VersionString);
+        for (const auto& panel : { press, split, bar }) shared::style::drawCard (b, panel.toFloat(), theme);
+        drawTitle (b, "Compression", press);
+        drawTitle (b, "Frequency bands", split);
+    });
 }
 
 void Editor::resized()

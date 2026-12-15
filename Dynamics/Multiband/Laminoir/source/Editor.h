@@ -54,6 +54,8 @@ private:
     std::array<Split, 2> splits;
     std::array<float, numBands> gains {};
     int hovered = -1, held = -1;
+    shared::style::Layer grid;
+    juce::int64 shown = 0;
 };
 
 /** Niveau de la bande, avec le plancher et le plafond à glisser. */
@@ -79,6 +81,7 @@ private:
     juce::RangedAudioParameter &floor, &ceiling;
     juce::RangedAudioParameter* held = nullptr;
     float level = -120, result = -120;
+    juce::int64 shown = 0;
 };
 
 struct Knob final : juce::Component
@@ -104,6 +107,7 @@ private:
     Processor& processor;
     const int band;
     shared::style::Look look; // le style commun, à la couleur de la bande
+    shared::style::Layer card;
     juce::TextButton solo { "Solo" };
     BandLevel level;
     Knob up, down, gain;
@@ -122,6 +126,7 @@ private:
     Processor& processor;
     std::array<float, 2> shown { -100.0f, -100.0f }, held { -100.0f, -100.0f };
     std::array<int, 2> wait {};
+    juce::int64 drawn = -1;
 };
 
 class Editor final : public juce::AudioProcessorEditor, private juce::Timer
@@ -144,6 +149,7 @@ private:
     PeakMeters meters;
     Knob depth, time, input, output;
     juce::Rectangle<int> header, press, split, bar;
+    shared::style::Layer background;
     juce::TooltipWindow tooltips { this, 600 };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (Editor)
