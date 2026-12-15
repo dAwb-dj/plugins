@@ -169,10 +169,10 @@ void Autopilot::solve()
     solvedLoudness = capture.loudness();
     text = fr ("Working out your settings...");
     applied = values(); // un réglage touché pendant le calcul doit être respecté
-    pool.addJob ([this, settings = [this] { auto s = readSettings(); s.tube = character; return s; }(), reference = readReference(), goal = state.getRawParameterValue (id::target)->load()]
+    pool.addJob ([this, settings = [this] { auto s = readSettings(); s.tube = character; return s; }(), reference = readReference(), goal = state.getRawParameterValue (id::target)->load(), mode = juce::roundToInt (state.getRawParameterValue (id::mode)->load())]
     {
         const auto x = capture.excerpt();
-        verdict = AutoMaster (x, halt).solve (settings, goal, reference.valid ? &reference : nullptr);
+        verdict = AutoMaster (x, halt).solve (settings, goal, reference.valid ? &reference : nullptr, mode);
         ready = true;
     });
 }
@@ -203,7 +203,7 @@ void Autopilot::apply (const Verdict& v)
     const auto gain = v.lufs - v.portrait.lufs;
     text = (gain > 0.5f ? "Level: +" + juce::String (gain, 1) + " dB" : fr ("Already loud, level kept")) + " (loud section " + juce::String (v.lufs, 1) + " LUFS). "
          + (v.matched ? fr ("Matched to reference. ") : juce::String()) + (done.isEmpty() ? fr ("Tone and stereo already good.") : fr ("Changes: ") + done.joinIntoString (", ") + ".");
-    if (v.strained) text += " The limiter is straining: aim lower.";
+    if (v.strained) text += " Stopped " + juce::String (v.wantedLufs - v.lufs, 1) + fr (" dB short of the target: louder would make the limiter pump.");
 }
 
 void Autopilot::tick()

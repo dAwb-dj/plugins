@@ -7,7 +7,7 @@ namespace vernis
 /** Style commun ; seuls les titres d'étape, à gauche et en gras, sont propres à Vernis. */
 struct Look final : shared::style::Look
 {
-    Look() : shared::style::Look (vernis::theme) {}
+    explicit Look (const shared::style::Theme& t) : shared::style::Look (t) {}
     void drawToggleButton (juce::Graphics&, juce::ToggleButton&, bool, bool) override;
 };
 
@@ -50,7 +50,9 @@ private:
     void chooseReference();
 
     Processor& plugin;
-    Look look;
+    void applyMode();
+    std::unique_ptr<Look> look;
+    int shownMode = -1;
     juce::TooltipWindow tooltips { this, 600 };
     shared::PresetBar presetBar;
 
@@ -67,9 +69,11 @@ private:
     juce::TextButton automatic, undo { "Undo Auto Mode" }, calibrate, resetMeasure { "Reset" };
     juce::TextButton load { fr ("Load Reference…") }, aim { "Match Its Loudness" };
     std::array<juce::TextButton, 3> listens;
+    juce::ComboBox modeBox;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> modeAttachment;
     juce::ToggleButton equal { "Level Match" };
     std::unique_ptr<juce::FileChooser> chooser;
-    juce::Rectangle<int> header, adviceArea, loudnessPanel, bar, referenceArea, statusArea;
+    juce::Rectangle<int> header, adviceArea, loudnessPanel, bar, referenceArea, statusArea, modeLabel;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (Editor)
 };

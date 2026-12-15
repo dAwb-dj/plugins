@@ -5,17 +5,43 @@
 
 namespace vernis
 {
-namespace colour
+/** Couleurs d'un mode. Chaque mode a sa teinte dominante, du fond aux boutons. */
+struct Palette
 {
-inline const juce::Colour lacquer { 0xff060d0b }, panel { 0xff0f201b }, seam { 0xff25453b },
-                          paper { 0xffeff8f3 }, moss { 0xff98b9ad }, emerald { 0xff4fe0a0 }, honey { 0xffffc878 };
+    juce::Colour lacquer, panel, seam, paper, moss, emerald, honey; // « emerald » : la teinte dominante du mode
+    shared::style::Theme theme;
+
+    static Palette make (juce::uint32 night, juce::uint32 card, juce::uint32 line, juce::uint32 text, juce::uint32 soft, juce::uint32 accent,
+                         juce::uint32 top, juce::uint32 edge, juce::uint32 rim, juce::uint32 knobTop, juce::uint32 knobBottom)
+    {
+        const juce::Colour panel { card };
+        return { juce::Colour (night), panel, juce::Colour (line), juce::Colour (text), juce::Colour (soft), juce::Colour (accent), juce::Colour (0xffffc878),
+                 { juce::Colour (night), juce::Colour (top), panel.darker (0.25f), juce::Colour (edge), juce::Colour (line), juce::Colour (text), juce::Colour (soft),
+                   juce::Colour (accent), juce::Colour (rim), juce::Colour (knobTop), juce::Colour (knobBottom) } };
+    }
+};
+
+/** Dans l'ordre du paramètre « mode ». */
+inline const std::array<Palette, numModes>& palettes()
+{
+    static const std::array<Palette, numModes> all {
+        Palette::make (0xff060d0b, 0xff0f201b, 0xff25453b, 0xffeff8f3, 0xff98b9ad, 0xff4fe0a0, 0xff142c26, 0xff3c6b5c, 0xff4c7d6b, 0xff23433a, 0xff0b1512),  // Standard : émeraude
+        Palette::make (0xff0d070f, 0xff1f1021, 0xff4a2546, 0xfffbf0f6, 0xffc6a3bc, 0xffff5fa8, 0xff2b1530, 0xff6e3a68, 0xff8a4f82, 0xff43213f, 0xff150a16)   // Pop : rose
+    };
+    return all;
+}
+
+/** La palette du mode choisi dans le plugin auquel appartient ce composant. */
+inline const Palette& paletteOf (const juce::Component& c)
+{
+    auto* editor = dynamic_cast<const juce::AudioProcessorEditor*> (&c);
+    if (editor == nullptr) editor = c.findParentComponentOfClass<juce::AudioProcessorEditor>();
+    if (editor != nullptr) if (auto* p = dynamic_cast<const Processor*> (editor->getAudioProcessor())) return palettes()[(size_t) p->mode()];
+    return palettes()[0];
 }
 
 using shared::style::font;
 using shared::style::glow;
-inline const shared::style::Theme theme { colour::lacquer, juce::Colour (0xff142c26), colour::panel.darker (0.25f), juce::Colour (0xff3c6b5c), colour::seam,
-                                          colour::paper, colour::moss, colour::emerald,
-                                          juce::Colour (0xff4c7d6b), juce::Colour (0xff23433a), juce::Colour (0xff0b1512) };
 
 inline juce::String fr (const char* s) { return juce::String::fromUTF8 (s); }
 inline juce::String signedDb (float v) { return (v > 0.05f ? "+" : "") + juce::String (std::abs (v) < 0.05f ? 0.0f : v, 1) + " dB"; }

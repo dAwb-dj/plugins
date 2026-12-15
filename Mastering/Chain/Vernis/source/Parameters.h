@@ -1,8 +1,13 @@
 #pragma once
 
+namespace vernis
+{
+inline constexpr int numModes = 2;
+}
+
 namespace vernis::id
 {
-inline constexpr auto input = "input",
+inline constexpr auto mode = "mode", input = "input",
                       eqOn = "eqOn", cut = "cutHz",
                       glueOn = "glueOn", threshold = "threshold", ratio = "ratio", attack = "attack", release = "release",
                       imageOn = "imageOn", mono = "monoHz", widthMid = "widthMid", widthHigh = "widthHigh", open = "open",
@@ -11,6 +16,8 @@ inline constexpr auto input = "input",
                       forward = "forward", forwardHz = "forwardHz", tubeAir = "tubeAir", tubeAirHz = "tubeAirHz", drive = "warm",
                       clip = "clip",
                       push = "push", ceiling = "ceiling", limitRelease = "limitRelease", target = "target";
+/** Modes : ce que vise le réglage auto et la couleur de l'interface. */
+inline constexpr const char* modeNames[] { "Standard", "Pop" };
 // Points de l'égaliseur : graves, boue, présence, air.
 inline constexpr const char* eqHz[] { "lowHz", "mudHz", "presenceHz", "airHz" };
 inline constexpr const char* eqDb[] { "lowDb", "mudDb", "presenceDb", "airDb" };

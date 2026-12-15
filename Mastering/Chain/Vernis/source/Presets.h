@@ -5,7 +5,7 @@
 namespace vernis
 {
 // Réglés pour un mix entrant à -18 LUFS, ce que fait « Caler le volume ». L'entrée n'est donc jamais modifiée par un preset.
-inline const juce::StringArray keptByPresets { id::input };
+inline const juce::StringArray keptByPresets { id::input, id::mode };
 
 inline const shared::PresetList presets
 {

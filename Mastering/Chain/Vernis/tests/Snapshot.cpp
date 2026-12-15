@@ -144,7 +144,7 @@ int main (int argc, char** argv)
     const auto finishAuto = [&] { for (int i = 0; i < 4000 && p.autopilot.running(); ++i) { p.autopilot.tick(); juce::Thread::sleep (5); } };
     {
         p.reference.clear(); bank.apply (3); set (id::input, 0); p.prepareToPlay (sr, block);
-        const auto wanted = get (id::target) + passageLift, oldPush = get (id::push);
+        const auto wanted = std::min (get (id::target) + passageLift, get (id::ceiling) - profileOf (0).tightestPlr), oldPush = get (id::push); // jamais plus dense que le commerce
         p.startAuto();
         playAuto (makeMix (4, -14), false);
         check (p.autopilot.running() && p.autopilot.progress() < 0.01f, "Auto : attend que la lecture demarre");
@@ -184,6 +184,13 @@ int main (int argc, char** argv)
     const auto image = e->createComponentSnapshot (e->getLocalBounds(), true, 2.0f);
     juce::File target (juce::File::getCurrentWorkingDirectory().getChildFile (argc > 1 ? argv[1] : "vernis.png")); target.deleteFile();
     { juce::FileOutputStream stream (target); juce::PNGImageFormat().writeImageToStream (image, stream); }
+    // Mode Pop : même fenêtre, autre teinte.
+    set (id::mode, 1); editor.tick(); run (mix);
+    check (p.mode() == 1, "Mode Pop choisi");
+    { const auto pop = e->createComponentSnapshot (e->getLocalBounds(), true, 2.0f);
+      juce::File other (target.getSiblingFile (target.getFileNameWithoutExtension() + "-pop.png")); other.deleteFile();
+      juce::FileOutputStream stream (other); juce::PNGImageFormat().writeImageToStream (pop, stream); }
+    set (id::mode, 0);
     e.reset(); p.setPlayHead (nullptr);
     file.deleteFile();
     return failures != 0;

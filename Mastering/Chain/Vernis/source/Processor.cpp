@@ -47,6 +47,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout Processor::createLayout()
     const auto lufs = show ("LUFS", [] (float v) { return String (v, 1) + " LUFS"; });
 
     const Settings d;
+    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { id::mode, 1 }, "Mode", StringArray (id::modeNames), 0));
     add (id::input, "Input", { -24, 24, 0.1f }, d.inputDb, decibels);
 
     toggle (id::eqOn, "EQ on");

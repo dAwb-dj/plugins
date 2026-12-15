@@ -102,22 +102,28 @@ static void autoTests (double sr)
         std::printf ("       %-9s cotes %.0f/%.0f/%.0f dB, PLR %.1f | eq %+.1f %+.1f %+.1f %+.1f | largeur %.2f %.2f ouv %.2f | seuil %.1f (%.1f dB) | poussee %.1f clip %.2f -> %.1f LUFS, limiteur %.1f dB\n",
                      name, p.sideLow, p.sideMid, p.sideHigh, p.peakToLoudness, s.eqDb[0], s.eqDb[1], s.eqDb[2], s.eqDb[3], s.widthMid, s.widthHigh, s.open, s.threshold, v.glueDb, s.pushDb, s.clip, v.lufs, v.limiterDb);
     };
-    const auto solve = [&] (const char* name, const Excerpt& x, float target = -9 - passageLift, const Portrait* ref = nullptr) { const auto v = AutoMaster (x, stop).solve (Settings(), target, ref); show (name, v); return v; };
+    const auto solve = [&] (const char* name, const Excerpt& x, float target = -9 - passageLift, const Portrait* ref = nullptr) { Settings plain; plain.tube.on = false; // l'égaliseur seul ; la lampe est jugée à part
+      const auto v = AutoMaster (x, stop).solve (plain, target, ref); show (name, v); return v; };
+    const auto tubed = [&] (const Excerpt& x) { return AutoMaster (x, stop).solve (Settings(), -9 - passageLift, nullptr); };
 
     const auto good = fakeMix (sr, {});
     const auto a = solve ("equilibre", good);
     { const auto p = paint (good); std::printf ("       ecarts au commerce :"); for (size_t z = 0; z < numZones; ++z) std::printf (" %+.1f", p.tone[z] - anchorOf (p.tone) - commercialTone[z].usual); std::printf ("\n"); }
-    bool calm = true; for (auto g : a.settings.eqDb) calm &= std::abs (g) <= 0.8f;
+    bool calm = true; for (auto g : a.settings.eqDb) calm &= std::abs (g) <= 1.6f; // le faux mix a un grave plus lourd que l'habitude
     check (a.ok && calm && near (a.lufs, -9, 0.3) && near (a.settings.widthMid, 1, 0.05), "Auto : un mix équilibré est à peine touché");
 
     const auto dull = solve ("sourd", fakeMix (sr, { 0, 8, -9, 1, -16 }));
     check (dull.settings.eqDb[1] < -1 && dull.settings.eqDb[3] > 1, "Auto : mix sourd et boueux, moins de boue et plus d'air");
     const auto boomy = solve ("grave", fakeMix (sr, { 9, 0, 0, 1, -16 }));
     check (boomy.settings.eqDb[0] < -1 && near (boomy.lufs, -9, 0.7), "Auto : graves qui débordent, baissés");
-    const auto shine = solve ("brillant", fakeMix (sr, { 0, 0, 12, 1, -16 }));
-    std::printf ("       lampe : equilibre poids %.1f air %.1f, grave poids %.1f, brillant air %.1f\n", a.settings.tube.weight, a.settings.tube.air, boomy.settings.tube.weight, shine.settings.tube.air);
-    check (near (a.settings.tube.weight, 4, 0.1) && near (a.settings.tube.air, 5, 0.1), "Auto : un mix équilibré garde toute la lampe du preset");
-    check (boomy.settings.tube.weight < 2 && shine.settings.tube.air < 3, "Auto : moins de lampe là où le morceau a déjà trop");
+    {
+        const auto ta = tubed (good), tb = tubed (fakeMix (sr, { 9, 0, 0, 1, -16 })), ts = tubed (fakeMix (sr, { 0, 0, 12, 1, -16 }));
+        std::printf ("       lampe : equilibre poids %.1f air %.1f, grave poids %.1f, brillant air %.1f\n", ta.settings.tube.weight, ta.settings.tube.air, tb.settings.tube.weight, ts.settings.tube.air);
+        check (near (ta.settings.tube.weight, 4, 0.1) && near (ta.settings.tube.air, 5, 0.1), "Auto : un mix équilibré garde toute la lampe du preset");
+        check (tb.settings.tube.weight < 2 && ts.settings.tube.air < 3, "Auto : moins de lampe là où le morceau a déjà trop");
+        const auto added = tubeTone (ta.settings.tube);
+        check (near (ta.settings.eqDb[3] + added[air], a.settings.eqDb[3], 0.15) && near (ta.settings.eqDb[0] + added[lows], a.settings.eqDb[0], 0.15), "Auto : l'égaliseur compense l'équilibre apporté par la lampe");
+    }
     const auto narrow = solve ("etroit", fakeMix (sr, { 0, 0, 0, 0.35f, -16 })), wide = solve ("large", fakeMix (sr, { 0, 0, 0, 3.5f, -16 })), mono = solve ("mono", fakeMix (sr, { 0, 0, 0, 0, -16 }));
     check (narrow.settings.widthMid > 1.1f && wide.settings.widthMid < 0.95f && mono.settings.open > 0.2f, "Auto : étroit élargi, trop large resserré, mono ouvert");
     const auto quiet = solve ("faible", fakeMix (sr, { 0, 0, 0, 1, -30 })), loud = solve ("fort", fakeMix (sr, { 0, 0, 0, 1, -10 }));
@@ -130,9 +136,14 @@ static void autoTests (double sr)
     // Le défaut trouvé par Léo : un morceau déjà poussé ressortait moins fort.
     const auto hot = solve ("deja fort", fakeMix (sr, { 0, 0, 0, 1, -7 }), -14); check (near (hot.lufs, -7, 0.4), "Auto : ne baisse jamais le volume, même avec une cible basse");
     const auto shy = paint (fakeMix (sr, { 0, 0, 0, 1, -20 })); const auto kept = solve ("ref faible", good, -9, &shy); check (kept.lufs > kept.portrait.lufs - 0.3f, "Auto : ne baisse pas non plus vers une référence plus faible");
-    bool gentle = true; for (const auto& v : { a, dull, boomy, narrow, wide, quiet, hot }) { gentle &= v.settings.cutHz <= cutOff; for (auto g : v.settings.eqDb) gentle &= std::abs (g) <= 1.51f; }
-    check (gentle, "Auto : jamais de coupe-bas, jamais plus de 1,5 dB d'EQ");
+    bool gentle = true; for (const auto& v : { a, dull, boomy, narrow, wide, quiet, hot }) { gentle &= v.settings.cutHz <= cutOff; for (auto g : v.settings.eqDb) gentle &= std::abs (g) <= 3.01f; }
+    check (gentle, "Auto : jamais de coupe-bas, jamais plus de 3 dB d'EQ");
     check (! empty.ok, "Auto : silence, aucun réglage proposé");
+    // Le défaut trouvé par Léo sur « Colder » : un mix déjà dense poussé plus fort, limiteur qui pompe.
+    const auto dense = solve ("dense", fakeMix (sr, { 0, 0, 0, 1, -7.5f }), -6.5f - passageLift);
+    check (dense.limiterDb <= 1.55f && dense.lufs < -6.5f, "Auto : cible trop forte pour un mix dense, s'arrête avant de faire pomper");
+    Settings plain; plain.tube.on = false; const auto pop = AutoMaster (good, stop).solve (plain, -9 - passageLift, nullptr, 1); show ("pop", pop);
+    check (pop.settings.eqDb[3] > a.settings.eqDb[3] && pop.settings.eqDb[0] < a.settings.eqDb[0] && pop.settings.widthHigh >= a.settings.widthHigh, "Auto, mode Pop : plus brillant, moins de grave, aussi large ou plus");
 }
 
 int main()

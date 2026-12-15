@@ -124,4 +124,21 @@ inline float anchorOf (const std::array<float, numZones>& tone) { return (tone[m
     par rapport à `anchorOf`. Entre `low` et `high` se trouvent 70 % des titres : rien à corriger dans cette plage. */
 struct ToneRange { float low, usual, high; };
 inline constexpr std::array<ToneRange, numZones> commercialTone {{ { 11.9f, 17.4f, 21.9f }, { 3.5f, 6.5f, 9.6f }, { -0.5f, 0.6f, 1.7f }, { -10.1f, -7.5f, -5.4f }, { -19.8f, -14.9f, -11.7f } }};
+
+/** Ce que vise le réglage auto dans un mode : timbre et largeur habituels (passage fort), et la dynamique la plus serrée admise.
+    Standard : 450 titres, tous genres. Pop : 47 titres pop et EDM des années 2010 à aujourd'hui (Guetta, Avicii, Zedd, Rihanna, Lady Gaga…). */
+struct Profile
+{
+    std::array<ToneRange, numZones> tone;
+    ToneRange sideMid, sideHigh;      // côtés par rapport au centre, en dB
+    float tightestPlr;                // crête vraie moins volume du passage fort, jamais en dessous
+};
+
+inline const Profile& profileOf (int mode)
+{
+    static const Profile standard { commercialTone, { -10.2f, -6.0f, -2.8f }, { -10.0f, -5.6f, -2.0f }, 5.8f };
+    static const Profile pop { {{ { 13.1f, 16.6f, 19.6f }, { 2.9f, 4.6f, 7.0f }, { 0.0f, 1.1f, 1.7f }, { -7.7f, -6.3f, -4.9f }, { -17.4f, -13.1f, -11.0f } }},
+                               { -7.5f, -4.8f, -1.8f }, { -7.0f, -4.0f, -1.3f }, 5.3f };
+    return mode == 1 ? pop : standard;
+}
 }

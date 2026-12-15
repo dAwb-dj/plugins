@@ -39,6 +39,7 @@ public:
     void setStateInformation (const void*, int) override;
 
     Settings readSettings() const;
+    int mode() const { return juce::jlimit (0, numModes - 1, juce::roundToInt (state.getRawParameterValue (id::mode)->load())); }
     void loadReference (const juce::File&);
 
     /** Choix d'écoute, jamais sauvegardé et ignoré pendant un bounce : l'export contient toujours le master. */

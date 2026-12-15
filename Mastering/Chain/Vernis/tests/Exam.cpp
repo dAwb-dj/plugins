@@ -1,5 +1,5 @@
 // Examen du réglage auto : un titre du commerce est abîmé (volume, timbre, largeur), puis Vernis doit retrouver l'original.
-//   ffmpeg -v error -i titre.mp3 -f f32le -ac 2 -ar 44100 - | Exam nom [cible]
+//   ffmpeg -v error -i titre.mp3 -f f32le -ac 2 -ar 44100 - | Exam nom [cible] [mode : 0 Standard, 1 Pop]
 // Une ligne par titre : écarts à l'original de la version abîmée, puis de la version rendue par le réglage auto.
 #include "../source/AutoMaster.h"
 #include <cstdio>
@@ -54,8 +54,8 @@ int main (int argc, char** argv)
 
     std::atomic<bool> stop { false };
     const auto target = argc > 2 ? (float) atof (argv[2]) : -8.5f;
-    Settings start; if (argc > 3) start.tube.on = false;
-    const auto v = AutoMaster (hurt, stop).solve (start, target, nullptr);
+    Settings start; if (argc > 4) start.tube.on = false; // pour juger l'égaliseur seul
+    const auto v = AutoMaster (hurt, stop).solve (start, target, nullptr, argc > 3 ? atoi (argv[3]) : 0);
     MasterEngine engine; engine.prepare (hurt.rate); engine.beginBlock (v.settings);
     Excerpt out = hurt;
     for (size_t i = 0; i < out.size(); ++i) { float x[2] { hurt.left[i], hurt.right[i] }; engine.process (x); out.left[i] = x[0]; out.right[i] = x[1]; }
@@ -64,4 +64,6 @@ int main (int argc, char** argv)
     const auto before = compare (h, o), after = compare (r, o);
     printf ("%.1f %.1f %.2f %.2f %.2f %.2f %.1f %.1f | degats %.1f %.1f %.1f %.1f %.2f | %s\n", before.loud, after.loud, before.tone, after.tone, before.width, after.width,
             o.peakToLoudness, r.peakToLoudness, quieter, lowDb, mudDb, airDb, width, argv[1]);
+    // Pour rejouer des stratégies sans recalculer l'audio : timbre et largeur de l'original et de la version abîmée.
+    for (const auto* q : { &o, &h }) { printf ("  %s", q == &o ? "orig" : "abime"); for (auto t : q->tone) printf (" %.2f", t - anchorOf (q->tone)); printf (" | %.2f %.2f %.2f %.1f %.1f\n", q->sideLow, q->sideMid, q->sideHigh, q->lufs, q->peakToLoudness); }
 }

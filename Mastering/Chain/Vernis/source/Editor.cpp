@@ -4,18 +4,19 @@ namespace vernis
 {
 void Look::drawToggleButton (juce::Graphics& g, juce::ToggleButton& b, bool over, bool)
 {
+    const auto& colour = paletteOf (b);
     const auto area = b.getLocalBounds().toFloat();
     auto text = area;
     if (b.isEnabled())
     {
         const auto track = area.withSizeKeepingCentre (28, 16).withRightX (area.getRight() - 1);
-        g.setColour (b.getToggleState() ? colour::emerald : over ? colour::moss : colour::seam);
+        g.setColour (b.getToggleState() ? colour.emerald : over ? colour.moss : colour.seam);
         g.fillRoundedRectangle (track, 8);
-        g.setColour (colour::paper);
+        g.setColour (colour.paper);
         g.fillEllipse (juce::Rectangle<float> (12, 12).withCentre ({ b.getToggleState() ? track.getRight() - 8 : track.getX() + 8, track.getCentreY() }));
         text = text.withRight (track.getX() - 6);
     }
-    g.setColour (b.getToggleState() || ! b.isEnabled() ? colour::paper : colour::moss);
+    g.setColour (b.getToggleState() || ! b.isEnabled() ? colour.paper : colour.moss);
     g.setFont (font (b.getProperties().contains ("small") ? 13.0f : 15.0f, ! b.getProperties().contains ("small")));
     g.drawText (b.getButtonText(), text, juce::Justification::centredLeft);
 }
@@ -53,7 +54,7 @@ Stage::Stage (Processor& p, const char* name, const char* enabler)
     addAndMakeVisible (title);
 }
 
-void Stage::paint (juce::Graphics& g) { shared::style::drawCard (g, getLocalBounds().toFloat(), theme); }
+void Stage::paint (juce::Graphics& g) { shared::style::drawCard (g, getLocalBounds().toFloat(), paletteOf (*this).theme); }
 
 //==============================================================================
 Editor::Editor (Processor& p)
@@ -82,7 +83,11 @@ Editor::Editor (Processor& p)
       ceiling (p, id::ceiling, "Ceiling", "Maximum true peak. -1 dB avoids distortion when encoding to MP3 or AAC."),
       limitRelease (p, id::limitRelease, "Release", "Short: louder and punchier. Long: cleaner and smoother.")
 {
-    setLookAndFeel (&look);
+    modeBox.addItemList (juce::StringArray (id::modeNames), 1);
+    modeAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (p.state, id::mode, modeBox);
+    modeBox.setTooltip ("What Auto aims for, and the colour of Vernis. Pop: 2010s pop and EDM, louder and brighter.");
+    addAndMakeVisible (modeBox);
+    applyMode();
     for (auto* k : { &widthMid, &widthHigh }) k->slider.getProperties().set ("neutral", 1.0); // 100 % : largeur inchangée
     for (juce::Component* c : std::initializer_list<juce::Component*> { &presetBar, &eqStage, &glueStage, &tubeStage, &imageStage, &volumeStage, &eq, &glueView, &volumeView,
              &stereo, &tubeView, &loudness, &automatic, &undo, &calibrate, &resetMeasure, &load, &aim, &equal,
@@ -92,8 +97,6 @@ Editor::Editor (Processor& p)
                                                         { "Presence", "Attack and clarity. Too much gets tiring." }, { "Air", "Sheen and openness at the very top." } };
     for (size_t b = 0; b < 4; ++b) addAndMakeVisible (*(eqKnobs[b] = std::make_unique<Knob> (p, id::eqDb[b], bands[b].first, bands[b].second)));
 
-    automatic.setColour (juce::TextButton::buttonColourId, colour::emerald);
-    automatic.setColour (juce::TextButton::textColourOffId, colour::lacquer);
     automatic.setTooltip (fr ("Click, then play your track. Vernis listens to tone, dynamics, stereo and loudness, then sets the whole chain. With a reference loaded, it moves toward it."));
     automatic.onClick = [this] { if (plugin.autopilot.running()) plugin.autopilot.stop(); else plugin.startAuto(); tick(); };
     undo.setTooltip (fr ("Restores every setting from before Auto Mode."));
@@ -167,8 +170,21 @@ juce::String Editor::listenText() const
     return db > -0.05f ? fr ("Level unchanged") : fr ("Monitoring lowered by ") + juce::String (-db, 1) + " dB";
 }
 
+void Editor::applyMode()
+{
+    shownMode = plugin.mode();
+    const auto& colour = palettes()[(size_t) shownMode];
+    setLookAndFeel (nullptr);
+    look = std::make_unique<Look> (colour.theme);
+    setLookAndFeel (look.get());
+    automatic.setColour (juce::TextButton::buttonColourId, colour.emerald);
+    automatic.setColour (juce::TextButton::textColourOffId, colour.lacquer);
+    repaint();
+}
+
 void Editor::tick()
 {
+    if (plugin.mode() != shownMode) applyMode();
     plugin.assistant.forgetIfChanged();
     eq.tick();
     stereo.tick();
@@ -191,7 +207,8 @@ void Editor::tick()
 
 void Editor::paint (juce::Graphics& g)
 {
-    shared::style::drawBackground (g, getLocalBounds().toFloat(), theme);
+    const auto& colour = paletteOf (*this);
+    shared::style::drawBackground (g, getLocalBounds().toFloat(), colour.theme);
     // Emblème : trois couches de vernis.
     juce::Path coats;
     for (const auto y : { 0.28f, 0.52f, 0.76f })
@@ -201,33 +218,35 @@ void Editor::paint (juce::Graphics& g)
     }
     coats.startNewSubPath (0.0f, 0.28f);
     coats.quadraticTo (0.5f, -0.10f, 1.0f, 0.28f);
-    shared::style::drawHeader (g, header.toFloat(), theme, "Vernis", fr ("Mastering chain"), coats, JucePlugin_VersionString);
-    shared::style::drawCard (g, loudnessPanel.toFloat(), theme);
-    shared::style::drawCard (g, bar.toFloat(), theme);
-    g.setColour (colour::seam.withAlpha (0.6f));
+    shared::style::drawHeader (g, header.toFloat(), colour.theme, "Vernis", fr ("Mastering chain"), coats, JucePlugin_VersionString);
+    shared::style::drawCard (g, loudnessPanel.toFloat(), colour.theme);
+    shared::style::drawCard (g, bar.toFloat(), colour.theme);
+    g.setColour (colour.seam.withAlpha (0.6f));
     g.fillRect (load.getX() - 16, bar.getY() + 14, 1, bar.getHeight() - 28);
 }
 
 void Editor::paintOverChildren (juce::Graphics& g)
 {
-    g.setColour (colour::paper);
+    const auto& colour = paletteOf (*this);
+    g.setColour (colour.paper);
     g.setFont (font (13.0f));
     g.drawFittedText (advice(), adviceArea, juce::Justification::centredLeft, 3, 1.0f);
     const auto learning = plugin.autopilot.running() && ! plugin.autopilot.following();
     if (plugin.assistant.running() || learning)
     {
         const auto track = adviceArea.toFloat().withTop ((float) adviceArea.getBottom() + 3).withHeight (3);
-        g.setColour (colour::seam); g.fillRect (track);
-        g.setColour (colour::emerald); g.fillRect (track.withWidth (track.getWidth() * (learning ? plugin.autopilot.progress() : plugin.assistant.progress())));
+        g.setColour (colour.seam); g.fillRect (track);
+        g.setColour (colour.emerald); g.fillRect (track.withWidth (track.getWidth() * (learning ? plugin.autopilot.progress() : plugin.assistant.progress())));
     }
 
     const auto info = plugin.reference.info();
-    g.setColour (info.problem.isNotEmpty() ? colour::honey : info.name.isNotEmpty() ? colour::paper : colour::moss);
+    g.setColour (info.problem.isNotEmpty() ? colour.honey : info.name.isNotEmpty() ? colour.paper : colour.moss);
     const auto detail = info.problem.isNotEmpty() ? info.problem : info.loading ? fr ("analyzing…") : juce::String (info.lufs, 1) + " LUFS";
     g.drawText (info.name.isEmpty() ? fr ("A track you love") : detail + fr ("  ·  ") + info.name, referenceArea, juce::Justification::centredLeft, true);
-    g.setColour (colour::moss);
+    g.setColour (colour.moss);
     g.setFont (font (12.0f));
     g.drawText (listenText(), statusArea, juce::Justification::centredRight, true);
+    g.drawText ("Mode", modeLabel, juce::Justification::centredLeft, true);
 }
 
 void Editor::resized()
@@ -287,7 +306,13 @@ void Editor::resized()
     auto told = inner.removeFromLeft (236).withSizeKeepingCentre (236, 78);
     undo.setBounds (told.removeFromBottom (22).removeFromLeft (160));
     adviceArea = told.withTrimmedBottom (5);
-    inner.removeFromLeft (32);
+    inner.removeFromLeft (20);
+    {
+        auto column = inner.removeFromLeft (120).withSizeKeepingCentre (120, 70);
+        modeLabel = column.removeFromTop (30);
+        modeBox.setBounds (column.removeFromBottom (30));
+    }
+    inner.removeFromLeft (20);
     auto upper = inner.withSizeKeepingCentre (inner.getWidth(), 70).removeFromTop (30);
     auto lower = upper.translated (0, 40);
     load.setBounds (upper.removeFromLeft (168));
