@@ -11,6 +11,10 @@ Free, open-source audio plugins for music production, made in Logic Pro for peop
 
 Formats: AU and VST3, macOS 12 or later. Every plugin ships with factory presets grouped by use. The plugins are still pre-1.0: settings may change between versions.
 
+| ![Ressac](docs/screenshots/ressac.png) | ![Laminoir](docs/screenshots/laminoir.png) |
+|---|---|
+| ![Vernis](docs/screenshots/vernis.png) | ![Luette](docs/screenshots/luette.png) |
+
 ## Build
 
 You need Apple's Command Line Tools (`xcode-select --install`) and CMake 3.22 or later (`brew install cmake`).
