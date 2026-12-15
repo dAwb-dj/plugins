@@ -86,13 +86,16 @@ public:
             noise[k] = p.known() ? 2 * std::pow (10.0f, p.at ((double) k * rate / size) / 10) * (float) (size / 2 * rate) : 0.0f;
     }
     void setAmount (float a) { amount = a; }
+    /** Ce que le dernier échantillon a perdu : pour écouter le débruitage seul. */
+    float removed[2] {};
 
     void process (float* f)
     {
         auto& in = input[(size_t) at]; auto& out = output[(size_t) at];
-        const auto y = out;
+        const auto y = out, x = in; // in : l'entrée d'il y a « size » échantillons, alignée sur la sortie
         in = { f[0], f[1] }; out = {};
         f[0] = y.real(); f[1] = y.imag();
+        removed[0] = x.real() - f[0]; removed[1] = x.imag() - f[1];
         at = (at + 1) % size;
         if (++count >= hop) { count = 0; frame(); }
     }

@@ -143,10 +143,14 @@ void ToneView::paint (juce::Graphics& g)
     {
         juce::Graphics::ScopedSaveState clip (g);
         g.reduceClipRegion (getLocalBounds());
-        // Le trait fin : jusqu'où le de-esser peut creuser. La zone pleine : ce qu'il creuse en ce moment.
-        if (cutting) { g.setColour (colour::honey.withAlpha (0.45f)); g.strokePath (limit, juce::PathStrokeType (1.2f)); }
+        // La zone pleine : ce que le de-esser creuse en ce moment. Le trait fin : jusqu'où il peut creuser.
         if (digs) { g.setColour (colour::honey.withAlpha (0.55f)); g.fillPath (removed); }
-        glow (g, curve, on ? colour::rose : colour::mauve, 2.0f);
+        // Le trait fin et la courbe ne dépendent que des réglages : dessinés une fois par réglage.
+        curves.paint (g, getLocalBounds(), curveKey * 4 + (on ? 2 : 0) + (cutting ? 1 : 0), [&] (juce::Graphics& l)
+        {
+            if (cutting) { l.setColour (colour::honey.withAlpha (0.45f)); l.strokePath (limit, juce::PathStrokeType (1.2f)); }
+            glow (l, curve, on ? colour::rose : colour::mauve, 2.0f);
+        });
     }
 
     const auto active = held >= 0 ? held : hovered;
@@ -228,7 +232,7 @@ void VoiceView::push (float before, float after)
 void VoiceView::paint (juce::Graphics& g)
 {
     const auto area = getLocalBounds().toFloat();
-    drawStage (g, area);
+    backdrop.paint (g, getLocalBounds(), 0, [&] (juce::Graphics& l) { drawStage (l, area); });
     const auto inner = area.reduced (5, 6);
     const auto y = [&] (float db) { return juce::jmap (juce::jlimit (floorDb, 0.0f, db), floorDb, 0.0f, inner.getBottom(), inner.getY()); };
     const auto width = inner.getWidth() / (float) history.size();
@@ -266,10 +270,6 @@ void ReductionView::push (float db)
 void ReductionView::paint (juce::Graphics& g)
 {
     const auto area = getLocalBounds().toFloat();
-    drawStage (g, area);
-    juce::Graphics::ScopedSaveState clip (g);
-    g.reduceClipRegion (getLocalBounds().reduced (1));
-
     // Le pivot est sous le cadre : seul l'arc utile se voit.
     const auto pivot = juce::Point<float> (area.getCentreX(), area.getBottom() + area.getHeight() * 0.34f);
     const auto radius = area.getHeight() * 0.98f;
@@ -277,28 +277,40 @@ void ReductionView::paint (juce::Graphics& g)
     // Les premiers dB prennent le plus de place : c'est là que tout se joue.
     const auto angle = [&] (float db) { return spread - 2 * spread * std::pow (juce::jlimit (0.0f, depthDb, db) / depthDb, 0.7f); };
 
-    g.setGradientFill (juce::ColourGradient (colour::rose.withAlpha (0.20f), pivot, colour::rose.withAlpha (0.0f), pivot.translated (0, -radius * 1.1f), true));
-    g.fillRect (area);
+    // Fond, halo, arc, graduations et légende ne bougent pas : dessinés une fois.
+    backdrop.paint (g, getLocalBounds(), 0, [&] (juce::Graphics& l)
+    {
+        drawStage (l, area);
+        juce::Graphics::ScopedSaveState clip (l);
+        l.reduceClipRegion (getLocalBounds().reduced (1));
+        l.setGradientFill (juce::ColourGradient (colour::rose.withAlpha (0.20f), pivot, colour::rose.withAlpha (0.0f), pivot.translated (0, -radius * 1.1f), true));
+        l.fillRect (area);
+        juce::Path arc;
+        arc.addCentredArc (pivot.x, pivot.y, radius, radius, 0, -spread, spread, true);
+        l.setColour (colour::mauve);
+        l.strokePath (arc, juce::PathStrokeType (1.2f));
+        l.setFont (font (11.0f));
+        for (int db = 0; db <= 20; ++db)
+        {
+            const auto numbered = db == 0 || db == 3 || db == 6 || db == 10 || db == 20;
+            if (! numbered && (db > 10 && db % 5 != 0)) continue;
+            const auto a = angle ((float) db);
+            l.setColour (numbered ? colour::paper : colour::mauve.withAlpha (0.6f));
+            l.drawLine ({ pivot.getPointOnCircumference (radius, a), pivot.getPointOnCircumference (radius + (numbered ? 7.0f : 4.0f), a) }, numbered ? 1.5f : 1.0f);
+            if (numbered) l.drawText (juce::String (db), juce::Rectangle<float> (26, 13).withCentre (pivot.getPointOnCircumference (radius + 15, a)), juce::Justification::centred);
+        }
+        l.setColour (colour::mauve);
+        l.setFont (font (11.0f));
+        l.drawText (juce::String ("Reduction"), area.reduced (10, 7), juce::Justification::bottomLeft);
+    });
 
-    juce::Path arc;
-    arc.addCentredArc (pivot.x, pivot.y, radius, radius, 0, -spread, spread, true);
-    g.setColour (colour::mauve);
-    g.strokePath (arc, juce::PathStrokeType (1.2f));
+    juce::Graphics::ScopedSaveState clip (g);
+    g.reduceClipRegion (getLocalBounds().reduced (1));
     if (needle > 0.05f)
     {
         juce::Path worked;
         worked.addCentredArc (pivot.x, pivot.y, radius, radius, 0, angle (needle), spread, true);
         glow (g, worked, colour::rose, 2.4f);
-    }
-    g.setFont (font (11.0f));
-    for (int db = 0; db <= 20; ++db)
-    {
-        const auto numbered = db == 0 || db == 3 || db == 6 || db == 10 || db == 20;
-        if (! numbered && (db > 10 && db % 5 != 0)) continue;
-        const auto a = angle ((float) db);
-        g.setColour (numbered ? colour::paper : colour::mauve.withAlpha (0.6f));
-        g.drawLine ({ pivot.getPointOnCircumference (radius, a), pivot.getPointOnCircumference (radius + (numbered ? 7.0f : 4.0f), a) }, numbered ? 1.5f : 1.0f);
-        if (numbered) g.drawText (juce::String (db), juce::Rectangle<float> (26, 13).withCentre (pivot.getPointOnCircumference (radius + 15, a)), juce::Justification::centred);
     }
     juce::Path hand;
     hand.startNewSubPath (pivot.getPointOnCircumference (radius * 0.42f, angle (needle)));
@@ -308,9 +320,6 @@ void ReductionView::paint (juce::Graphics& g)
     g.setColour (colour::honey);
     g.setFont (font (13.0f, true));
     g.drawText ((peak < 0.05f ? "0.0" : "-" + juce::String (peak, 1)) + " dB", area.reduced (10, 7), juce::Justification::bottomRight);
-    g.setColour (colour::mauve);
-    g.setFont (font (11.0f));
-    g.drawText (juce::String ("Reduction"), area.reduced (10, 7), juce::Justification::bottomLeft);
 }
 
 //==============================================================================
@@ -326,7 +335,7 @@ void ShineView::paint (juce::Graphics& g)
 {
     static const juce::String names[] { "Low", "Mid", "High", "Brightness", "Air" };
     const auto area = getLocalBounds().toFloat();
-    drawStage (g, area);
+    backdrop.paint (g, getLocalBounds(), 0, [&] (juce::Graphics& l) { drawStage (l, area); });
     const auto stage = area.withTrimmedBottom (20).reduced (10, 8);
     const auto zero = stage.getY() + stage.getHeight() * 0.62f;
     const auto y = [&] (float db) { return db > 0 ? juce::jmap (juce::jmin (db, rangeDb), 0.0f, rangeDb, zero, stage.getY()) : juce::jmap (juce::jmax (db, -rangeDb), -rangeDb, 0.0f, stage.getBottom(), zero); };

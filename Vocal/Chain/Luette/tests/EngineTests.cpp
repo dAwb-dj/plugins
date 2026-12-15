@@ -79,7 +79,7 @@ int main()
     {
         std::printf ("-- %.0f Hz, latence %.2f ms\n", sr, VoiceEngine::fixedLatency * 1000 / sr);
         {
-            const auto in = voice (sr, 2, 150, 7000, -60, 0.5); const auto out = render (sr, in, neutral()); const auto d = (size_t) VoiceEngine::fixedLatency;
+            const auto in = voice (sr, 2, 150, 7000, -60, 0.5); const auto out = render (sr, in, neutral()); const auto d = (size_t) VoiceEngine::latencyFor (neutral(), sr);
             auto flat = true; for (double hz : { 60., 200., 1000., 8000., 17000. }) flat &= near (tone (render (sr, sine (sr, hz, -12, 1), neutral()).l, sr, hz), -12, 0.1);
             double err = 0; for (size_t i = d; i < in.size(); ++i) err += std::pow (out.l[i] - in[i - d], 2);
             check (flat && 10 * std::log10 (err / (double) in.size()) < -45, "Tout coupé : signal intact, latence exacte");
@@ -87,10 +87,33 @@ int main()
         {
             auto s = neutral(); s.cleanOn = true; s.cutHz = 100;
             check (near (tone (render (sr, sine (sr, 100, -12, 1), s).l, sr, 100), -15, 0.3) && tone (render (sr, sine (sr, 50, -12, 1), s).l, sr, 50) < -34, "Coupe-bas : -3 dB à la fréquence, 24 dB par octave");
-            s.cutHz = 50; s.sib = 0; s.gateDb = -45; s.gateDepth = 40;
+            s.cutHz = 50; s.sib = 0; s.gateDb = -45; s.gateDepth = 40; s.gate = { 1, 110, 60, 5, 3 }; // l'ancienne gate, franche
             const auto x = make (sr, 4, [] (double t) { return (std::fmod (t, 2) < 1 ? 0.25 : 0.0015) * std::sin (2 * pi * 440 * t); });
             const auto y = render (sr, x, s).l;
-            check (near (rmsDb (y, 0.05, 0.24) - rmsDb (x, 0.05, 0.24), 0, 0.2) && near (rmsDb (y, 0.42, 0.49) - rmsDb (x, 0.42, 0.49), -40, 1), "Gate : 40 dB de moins entre les phrases, voix intacte");
+            const auto late = VoiceEngine::latencyFor (s, sr) / sr;
+            const auto gap = [&] (const Mono& m, double a, double b) { return rmsDb (m, (a + late) / 4, (b + late) / 4); };
+            const auto clean = [&] (const Mono& m, double a, double b) { return rmsDb (m, a / 4, b / 4); };
+            check (near (gap (y, 0.2, 0.96) - clean (x, 0.2, 0.96), 0, 0.2) && near (gap (y, 1.7, 1.96) - clean (x, 1.7, 1.96), -40, 1), "Gate : 40 dB de moins entre les phrases, voix intacte");
+
+            // Réglages par défaut : expandeur doux, -15 dB, et une syllabe faible juste au-dessus du seuil n'est pas mangée.
+            auto soft = s; soft.gateDepth = Settings().gateDepth; soft.gate = {};
+            const auto syllable = make (sr, 4, [] (double t) { const auto p = std::fmod (t, 2); return (p < 0.02 ? 0.0015 : p < 0.12 ? 0.012 : p < 1 ? 0.25 : 0.0015) * std::sin (2 * pi * 440 * t); });
+            const auto z = render (sr, syllable, soft).l; const auto lateSoft = VoiceEngine::latencyFor (soft, sr) / sr;
+            const auto at = [&] (const Mono& m, double a, double b, double shift) { return rmsDb (m, (a + shift) / 4, (b + shift) / 4); };
+            const auto onset = at (z, 2.025, 2.045, lateSoft) - at (syllable, 2.025, 2.045, 0);
+            std::printf ("       gate douce : pause %.1f dB, début de syllabe faible %.2f dB\n", at (z, 1.8, 1.98, lateSoft) - at (syllable, 1.8, 1.98, 0), onset);
+            check (near (at (z, 1.8, 1.98, lateSoft) - at (syllable, 1.8, 1.98, 0), -15, 1.2) && onset > -1, "Gate douce : -15 dB entre les phrases, syllabe faible intacte grâce à l'anticipation");
+            auto blind = soft; blind.gate.lookMs = 0; blind.gate.attackMs = 10;
+            const auto w = render (sr, syllable, blind).l;
+            check (at (w, 2.025, 2.045, VoiceEngine::latencyFor (blind, sr) / sr) - at (syllable, 2.025, 2.045, 0) < onset - 1, "Gate : sans anticipation, la syllabe faible perd son début");
+        }
+        {
+            // Écoute : on n'entend que ce que retire le de-esser.
+            auto s = neutral(); s.cleanOn = true; s.cutHz = 40; s.sib = 1; s.sibHz = 7000; s.listenSib = true;
+            const auto x = make (sr, 1, [] (double t) { return 0.5 * std::sin (2 * pi * 300 * t) + 0.5 * std::sin (2 * pi * 7500 * t); });
+            const auto heard = render (sr, x, s).l; const auto heardS = tone (heard, sr, 7500), heardLow = tone (heard, sr, 300);
+            std::printf ("       écoute de-esser : s %.1f dB, grave %.1f dB\n", heardS, heardLow);
+            check (heardS > -20 && heardLow < heardS - 25, "Écoute du de-esser : les s retirés, presque rien du grave");
         }
         {
             // Débruitage : le bruit appris sur un extrait, puis retiré, pause comme voyelle.
@@ -103,6 +126,13 @@ int main()
             std::printf ("       bruit %.1f -> %.1f dB, voyelle %.2f dB, s %.2f dB, retard %.1f ms\n", span (x, 0.8, 0.95), span (z, 0.8, 0.95), span (z, 0.1, 0.5) - span (pure, 0.1, 0.5), span (z, 0.58, 0.68) - span (pure, 0.58, 0.68), (double) d * 1000 / sr);
             check (span (z, 0.8, 0.95) < span (x, 0.8, 0.95) - 16, "Débruitage : au moins 16 dB de moins dans les pauses");
             check (near (span (z, 0.1, 0.5), span (pure, 0.1, 0.5), 0.5) && near (span (z, 0.58, 0.68), span (pure, 0.58, 0.68), 1), "Débruitage : voix préservée et alignée");
+            {
+                auto l = s; l.listenNoise = true; VoiceEngine q; q.prepare (sr); q.setProfile (f.noise);
+                Mono h (x.size()); for (size_t i = 0; i < x.size(); ++i) { if (i % 64 == 0) q.beginBlock (l); float v[2] { x[i], x[i] }; q.process (v); h[i] = v[0]; }
+                Mono hz (x.size()); for (size_t i = 0; i + d < x.size(); ++i) hz[i] = h[i + d];
+                std::printf ("       écoute débruitage : pause %.1f dB (bruit %.1f), voyelle %.1f dB (voix %.1f)\n", span (hz, 0.8, 0.95), span (x, 0.8, 0.95), span (hz, 0.1, 0.5), span (pure, 0.1, 0.5));
+                check (near (span (hz, 0.8, 0.95), span (x, 0.8, 0.95), 1.5) && span (hz, 0.1, 0.5) < span (pure, 0.1, 0.5) - 20, "Écoute du débruitage : le bruit retiré, pas la voix");
+            }
         }
         {
             auto s = neutral(); s.cleanOn = true; s.cutHz = 40; s.sib = 0.5f; s.sibHz = 6000; VoiceEngine::Meter loudS, softS, vowel;
@@ -186,7 +216,7 @@ int main()
             unsigned seed = 5; double phase = 0; auto clean = true;
             const auto x = make (sr, 5, [&] (double t) { seed = seed * 1664525u + 1013904223u; phase += 130 * (1 + 0.02 * std::sin (2 * pi * 5 * t)) / sr; double v = 0; for (int h = 1; h < 60; ++h) v += 0.14 / h * std::sin (2 * pi * h * phase + h * h); return (0.65 + 0.35 * std::sin (2 * pi * 0.8 * t)) * (v + 0.004 * ((double) seed / 2147483648.0 - 1)); });
             const auto measure = [&] (const char* name, const Settings& s, double boost, double low, double high)
-            { auto v = x; for (auto& u : v) u *= (float) std::pow (10, boost / 20); const auto p = purity (sr, v, render (sr, v, s).l, (size_t) VoiceEngine::fixedLatency);
+            { auto v = x; for (auto& u : v) u *= (float) std::pow (10, boost / 20); const auto p = purity (sr, v, render (sr, v, s).l, (size_t) VoiceEngine::latencyFor (s, sr));
               std::printf ("       proprete %-22s %.1f / %.1f dB\n", name, p.first, p.second); clean &= p.first > low && p.second > high; };
             Settings s; measure ("par defaut", s, 0, 38, 40); measure ("par defaut, +10 dB", s, 10, 34, 34);
             s.comp = 0.7f; s.attackMs = 2; s.warm = 0.4f; s.impact = 0.75f; s.bright = 0.45f; s.air = 0.65f; measure ("tres pousse", s, 0, 30, 34);

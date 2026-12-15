@@ -5,7 +5,8 @@
 namespace luette
 {
 // Un preset donne un style. Ce qui dépend de la voix, du micro, de la pièce et du mix n'est jamais modifié par un preset.
-inline const juce::StringArray keptByPresets { id::input, id::cleanOn, id::cut, id::gate, id::depth, id::denoise, id::sibHz, id::output };
+inline const juce::StringArray keptByPresets { id::input, id::cleanOn, id::cut, id::gate, id::depth, id::denoise, id::sibHz, id::output,
+                                               id::gateLook, id::gateAttack, id::gateHold, id::gateRelease, id::gateHyst, id::ceiling };
 
 // Réglés pour une voix entrant à -18 LUFS, ce que fait l'écoute de la voix. L'écho et la réverbération restent sur des bus.
 inline const shared::PresetList presets

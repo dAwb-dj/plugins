@@ -36,7 +36,7 @@ public:
     void setStateInformation (const void*, int) override;
 
     Settings readSettings() const;
-    /** Annonce à l'hôte le retard des réglages actuels : environ 3 ms, plus 21 ms avec le débruitage. */
+    /** Annonce à l'hôte le retard des réglages actuels : environ 3 ms, plus l'anticipation de la gate, plus 21 ms avec le débruitage. */
     void syncLatency();
     bool noiseKnown() const { return profile.known(); }
     /** Gain qui amène la voix d'origine au volume perçu de la voix traitée. */
@@ -47,6 +47,8 @@ public:
 
     /** Écoute de la voix d'origine, à volume égal. Jamais sauvegardée, et ignorée pendant un bounce. */
     std::atomic<bool> original { false };
+    /** N'entendre que ce que retirent le de-esser ou le débruitage. Jamais sauvegardé, et ignoré pendant un bounce. */
+    std::atomic<bool> listenSib { false }, listenNoise { false };
 
     // Lus par l'interface, écrits par le thread audio.
     LoudnessMeter before, after;
@@ -62,6 +64,7 @@ private:
     using Value = std::atomic<float>*;
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
 
+    Value gateLook, gateAttack, gateHold, gateRelease, gateHyst, peakRelease, parallel, ceiling;
     Value input, cleanOn, cut, gate, depth, denoise, sib, sibHz, compOn, comp, attack, compStyle, toneOn, warm, warmType,
           shineOn, impact, bright, air, twin, output;
     std::array<Value, 4> eqHz, eqDb;

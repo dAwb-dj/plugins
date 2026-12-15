@@ -62,6 +62,7 @@ private:
     float sib = 0;
     int hovered = -1, held = -1;
     shared::style::Layer grid;
+    shared::style::Layer curves; // la courbe et la limite du de-esser, refaites quand un réglage bouge
     juce::int64 shown = 0, curveKey = 0;
     std::vector<float> curveDbs, losses, hzs;
 };
@@ -75,6 +76,7 @@ public:
     void paint (juce::Graphics&) override;
 
 private:
+    shared::style::Layer backdrop; // le fond de l'écran, dessiné une fois
     static constexpr float floorDb = -80;
     Processor& processor;
     struct Step { float before = -100, after = -100; };
@@ -91,6 +93,7 @@ public:
     void paint (juce::Graphics&) override;
 
 private:
+    shared::style::Layer backdrop; // le fond de l'écran, dessiné une fois
     static constexpr float depthDb = 20;
     float needle = 0, peak = 0;
     juce::int64 shown = -1;
@@ -105,6 +108,7 @@ public:
     void paint (juce::Graphics&) override;
 
 private:
+    shared::style::Layer backdrop; // le fond de l'écran, dessiné une fois
     static constexpr float rangeDb = 15;
     Processor& processor;
     std::array<float, 5> shown {};

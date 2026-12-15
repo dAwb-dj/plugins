@@ -112,14 +112,15 @@ int main (int argc, char** argv)
         check (p.assistant.message().isNotEmpty(), "Mode auto : message conserve tant que rien ne bouge");
     }
 
-    // Prise bruyante : le bruit n'est que 22 dB sous la voix.
+    // Prise bruyante : le bruit n'est que 22 dB sous la voix. Depuis 0.5.0 la gate atténue en douceur (-15 dB par défaut) :
+    // on attend 15 dB de moins dans les pauses, et non plus 35.
     {
         const auto noisy = load (cwd.getChildFile (argv[argc - 1]), -20, 22);
         p.prepareToPlay (sr, block); p.assistant.start (Assistant::Goal::fit); auto n = 0, loops = 0;
         each = [&] { if (++n % 10 == 0) p.assistant.tick(); }; while (p.assistant.running() && ++loops < 6) run (noisy); each = [] {};
         bank.apply (3); p.prepareToPlay (sr, block); const auto out = run (noisy);
         const auto quietest = [&] (const Buffer& b) { auto best = 1.0f; for (int i = (int) sr; i + 4800 < b.getNumSamples(); i += 480) best = juce::jmin (best, b.getRMSLevel (0, i, 4800)); return juce::Decibels::gainToDecibels (best); };
-        check (quietest (out) < quietest (noisy) - 35 && p.getLatencySamples() > 1000, "Prise bruyante : pauses de " + juce::String (quietest (noisy), 1) + " a " + juce::String (quietest (out), 1) + " dB, gate " + juce::String (get (id::gate), 1)
+        check (quietest (out) < quietest (noisy) - 15 && p.getLatencySamples() > 1000, "Prise bruyante : pauses de " + juce::String (quietest (noisy), 1) + " a " + juce::String (quietest (out), 1) + " dB, gate " + juce::String (get (id::gate), 1)
                + ", debruitage " + juce::String (get (id::denoise), 2) + ", retard " + juce::String (p.getLatencySamples()) + " | " + p.assistant.message());
         p.original = true; p.prepareToPlay (sr, block); const auto plain = run (noisy); const auto d = p.getLatencySamples(); const auto ratio = plain.getSample (0, 200000 + d) / noisy.getSample (0, 200000); auto diff = 0.0f;
         for (int i = 200000; i < 201000; ++i) diff = juce::jmax (diff, std::abs (plain.getSample (0, i + d) - ratio * noisy.getSample (0, i)));
@@ -159,5 +160,12 @@ int main (int argc, char** argv)
     const auto image = e->createComponentSnapshot (e->getLocalBounds(), true, 2.0f);
     const auto target = cwd.getChildFile (argv[1]); target.deleteFile();
     { juce::FileOutputStream stream (target); juce::PNGImageFormat().writeImageToStream (image, stream); }
+
+    // Seconde image : les réglages avancés ouverts.
+    for (auto* child : e->getChildren())
+        if (auto* gear = dynamic_cast<juce::Button*> (child); gear != nullptr && gear->getName() == "Settings") gear->setToggleState (true, juce::sendNotificationSync);
+    const auto open = e->createComponentSnapshot (e->getLocalBounds(), true, 2.0f);
+    const auto second = target.getSiblingFile (target.getFileNameWithoutExtension() + "-advanced.png"); second.deleteFile();
+    { juce::FileOutputStream stream (second); juce::PNGImageFormat().writeImageToStream (open, stream); }
     return failures != 0;
 }

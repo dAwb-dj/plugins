@@ -11,7 +11,8 @@ struct Settings
     float inputDb = 0;
 
     bool cleanOn = true;
-    float cutHz = 80, gateDb = Gate::off, gateDepth = 40; // -80 : coupée
+    float cutHz = 80, gateDb = Gate::off, gateDepth = 15; // -80 : coupée
+    Gate::Timing gate;                               // réglages avancés de la gate
     float denoise = 0;                               // 0..1
 
     float sib = 0.45f, sibHz = 8000;                  // 0..1
@@ -19,6 +20,7 @@ struct Settings
     bool compOn = true;
     float comp = 0.4f, attackMs = 5;                 // 0..1
     int compStyle = 1;                               // 0 : Clean, 1 : Vintage (crêtes façon FET, corps façon optique)
+    float peakReleaseMs = 90, parallel = 0.6f;       // réglages avancés : retour de l'étage des crêtes, part compressée en Vintage
 
     bool toneOn = true;
     std::array<float, 4> eqHz { 180, 350, 3500, 11000 };
@@ -29,7 +31,8 @@ struct Settings
     bool shineOn = true;
     float impact = 0.2f, bright = 0.2f, air = 0.35f, twin = 0; // 0..1
 
-    float outputDb = 0;
+    float outputDb = 0, ceilingDb = -1;
+    bool listenSib = false, listenNoise = false;     // n'entendre que ce que retirent le de-esser ou le débruitage
 };
 
 /** Coefficients des quatre points de l'égaliseur : corps, boue, présence, aigus. */
@@ -90,7 +93,7 @@ class PeakGuard
 {
 public:
     static constexpr int ahead = 96; // 2 ms à 48 kHz
-    static constexpr float ceiling = 0.891f;
+    float ceiling = 0.891f;
     void prepare (double rate) { release = 1 - coefficient (0.080, rate); wait = std::max (ahead, (int) (0.010 * rate)); reset(); }
     void reset() { sound = {}; gains.fill (1); sum = (double) gains.size(); gain = 1; hold = 0; at = 0; }
     void process (float* f)
@@ -116,6 +119,8 @@ private:
     size_t at = 0;
 };
 
+inline float ceilingOf (float db) { return toGain (std::clamp (db, -12.0f, 0.0f)); }
+
 /** La chaîne complète : nettoyage, sifflantes (passage léger), compression, sifflantes (passage principal), tonalité, éclat, chaleur, doublage.
     En compression Vintage, l'étage des crêtes ajoute des harmoniques impaires et celui du corps des paires, d'autant plus qu'ils travaillent.
     La boue est retirée avant la compression, pour qu'elle ne la déclenche pas ; le reste de la tonalité vient après. */
@@ -140,10 +145,11 @@ public:
         resume.prepare (rate, 0.010);
         reset();
     }
-    /** Environ 3 ms, plus 21 ms quand la réduction de bruit travaille. */
-    int latency() const { return fixedLatency + (denoising ? denoiser.latency() : 0); }
+    /** Environ 3 ms, plus l'anticipation de la gate, plus 21 ms quand la réduction de bruit travaille. */
+    int latency() const { return fixedLatency + gate.latency() + (denoising ? denoiser.latency() : 0); }
     static constexpr int fixedLatency = 2 * interpolatorDelay + PeakGuard::ahead;
-    int longestLatency() const { return fixedLatency + denoiser.latency(); }
+    static int latencyFor (const Settings& s, double rate) { return fixedLatency + Gate::latencyFor (s.gate, rate) + (denoises (s) ? denoiserSize (rate) : 0); }
+    int longestLatency() const { return fixedLatency + Gate::longest (rate) + denoiser.latency(); }
     static bool denoises (const Settings& s) { return s.cleanOn && s.denoise > 0.005f; }
     void setProfile (const NoiseProfile& p) { denoiser.setProfile (p); }
 
@@ -165,7 +171,11 @@ public:
     {
         input.target = toGain (s.inputDb); output.target = toGain (s.outputDb);
         cutMix.target = s.cleanOn ? 1.0f : 0.0f; cutFreq.target = s.cutHz;
-        gate.set (s.cleanOn, s.gateDb, s.gateDepth);
+        const auto before = gate.latency();
+        gate.set (s.cleanOn, s.gateDb, s.gateDepth, s.gate);
+        if (gate.latency() != before && ! snap) resume.value = 0; // l'anticipation change le retard : on revient en fondu
+        guard.ceiling = ceilingOf (s.ceilingDb);
+        listenSib = s.listenSib; listenNoise = s.listenNoise;
         if (denoises (s) != denoising)
         {
             denoising = ! denoising;
@@ -178,7 +188,7 @@ public:
         // Deux passages, comme chez beaucoup d'ingénieurs : un léger avant la compression, le principal après, parce que la compression fait remonter les S.
         deEsser.set (s.cleanOn, s.sib, s.sibHz, snap, firstPass); finalEsser.set (s.cleanOn, s.sib, s.sibHz, snap, 1 - firstPass);
         vintage = s.compOn && s.compStyle == 1;
-        leveller.set (s.compOn, s.comp, s.attackMs, vintage, snap);
+        leveller.set (s.compOn, s.comp, s.attackMs, vintage, snap, s.peakReleaseMs, s.parallel);
         if (s.warmType != type)
         {
             flavour (s.warmType);
@@ -212,7 +222,12 @@ public:
         const auto in = input.next(), mix = cutMix.next();
         Meter m;
         m.in = in * std::max (std::abs (f[0]), std::abs (f[1]));
-        if (denoising) denoiser.process (f); // avant l'entrée : le bruit appris reste valable quel que soit le gain
+        float heard[2] {}; // ce que retirent le débruitage et le de-esser, pour les écouter seuls
+        if (denoising)
+        {
+            denoiser.process (f); // avant l'entrée : le bruit appris reste valable quel que soit le gain
+            if (listenNoise) for (int c = 0; c < 2; ++c) heard[c] += in * denoiser.removed[c];
+        }
         for (int c = 0; c < 2; ++c)
         {
             const double x = f[c] * in;
@@ -221,11 +236,15 @@ public:
         }
         const auto open = 1 - std::min (1.0f, gate.process (f) / 12);
         m.clean = std::max (std::abs (f[0]), std::abs (f[1]));
+        const float sibIn[2] { f[0], f[1] };
         m.sib = deEsser.process (f);
+        if (listenSib) for (int c = 0; c < 2; ++c) heard[c] += sibIn[c] - f[c];
         for (int c = 0; c < 2; ++c) f[c] = (float) bands[1].process (f[c], c);
         const auto r = leveller.process (f);
         m.peaks = r.peaks; m.body = r.body;
+        const float sibLate[2] { f[0], f[1] };
         m.sib += finalEsser.process (f); // avant les boosts de présence et d'aigu
+        if (listenSib) for (int c = 0; c < 2; ++c) heard[c] += sibLate[c] - f[c];
 
         for (int c = 0; c < 2; ++c)
             for (size_t b : { (size_t) 0, (size_t) 2, (size_t) 3 }) f[c] = (float) bands[b].process (f[c], c);
@@ -267,6 +286,7 @@ public:
         float a[2];
         twin.process (0.5f * (f[0] + f[1]), a, ga != 0); // sans doublure, inutile de lire les deux voix
         for (int c = 0; c < 2; ++c) f[c] = out * (f[c] + ga * a[c]);
+        if (listenSib || listenNoise) for (int c = 0; c < 2; ++c) f[c] = resume.value * heard[c];
         guard.process (f);
         return m;
     }
@@ -311,7 +331,7 @@ private:
     Glide input, cutFreq, cutMix, drive, twinMix, output, resume;
     std::array<Glide, 4> gains, freqs;
     std::array<bool, 4> dirty {};
-    bool cutDirty = false, snap = true, denoising = false;
+    bool cutDirty = false, snap = true, denoising = false, listenSib = false, listenNoise = false;
     static constexpr float usual = 0.14f; // niveau efficace d'une voix à -18 LUFS
     float voice = 0, voiceUp = 0, voiceDown = 0;
     unsigned tick = 0;

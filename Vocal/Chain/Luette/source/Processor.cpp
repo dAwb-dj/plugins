@@ -20,6 +20,8 @@ Processor::Processor()
     for (size_t b = 0; b < 4; ++b) { eqHz[b] = raw (id::eqHz[b]); eqDb[b] = raw (id::eqDb[b]); }
     shineOn = raw (id::shineOn); impact = raw (id::impact); bright = raw (id::bright); air = raw (id::air); twin = raw (id::twin);
     output = raw (id::output);
+    gateLook = raw (id::gateLook); gateAttack = raw (id::gateAttack); gateHold = raw (id::gateHold); gateRelease = raw (id::gateRelease); gateHyst = raw (id::gateHyst);
+    peakRelease = raw (id::peakRelease); parallel = raw (id::parallel); ceiling = raw (id::ceiling);
     assistant.onNoise = [this] (const NoiseProfile& p) { learn (p); };
     startTimerHz (5);
 }
@@ -80,6 +82,16 @@ juce::AudioProcessorValueTreeState::ParameterLayout Processor::createLayout()
     add (id::twin, "Double", { 0, 1, 0.01f }, d.twin, percent);
 
     add (id::output, "Output", { -24, 12, 0.1f }, d.outputDb, decibels);
+
+    // Réglages avancés
+    add (id::gateLook, "Gate lookahead", { 0, Gate::maxLookMs, 0.1f }, d.gate.lookMs, millis);
+    add (id::gateAttack, "Gate attack", skewed (0.1f, 20, 0.1f, 2), d.gate.attackMs, millis);
+    add (id::gateHold, "Gate hold", skewed (0, 500, 1, 120), d.gate.holdMs, millis);
+    add (id::gateRelease, "Gate release", skewed (20, 1000, 1, 250), d.gate.releaseMs, millis);
+    add (id::gateHyst, "Gate hysteresis", { 0, 12, 0.5f }, d.gate.hysteresis, decibels);
+    add (id::peakRelease, "Peak release", skewed (20, 500, 1, 100), d.peakReleaseMs, millis);
+    add (id::parallel, "Vintage parallel mix", { 0, 1, 0.01f }, d.parallel, percent);
+    add (id::ceiling, "Output ceiling", { -6, 0, 0.1f }, d.ceilingDb, decibels);
     return layout;
 }
 
@@ -103,6 +115,9 @@ Settings Processor::readSettings() const
     for (size_t b = 0; b < 4; ++b) { s.eqHz[b] = eqHz[b]->load(); s.eqDb[b] = eqDb[b]->load(); }
     s.shineOn = on (shineOn); s.impact = impact->load(); s.bright = bright->load(); s.air = air->load(); s.twin = twin->load();
     s.outputDb = output->load();
+    s.gate = { gateAttack->load(), gateHold->load(), gateRelease->load(), gateHyst->load(), gateLook->load() };
+    s.peakReleaseMs = peakRelease->load(); s.parallel = parallel->load(); s.ceilingDb = ceiling->load();
+    s.listenSib = listenSib && ! isNonRealtime(); s.listenNoise = listenNoise && ! isNonRealtime();
     return s;
 }
 
@@ -122,7 +137,7 @@ void Processor::syncLatency()
 {
     const auto rate = getSampleRate();
     if (rate <= 0) return;
-    const auto wanted = VoiceEngine::fixedLatency + (VoiceEngine::denoises (readSettings()) ? denoiserSize (rate) : 0);
+    const auto wanted = VoiceEngine::latencyFor (readSettings(), rate);
     if (wanted != getLatencySamples()) setLatencySamples (wanted);
 }
 
