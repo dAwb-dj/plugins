@@ -8,7 +8,7 @@ class Choice final : public juce::Component, public juce::SettableTooltipClient
 {
 public:
     Choice (juce::AudioProcessorValueTreeState& state, const char* parameter, const Theme& t, juce::String help)
-        : theme (t), attachment (*state.getParameter (parameter), [this] (float v) { selected = juce::roundToInt (v); repaint(); })
+        : theme (&t), attachment (*state.getParameter (parameter), [this] (float v) { selected = juce::roundToInt (v); repaint(); })
     {
         if (auto* p = dynamic_cast<juce::AudioParameterChoice*> (state.getParameter (parameter))) names = p->choices;
         setTooltip (std::move (help));
@@ -16,8 +16,12 @@ public:
         attachment.sendInitialUpdate();
     }
 
+    /** Pour un plugin dont la couleur change (les modes de Vernis). Le thème doit vivre plus longtemps que le sélecteur. */
+    void setTheme (const Theme& t) { theme = &t; repaint(); }
+
     void paint (juce::Graphics& g) override
     {
+        const auto& theme = *this->theme;
         const auto area = getLocalBounds().toFloat().reduced (0.5f);
         g.setColour (theme.night.withAlpha (0.7f));
         g.fillRoundedRectangle (area, 6);
@@ -50,7 +54,7 @@ private:
     int cellAt (int x) const { return names.isEmpty() ? -1 : juce::jlimit (0, names.size() - 1, x * names.size() / juce::jmax (1, getWidth())); }
     void setHovered (int i) { if (i != hovered) { hovered = i; repaint(); } }
 
-    const Theme& theme;
+    const Theme* theme;
     juce::StringArray names;
     int selected = 0, hovered = -1;
     juce::ParameterAttachment attachment;
