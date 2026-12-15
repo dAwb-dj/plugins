@@ -142,13 +142,13 @@ public:
     {
         const auto e = std::max (f[0] * f[0], f[1] * f[1]);
         fastPower = std::max (e, fastDetector * fastPower); // crête retenue d'une vibration à l'autre : le gain ne tremble pas
-        const auto a = kneeCurve (powerDb (fastPower) - 3, fastThreshold, fastSlope, fastKnee);
+        const auto a = fastSlope > 0 ? kneeCurve (powerDb (fastPower) - 3, fastThreshold, fastSlope, fastKnee) : 0.0f; // éteint : pas de logarithme
         fast = a + (a > fast ? fastAttack : fastRelease) * (fast - a);
         const auto g = toGain (-fast);
 
         const auto e2 = e * g * g;
         slowPower = e2 + slowDetector * (slowPower - e2);
-        const auto b = kneeCurve (powerDb (slowPower), slowThreshold, slowSlope, slowKnee);
+        const auto b = slowSlope > 0 ? kneeCurve (powerDb (slowPower), slowThreshold, slowSlope, slowKnee) : 0.0f;
         // Après une phrase soutenue, le retour ralentit : pas de pompage entre les mots.
         lasting = b + (b > lasting ? follow : lazyRelease) * (lasting - b);
         if (b > slow) slow = b + slowAttack * (slow - b);

@@ -214,9 +214,9 @@ public:
             f[c] = y + clean * ((float) dc.process (y, c) - y);
         }
 
-        float a[2];
-        twin.process (0.5f * (f[0] + f[1]), a);
         const auto ga = twinMix.next(), out = output.next() * resume.next();
+        float a[2];
+        twin.process (0.5f * (f[0] + f[1]), a, ga != 0); // sans doublure, inutile de lire les deux voix
         for (int c = 0; c < 2; ++c) f[c] = out * (f[c] + ga * a[c]);
         guard.process (f);
         return m;

@@ -34,7 +34,8 @@ class Twin
 public:
     void prepare (double newRate) { rate = (float) newRate; line.prepare (0.08 * rate); low.set (Biquad::highPass (rate, 180)); reset(); }
     void reset() { line.reset(); low.reset(); phase = { 0, 0.37f }; }
-    void process (float x, float* out)
+    /** heard faux : la ligne et les phases avancent quand même, pour reprendre sans saut, mais rien n'est lu. */
+    void process (float x, float* out, bool heard = true)
     {
         line.write ((float) low.process (x, 0));
         constexpr float base[] { 0.011f, 0.017f }, detune[] { 0.0052f, -0.0046f }; // environ 9 et 8 centièmes de demi-ton
@@ -44,6 +45,7 @@ public:
             auto& p = phase[v];
             p -= detune[v] / window;
             p -= std::floor (p);
+            if (! heard) { out[v] = 0; continue; }
             const auto q = p < 0.5f ? p + 0.5f : p - 0.5f;
             const auto fade = std::sin ((float) pi * p);
             const auto a = fade * fade;
