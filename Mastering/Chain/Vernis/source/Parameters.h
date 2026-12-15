@@ -2,7 +2,7 @@
 
 namespace vernis
 {
-inline constexpr int numModes = 6;
+inline constexpr int numModes = 10;
 }
 
 namespace vernis::id
@@ -17,9 +17,9 @@ inline constexpr auto mode = "mode", input = "input",
                       clip = "clip",
                       push = "push", ceiling = "ceiling", limitRelease = "limitRelease", target = "target";
 /** Modes : ce que vise le réglage auto et la couleur de l'interface. */
-inline constexpr const char* modeNames[] { "Standard", "Pop", "Trap", "Rage", "Drill", "R&B" };
+inline constexpr const char* modeNames[] { "Standard", "Pop", "Trap", "Rage", "Drill", "R&B", "Com / WGM", "Mainstage", "House", "Techno" };
 /** Famille de chaque mode, pour ranger le menu. */
-inline constexpr const char* modeFamilies[] { "General", "Pop", "Rap", "Rap", "Rap", "Rap" };
+inline constexpr const char* modeFamilies[] { "General", "Pop", "Rap", "Rap", "Rap", "Rap", "Electro", "Electro", "Electro", "Electro" };
 // Points de l'égaliseur : graves, boue, présence, air.
 inline constexpr const char* eqHz[] { "lowHz", "mudHz", "presenceHz", "airHz" };
 inline constexpr const char* eqDb[] { "lowDb", "mudDb", "presenceDb", "airDb" };

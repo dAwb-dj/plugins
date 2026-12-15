@@ -14,7 +14,7 @@ A complete mastering chain for the stereo bus, in this order: EQ, glue (bus comp
 
 Vernis keeps the loudest passages of what it hears, then sets Input, the EQ, the glue threshold, the width, the clipper and Push. Ratio, timings, the tube EQ and the target stay as the preset set them. While playback continues it starts again if a clearly louder section arrives; it steps aside as soon as you touch a control. **Undo Auto Mode** restores your previous settings.
 
-The **Mode** menu at the bottom chooses what Auto aims for, and the color of Vernis: **Standard** (450 commercial tracks, all genres, emerald) or **Pop** (2010s pop and EDM, louder and brighter, pink).
+The **Mode** menu at the bottom chooses what Auto aims for, and the color of Vernis. Each mode is measured on released tracks of its style: **Standard** (450 tracks, all genres), **Pop** (2010s pop), **Rap**: Trap, Rage, Drill, R&B (363 tracks), **Electro**: Com / WGM, Mainstage, House, Techno (357 tracks).
 
 - **Loudness**: the target applies to the whole track, so the loud section is placed 1.9 dB above it, the median gap measured on commercial releases. The result is never quieter than the original, never denser than the densest tracks of the mode, and the limiter never works more than 1.5 dB on average: Auto stops short of the target and says so rather than making the limiter pump.
 - **Tone and width**: 40 % of the gap to the mode's usual balance (50 % for width), beyond a 0.5 dB margin, 3 dB at most; the low cut stays off. These figures come from `tests/Exam.cpp`, which damages commercial tracks and scores how close Auto brings them back.

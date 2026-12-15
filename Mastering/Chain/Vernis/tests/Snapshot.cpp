@@ -190,7 +190,7 @@ int main (int argc, char** argv)
         set (id::mode, (float) m); editor.tick(); run (makeMix (1, -18));
         check (p.mode() == m, juce::String ("Mode choisi : ") + id::modeNames[m]);
         const auto shot = e->createComponentSnapshot (e->getLocalBounds(), true, 2.0f);
-        juce::File other (target.getSiblingFile (target.getFileNameWithoutExtension() + "-" + juce::String (id::modeNames[m]).toLowerCase().removeCharacters ("&") + ".png")); other.deleteFile();
+        juce::File other (target.getSiblingFile (target.getFileNameWithoutExtension() + "-" + juce::String (id::modeNames[m]).toLowerCase().removeCharacters ("&/ ") + ".png")); other.deleteFile();
         juce::FileOutputStream stream (other); juce::PNGImageFormat().writeImageToStream (shot, stream);
     }
     set (id::mode, 0);

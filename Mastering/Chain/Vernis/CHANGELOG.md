@@ -1,0 +1,14 @@
+# Vernis changelog
+
+## 0.7.0
+- **Electro modes**: Com / WGM, Mainstage, House and Techno, measured on 357 electronic tracks. Mainstage aims louder and wider, House and Techno keep more low end and more dynamics.
+
+## 0.6.0
+- **Rap modes**: Trap, Rage, Drill and R&B, measured on 363 tracks. Drill keeps more low end and more dynamics, R&B aims wider and darker.
+- The Mode menu groups modes by family, and each mode has its own color.
+
+## 0.5.0
+- **Mode menu** at the bottom: Standard or Pop. The mode sets what Auto aims for and the color of the plugin.
+- **Auto no longer makes the limiter pump**: it never pushes a mix denser than released tracks of the mode, keeps the limiter under 1.5 dB on average, and says how far it stopped from the target.
+- **Auto tone and width**: they move 40 % (tone) and 50 % (width) of the way toward the mode's usual balance, the figures that scored best on `tests/Exam.cpp`.
+- The EQ now compensates the tube EQ's effect on the balance: the tube adds texture, the balance stays the mode's.
