@@ -1,5 +1,9 @@
 # Vernis changelog
 
+## 0.7.3
+- Fixed: picking a preset sometimes loaded the previous one, so it took a second click.
+- Fixed: picking a mode could select the next mode instead (the Mode parameter had more choices than the menu).
+
 ## 0.7.2
 - Lighter menus: the Mode and Presets menus show only their families, each opening on hover. Menus open below their box with taller rows, so clicks land where you aim.
 

@@ -109,7 +109,7 @@ public:
         for (const auto& preset : presets) items.emplace_back (juce::String::fromUTF8 (preset.category), PresetBank::nameOf (preset));
         style::fillByFamily (menu, items);
         menu.setTextWhenNothingSelected ("Presets");
-        menu.onChange = [this] { if (const auto item = menu.getSelectedId(); item > 0) choose (item - 1); };
+        menu.onChange = [this] { if (const auto item = menu.getSelectedId(); item > 0) { shown = item; choose (item - 1); } };
         previous.onClick = [this] { step (-1); };
         next.onClick = [this] { step (1); };
         previous.setTitle (juce::String ("Previous preset"));
@@ -129,10 +129,12 @@ public:
 
     void refresh()
     {
-        if (menu.isPopupActive()) return;
+        // Un choix fait dans le menu n'arrive qu'un instant plus tard : d'ici là, ne pas remettre l'ancien par-dessus.
+        if (menu.isPopupActive() || menu.getSelectedId() != shown) return;
         const auto index = bank.current();
         if (index >= 0 && bank.matches (index)) menu.setSelectedId (index + 1, juce::dontSendNotification);
         else menu.setText (index < 0 ? juce::String() : PresetBank::nameOf (bank.list()[(size_t) index]) + juce::String::fromUTF8 (" •"), juce::dontSendNotification);
+        shown = menu.getSelectedId();
     }
 
     void resized() override
@@ -157,6 +159,7 @@ private:
 
     PresetBank bank;
     juce::ComboBox menu;
+    int shown = 0; // ce que le menu affichait en dernier de notre fait
     juce::TextButton previous { "<" }, next { ">" };
 };
 }

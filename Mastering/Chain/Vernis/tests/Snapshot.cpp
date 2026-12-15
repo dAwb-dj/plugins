@@ -182,6 +182,39 @@ int main (int argc, char** argv)
     run (mix);
     editor.refreshPreset();
     const auto image = e->createComponentSnapshot (e->getLocalBounds(), true, 2.0f);
+    {
+        // Un choix dans le menu des presets tient, même si l'affichage se rafraîchit avant que le choix n'arrive.
+        juce::ComboBox* box = nullptr;
+        std::function<void (juce::Component&)> find = [&] (juce::Component& c)
+        {
+            for (auto* k : c.getChildren())
+                if (auto* b = dynamic_cast<juce::ComboBox*> (k); b != nullptr && b->getTextWhenNothingSelected() == "Presets") box = b;
+                else find (*k);
+        };
+        find (*e);
+        const auto before = juce::jmax (0, bank.current());
+        const auto wanted = (juce::jmax (0, bank.current()) + 2) % (int) presets.size();
+        box->setSelectedId (wanted + 1, juce::sendNotificationAsync);
+        editor.refreshPreset();
+        ((juce::AsyncUpdater*) box)->handleUpdateNowIfNeeded(); // le choix arrive, comme un instant plus tard dans Logic
+        const auto got = bank.current(); bank.apply (before); editor.refreshPreset();
+        check (got == wanted, "Preset choisi au premier clic : " + juce::String (got) + " pour " + juce::String (wanted));
+        // Pareil pour le menu Mode, pendant que l'interface continue de se rafraîchir.
+        juce::ComboBox* modes = nullptr;
+        std::function<void (juce::Component&)> findMode = [&] (juce::Component& c)
+        {
+            for (auto* k : c.getChildren())
+                if (auto* b = dynamic_cast<juce::ComboBox*> (k); b != nullptr && b->getNumItems() == numModes) modes = b;
+                else findMode (*k);
+        };
+        findMode (*e);
+        const auto oldMode = p.mode(), wantedMode = (oldMode + 3) % numModes;
+        modes->setSelectedId (wantedMode + 1, juce::sendNotificationAsync);
+        editor.tick(); editor.refreshPreset();
+        ((juce::AsyncUpdater*) modes)->handleUpdateNowIfNeeded();
+        const auto gotMode = p.mode(); set (id::mode, (float) oldMode); editor.tick();
+        check (gotMode == wantedMode, "Mode choisi au premier clic : " + juce::String (gotMode) + " pour " + juce::String (wantedMode));
+    }
     juce::File target (juce::File::getCurrentWorkingDirectory().getChildFile (argc > 1 ? argv[1] : "vernis.png")); target.deleteFile();
     { juce::FileOutputStream stream (target); juce::PNGImageFormat().writeImageToStream (image, stream); }
     // Chaque mode : même fenêtre, sa teinte.
