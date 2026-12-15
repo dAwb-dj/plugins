@@ -16,6 +16,7 @@ Processor::Processor()
     output = raw (id::output);
     lowHz = raw (id::lowHz);
     highHz = raw (id::highHz);
+    drive = raw (id::drive);
     for (int b = 0; b < numBands; ++b)
         bandValues[(size_t) b] = { raw (id::of (b, id::up)), raw (id::of (b, id::down)), raw (id::of (b, id::gain)),
                                    raw (id::of (b, id::floor)), raw (id::of (b, id::ceiling)) };
@@ -43,6 +44,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout Processor::createLayout()
     add (id::time, "Time", skewed (0.1f, 10.0f, 0.001f, 1.0f), def.time, percent);
     add (id::input, "Input", { -24.0f, 24.0f, 0.1f }, def.inputDb, decibels);
     add (id::output, "Output", { -24.0f, 24.0f, 0.1f }, def.outputDb, decibels);
+    add (id::drive, "Drive", { 0.0f, 1.0f, 0.001f }, 0.0f, percent);
     add (id::lowHz, "Low/mid crossover", skewed (40.0f, 600.0f, 1.0f, 150.0f), def.lowHz, hertz);
     add (id::highHz, "Mid/high crossover", skewed (1000.0f, 12000.0f, 1.0f, 3000.0f), def.highHz, hertz);
 
@@ -88,6 +90,7 @@ void Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer
 {
     juce::ScopedNoDenormals noDenormals;
     engine.beginBlock (readSettings());
+    saturation.set (drive->load(), fresh); fresh = false;
 
     const auto channels = juce::jmin (buffer.getNumChannels(), maxChannels);
     const auto hold = [&] (std::atomic<float>& peak)
@@ -100,6 +103,7 @@ void Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer
         const auto mono = [&] { return channels == 2 ? 0.5f * (frame[0] + frame[1]) : frame[0]; };
         inputTrail.push (mono());
         engine.processFrame (frame, channels);
+        saturation.process (frame, channels);
         outputTrail.push (mono());
         for (int c = 0; c < channels; ++c) buffer.setSample (c, n, frame[c]);
     }

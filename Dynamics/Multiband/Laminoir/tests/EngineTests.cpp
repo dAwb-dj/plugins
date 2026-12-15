@@ -1,4 +1,5 @@
 #include "../source/PressEngine.h"
+#include "../source/Drive.h"
 #include <cstdio>
 #include <vector>
 using namespace laminoir;
@@ -114,6 +115,23 @@ int main()
             e.processFrame (f, 2); finite &= std::isfinite (f[0]) && std::abs (f[0]) < 1000;
         }
         check (finite, "Stable avec du bruit fort et des coupures qui sautent");
+
+        // Drive : à zéro, le son passe intact (retard fixe) ; poussé, des harmoniques douces, sans repliement ni composante continue.
+        const auto driven = [&] (const Signal& x, float amount) { Drive d; d.prepare (sr); d.set (amount, true); auto y = x; for (auto& v : y) d.process (&v, 1); return y; };
+        const auto harmonic = [&] (const Signal& v, double hz)
+        { double re = 0, im = 0, w = 0; const auto a = v.size() / 2; for (size_t i = a; i < v.size(); ++i) { const auto h = 0.5 - 0.5 * std::cos (2 * pi * (double) (i - a) / (double) (v.size() - a)), t = 2 * pi * hz * (double) i / sr; re += h * v[i] * std::cos (t); im += h * v[i] * std::sin (t); w += h; }
+          return 20 * std::log10 (2 * std::sqrt (re * re + im * im) / w + 1e-12); };
+        {
+            const auto x = sine (sr, 1000, -6, 1); const auto y = driven (x, 0); double err = 0;
+            for (size_t i = (size_t) Drive::latency + 100; i < x.size(); ++i) err = std::max (err, (double) std::abs (y[i] - x[i - (size_t) Drive::latency]));
+            check (20 * std::log10 (err + 1e-12) < -80, "Drive à 0 : son intact, retard fixe");
+            const auto hot = driven (sine (sr, 1000, -6, 1), 1), quiet = driven (sine (sr, 1000, -50, 1), 1);
+            const auto h3 = harmonic (hot, 3000) - harmonic (hot, 1000), h2 = harmonic (hot, 2000) - harmonic (hot, 1000), q3 = harmonic (quiet, 3000) - harmonic (quiet, 1000);
+            double mean = 0; for (size_t i = hot.size() / 2; i < hot.size(); ++i) mean += hot[i]; mean /= (double) hot.size() / 2;
+            std::printf ("       drive : 3e %.1f dB, 2e %.1f dB, son faible 3e %.1f dB\n", h3, h2, q3);
+            check (h3 > -30 && h3 < -10 && h2 < h3 && q3 < -60 && std::abs (mean) < 1e-3, "Drive : harmoniques surtout impaires quand c'est fort, rien quand c'est faible");
+            if (sr < 60000) { const auto a = driven (sine (sr, 15000, -6, 1), 1); check (harmonic (a, sr - 45000) < -75, "Drive : pas de repliement"); }
+        }
     }
     std::printf (failures ? "\n%d test(s) en échec\n" : "\nTous les tests passent\n", failures);
     return failures != 0;

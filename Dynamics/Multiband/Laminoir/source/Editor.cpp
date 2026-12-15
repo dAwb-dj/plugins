@@ -501,12 +501,13 @@ Editor::Editor (Processor& p)
     : AudioProcessorEditor (p), spectrum (p), presetBar (p.state, presets), meters (p),
       depth (p, id::depth, "Depth", "Amount of the whole effect. At 0, the original dynamics are untouched."),
       time (p, id::time, "Time", "Below 100 %: snappier. Above: smoother."),
+      drive (p, id::drive, "Drive", "Soft saturation after the three bands: rounds off the peaks the compression brings up and makes the sound denser. The louder you feed it, the more it works."),
       input (p, id::input, "Input", "Level going into the compressor."),
       output (p, id::output, "Output", "Final level. Turn it down if the output meter gets close to 0 dB.")
 {
     setLookAndFeel (&look);
     setOpaque (true);
-    for (juce::Component* c : std::initializer_list<juce::Component*> { &spectrum, &presetBar, &meters, &depth, &time, &input, &output }) addAndMakeVisible (c);
+    for (juce::Component* c : std::initializer_list<juce::Component*> { &spectrum, &presetBar, &meters, &depth, &time, &drive, &input, &output }) addAndMakeVisible (c);
     for (int b = 0; b < numBands; ++b) addAndMakeVisible (*(stages[(size_t) b] = std::make_unique<BandStage> (p, b)));
     setSize (1060, 664);
     startTimerHz (30);
@@ -568,7 +569,8 @@ void Editor::resized()
     split = area;
     auto knobs = press.reduced (12, 10).withTrimmedTop (26);
     depth.setBounds (knobs.removeFromLeft (158).withSizeKeepingCentre (158, 176));
-    time.setBounds (knobs.withSizeKeepingCentre (knobs.getWidth(), 92));
+    time.setBounds (knobs.removeFromTop (knobs.getHeight() / 2).withSizeKeepingCentre (knobs.getWidth(), 92));
+    drive.setBounds (knobs.withSizeKeepingCentre (knobs.getWidth(), 92));
     spectrum.setBounds (split.reduced (10, 10).withTrimmedTop (26));
 }
 }

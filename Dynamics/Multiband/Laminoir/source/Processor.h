@@ -1,6 +1,7 @@
 #pragma once
 #include <juce_audio_utils/juce_audio_utils.h>
 #include "PressEngine.h"
+#include "Drive.h"
 #include "Spectrum.h"
 #include <atomic>
 
@@ -9,7 +10,7 @@ namespace laminoir
 namespace id
 {
 inline constexpr auto depth = "depth", time = "time", input = "input", output = "output",
-                      lowHz = "lowHz", highHz = "highHz";
+                      lowHz = "lowHz", highHz = "highHz", drive = "drive";
 // Réglages par bande : préfixe + suffixe, par exemple « midUp ».
 inline constexpr std::array<const char*, numBands> band { "low", "mid", "high" };
 inline constexpr auto up = "Up", down = "Down", gain = "Gain", floor = "Floor", ceiling = "Ceiling";
@@ -21,9 +22,9 @@ class Processor final : public juce::AudioProcessor
 public:
     Processor();
 
-    void prepareToPlay (double sampleRate, int) override { engine.prepare (sampleRate); }
+    void prepareToPlay (double sampleRate, int) override { engine.prepare (sampleRate); saturation.prepare (sampleRate); fresh = true; setLatencySamples (Drive::latency); }
     void releaseResources() override {}
-    void reset() override { engine.reset(); }
+    void reset() override { engine.reset(); saturation.reset(); }
     bool isBusesLayoutSupported (const BusesLayout&) const override;
     using AudioProcessor::processBlock;
     void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
@@ -60,9 +61,11 @@ private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
     Settings readSettings() const;
 
-    Value depth, time, input, output, lowHz, highHz;
+    Value depth, time, input, output, lowHz, highHz, drive;
     std::array<BandValues, numBands> bandValues;
     PressEngine engine;
+    Drive saturation;
+    bool fresh = true;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (Processor)
 };

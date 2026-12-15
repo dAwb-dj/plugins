@@ -148,7 +148,7 @@ private:
     shared::PresetBar presetBar;
     std::array<std::unique_ptr<BandStage>, numBands> stages;
     PeakMeters meters;
-    Knob depth, time, input, output;
+    Knob depth, time, drive, input, output;
     juce::Rectangle<int> header, press, split, bar;
     shared::style::Layer background;
     juce::TooltipWindow tooltips { this, 600 };
