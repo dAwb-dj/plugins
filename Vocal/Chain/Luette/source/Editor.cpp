@@ -58,41 +58,41 @@ void Stage::paint (juce::Graphics& g) { shared::style::drawCard (g, getLocalBoun
 //==============================================================================
 Editor::Editor (Processor& p)
     : AudioProcessorEditor (p), plugin (p), presetBar (p.state, presets, keptByPresets),
-      compStage (p, "Compression", id::compOn), toneStage (p, "Tonalité", id::toneOn), cleanStage (p, "Nettoyage", id::cleanOn), colourStage (p, "Couleur", id::shineOn),
+      compStage (p, "Compression", id::compOn), toneStage (p, "Tone", id::toneOn), cleanStage (p, "Cleanup", id::cleanOn), colourStage (p, "Color", id::shineOn),
       levels (p), voice (p), tone (p), shine (p),
-      input (p, id::input, "Entrée", "Niveau de la voix avant la chaîne. « Mode auto » et « Caler seulement » l'ajustent après ton plugin Gain."),
-      output (p, id::output, "Sortie", "Volume final, pour placer la voix dans le mix. Aucun preset n'y touche."),
-      cut (p, id::cut, "Coupe-bas", "Retire les grondements sous la voix. Réglé sur ta note grave par « Mode auto » ou « Caler seulement »."),
-      gate (p, id::gate, "Gate", "Sous ce seuil, la voix est coupée entre les phrases. C'est le trait blanc au-dessus."),
-      depth (p, id::depth, "Profondeur", "De combien la gate baisse le son. -60 dB : silence complet."),
-      denoise (p, id::denoise, "Débruitage", "Retire le bruit de fond jusque sous la voix. Trop haut, le timbre devient métallique. Ajoute 21 ms de retard : à 0 pour enregistrer."),
-      sib (p, id::sib, "De-ess", "Adoucit les S et les CH, seulement quand ils dépassent : c'est la zone jaune de la courbe. Trop haut, la voix zézaie. À 0, plus rien n'est retiré."),
-      sibHz (p, id::sibHz, "Hauteur S", "Le centre de tes sifflantes : le de-esser creuse là, et laisse l'air au-dessus. Souvent 5 à 7 kHz pour une voix grave, 7 à 10 kHz pour une voix aiguë."),
-      comp (p, id::comp, "Dosage", "Pose la voix et la garde devant. Deux compresseurs se partagent le travail ; le volume perdu est rendu."),
-      attack (p, id::attack, "Attaque", "Courte : voix lisse. Longue : les consonnes claquent davantage."),
-      warm (p, id::warm, "Chaleur", "Saturation douce, comme un préampli à lampe. Elle suit le niveau de la voix : chanter fort ne la fait pas déborder."),
-      impact (p, id::impact, "Impact", "Remonte les détails et tasse les pointes sur trois bandes : la voix passe devant."),
-      bright (p, id::bright, "Brillance", "Éclaire le haut-médium quand il est faible, sans durcir les passages forts."),
-      air (p, id::air, "Air", "Ouvre l'extrême aigu. Les S déjà forts ne sont pas touchés."),
-      twin (p, id::twin, "Doublage", "Ajoute une copie légèrement désaccordée de chaque côté.")
+      input (p, id::input, "Input", "Vocal level going into the chain. Auto Mode and Calibrate Only set it for you."),
+      output (p, id::output, "Output", "Final level, to sit the vocal in the mix. Presets never change it."),
+      cut (p, id::cut, "Low Cut", "Removes rumble below the voice. Auto Mode and Calibrate Only set it just under your lowest note."),
+      gate (p, id::gate, "Gate", "Below this threshold, the track is muted between phrases. It is the white line above."),
+      depth (p, id::depth, "Range", "How far the gate turns the sound down. -60 dB: full silence."),
+      denoise (p, id::denoise, "Denoise", "Removes background noise, even under the voice. Too high sounds metallic. Adds 21 ms of latency: set to 0 while recording."),
+      sib (p, id::sib, "De-ess", "Softens S and SH sounds, only when they stick out: the yellow zone on the curve. Too high causes a lisp. At 0, nothing is removed."),
+      sibHz (p, id::sibHz, "S Freq", "Center of your sibilance: the de-esser cuts here and leaves the air above. Often 5 to 7 kHz for a low voice, 7 to 10 kHz for a high one."),
+      comp (p, id::comp, "Amount", "Settles the vocal and keeps it upfront. Two compressors share the work; lost level is made up."),
+      attack (p, id::attack, "Attack", "Short: smooth vocal. Long: consonants snap more."),
+      warm (p, id::warm, "Warmth", "Gentle saturation, like a tube preamp. It follows the vocal level, so loud singing does not overdrive it."),
+      impact (p, id::impact, "Impact", "Lifts details and tames peaks across three bands: the vocal comes forward."),
+      bright (p, id::bright, "Brightness", "Lifts the upper mids when they are weak, without hardening loud passages."),
+      air (p, id::air, "Air", "Opens up the very top. Sibilance that is already loud is left alone."),
+      twin (p, id::twin, "Double", "Adds a slightly detuned copy on each side.")
 {
     setLookAndFeel (&look);
     for (juce::Component* c : std::initializer_list<juce::Component*> { &presetBar, &compStage, &toneStage, &cleanStage, &colourStage,
              &levels, &voice, &compView, &tone, &shine, &mix, &fit, &original,
              &input, &output, &cut, &gate, &depth, &denoise, &sib, &sibHz, &comp, &attack, &warm, &impact, &bright, &air, &twin })
         addAndMakeVisible (c);
-    const std::pair<const char*, const char*> bands[] { { "Corps", "Chaleur naturelle et poids de la voix." }, { "Boue", "À baisser quand la voix sonne étouffée ou dans une boîte." },
-                                                        { "Présence", "Ce qui fait comprendre les mots." }, { "Aigus", "Éclat général, sans le côté dynamique d'Air." } };
+    const std::pair<const char*, const char*> bands[] { { "Body", "Natural warmth and weight of the voice." }, { "Mud", "Cut it when the vocal sounds muffled or boxy." },
+                                                        { "Presence", "What makes the words understandable." }, { "Highs", "Overall sparkle, without the dynamic behavior of Air." } };
     for (size_t b = 0; b < 4; ++b) addAndMakeVisible (*(eq[b] = std::make_unique<Knob> (p, id::eqDb[b], bands[b].first, bands[b].second)));
 
     mix.setColour (juce::TextButton::buttonColourId, colour::rose);
     mix.setColour (juce::TextButton::textColourOffId, colour::night);
-    mix.setTooltip (fr ("Clique, puis lance la lecture dans Logic. Écoute environ 8 secondes de voix et règle tout sauf la Couleur : niveau, nettoyage, de-ess, EQ et compression. Laisse passer une pause pour le bruit de fond."));
+    mix.setTooltip (fr ("Click, then press play in your DAW. Listens to about 8 seconds of vocal and sets everything except Color: level, cleanup, de-ess, EQ and compression. Let a pause go by so it can learn the background noise."));
     mix.onClick = [this] { listen (Assistant::Goal::mix); };
-    fit.setTooltip (fr ("Même écoute, mais règle seulement le niveau, le coupe-bas, la hauteur des S, la gate et le débruitage. À utiliser quand ton preset te plaît déjà."));
+    fit.setTooltip (fr ("Same listening, but only sets level, low cut, S frequency, gate and denoise. Use it when you already like your preset."));
     fit.onClick = [this] { listen (Assistant::Goal::fit); };
-    original.setButtonText (fr ("Écouter l'original"));
-    original.setTooltip (fr ("Compare avec la voix d'origine, au même volume perçu. Ignoré à l'export."));
+    original.setButtonText (fr ("Hear Original"));
+    original.setTooltip (fr ("Compare with the untouched vocal at the same perceived loudness. Ignored when bouncing."));
     original.onClick = [this] { plugin.original = ! plugin.original; tick(); };
 
     setSize (1060, 666);
@@ -116,14 +116,14 @@ Editor::~Editor()
 juce::String Editor::advice() const
 {
     if (plugin.assistant.message().isNotEmpty()) return plugin.assistant.message();
-    if (plugin.original) return fr ("Tu écoutes la voix d'origine, au même volume.");
-    if (plugin.before.seconds() < 2) return fr ("Clique sur Mode auto, puis lance ta voix dans Logic.");
+    if (plugin.original) return fr ("You are hearing the original vocal, level-matched.");
+    if (plugin.before.seconds() < 2) return fr ("Click Auto Mode, then play your vocal.");
     const auto level = plugin.before.integrated() + plugin.state.getRawParameterValue (id::input)->load();
-    if (level < referenceLufs - 4) return fr ("La voix entre trop bas : relance Mode auto, ou cale-la.");
-    if (level > referenceLufs + 4) return fr ("La voix entre trop fort : relance Mode auto, ou cale-la.");
-    if (plugin.state.getRawParameterValue (id::denoise)->load() > 0.005f && ! plugin.noiseKnown()) return fr ("Relance l'écoute pour que le débruitage apprenne ton bruit de fond.");
-    if (averageReduction > 9) return fr ("La compression travaille beaucoup : baisse-la si la voix s'étouffe.");
-    return fr ("Niveau idéal. Ajuste à ton goût, ou essaie un preset.");
+    if (level < referenceLufs - 4) return fr ("Vocal input is too low: run Auto Mode or Calibrate Only again.");
+    if (level > referenceLufs + 4) return fr ("Vocal input is too hot: run Auto Mode or Calibrate Only again.");
+    if (plugin.state.getRawParameterValue (id::denoise)->load() > 0.005f && ! plugin.noiseKnown()) return fr ("Listen again so Denoise can learn your background noise.");
+    if (averageReduction > 9) return fr ("Compression is working hard: lower it if the vocal gets choked.");
+    return fr ("Level is right. Adjust to taste or try a preset.");
 }
 
 void Editor::tick()
@@ -137,8 +137,8 @@ void Editor::tick()
     shine.tick();
     levels.tick();
     const auto running = plugin.assistant.running(), mixing = running && plugin.assistant.goal() == Assistant::Goal::mix;
-    mix.setButtonText (mixing ? fr ("Arrêter") : "Mode auto");
-    fit.setButtonText (running && ! mixing ? fr ("Arrêter") : "Caler seulement");
+    mix.setButtonText (mixing ? fr ("Stop") : "Auto Mode");
+    fit.setButtonText (running && ! mixing ? fr ("Stop") : "Calibrate Only");
     mix.setEnabled (! running || mixing);
     fit.setEnabled (! running || ! mixing);
     original.setToggleState (plugin.original, juce::dontSendNotification);
@@ -155,7 +155,7 @@ void Editor::paint (juce::Graphics& g)
     throat.startNewSubPath (0.5f, 0.12f);
     throat.cubicTo (0.36f, 0.42f, 0.32f, 0.72f, 0.5f, 0.72f);
     throat.cubicTo (0.68f, 0.72f, 0.64f, 0.42f, 0.5f, 0.12f);
-    shared::style::drawHeader (g, header.toFloat(), theme, "Luette", fr ("Chaîne voix"), throat);
+    shared::style::drawHeader (g, header.toFloat(), theme, "Luette", fr ("Vocal chain"), throat, JucePlugin_VersionString);
     shared::style::drawCard (g, bar.toFloat(), theme);
 }
 

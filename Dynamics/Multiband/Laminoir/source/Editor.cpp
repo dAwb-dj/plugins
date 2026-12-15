@@ -8,7 +8,7 @@ static juce::String fr (const char* s) { return juce::String::fromUTF8 (s); }
 
 static const std::array<juce::String, numBands>& bandNames()
 {
-    static const std::array<juce::String, numBands> names { "Graves", fr ("Médiums"), "Aigus" };
+    static const std::array<juce::String, numBands> names { "Low", "Mid", "High" };
     return names;
 }
 
@@ -313,8 +313,8 @@ void BandLevel::paint (juce::Graphics& g)
     g.setFont (font (11.5f));
     g.setColour (theme.soft);
     const auto caption = getLocalBounds().toFloat().removeFromBottom (20.0f).withTrimmedBottom (4.0f).reduced (12.0f, 0.0f);
-    g.drawText ("Plancher " + juce::String (low, 1) + " dB", caption, juce::Justification::centredLeft);
-    g.drawText ("Plafond " + juce::String (high, 1) + " dB", caption, juce::Justification::centredRight);
+    g.drawText ("Floor " + juce::String (low, 1) + " dB", caption, juce::Justification::centredLeft);
+    g.drawText ("Ceiling " + juce::String (high, 1) + " dB", caption, juce::Justification::centredRight);
 }
 
 void BandLevel::mouseDown (const juce::MouseEvent& e)
@@ -376,12 +376,12 @@ void Knob::resized()
 //==============================================================================
 BandStage::BandStage (Processor& p, int b)
     : processor (p), band (b), look (makeTheme (bandColours[(size_t) b])), level (p, b),
-      up (p, id::of (b, id::up), "Remonte", "Ramène vers le plancher ce qui passe dessous : détails, queues, souffle."),
-      down (p, id::of (b, id::down), "Écrase", "Retient ce qui dépasse le plafond, puis rend le volume perdu."),
-      gain (p, id::of (b, id::gain), "Gain", "Volume de la bande après compression.")
+      up (p, id::of (b, id::up), "Upward", "Lifts what falls below the floor up toward it: details, tails, breaths."),
+      down (p, id::of (b, id::down), "Downward", "Holds back what goes over the ceiling, then makes up the lost level."),
+      gain (p, id::of (b, id::gain), "Gain", "Band level after compression.")
 {
     setLookAndFeel (&look);
-    solo.setTooltip (fr ("N'écouter que cette bande. N'est pas enregistré avec le projet."));
+    solo.setTooltip ("Hear this band on its own. Not saved with the project.");
     solo.setClickingTogglesState (true);
     solo.setToggleState (p.solo[(size_t) b].load(), juce::dontSendNotification);
     solo.onClick = [this] { processor.solo[(size_t) band].store (solo.getToggleState()); };
@@ -426,7 +426,7 @@ void PeakMeters::paint (juce::Graphics& g)
     const auto area = getLocalBounds().toFloat();
     constexpr float left = 52.0f, right = 66.0f, height = 14.0f;
     const auto toX = [&] (float db) { return juce::jmap (db, low, high, left, area.getRight() - right); };
-    const juce::String names[] { fr ("Entrée"), "Sortie" };
+    const juce::String names[] { "In", "Out" };
     for (size_t i = 0; i < 2; ++i)
     {
         const juce::Rectangle<float> row (0.0f, 2.0f + (float) i * (height + 9.0f), area.getWidth(), height);
@@ -451,10 +451,10 @@ void PeakMeters::paint (juce::Graphics& g)
 //==============================================================================
 Editor::Editor (Processor& p)
     : AudioProcessorEditor (p), spectrum (p), presetBar (p.state, presets), meters (p),
-      depth (p, id::depth, "Force", "Dose tout l'effet. À 0, la dynamique d'origine est intacte."),
-      time (p, id::time, "Temps", "Sous 100 %, plus nerveux. Au-dessus, plus souple."),
-      input (p, id::input, "Entrée", "Niveau avant compression."),
-      output (p, id::output, "Sortie", "Volume final. À baisser si le vumètre de sortie passe au rouge.")
+      depth (p, id::depth, "Depth", "Amount of the whole effect. At 0, the original dynamics are untouched."),
+      time (p, id::time, "Time", "Below 100 %: snappier. Above: smoother."),
+      input (p, id::input, "Input", "Level going into the compressor."),
+      output (p, id::output, "Output", "Final level. Turn it down if the output meter gets close to 0 dB.")
 {
     setLookAndFeel (&look);
     for (juce::Component* c : std::initializer_list<juce::Component*> { &spectrum, &presetBar, &meters, &depth, &time, &input, &output }) addAndMakeVisible (c);
@@ -479,10 +479,10 @@ void Editor::paint (juce::Graphics& g)
     rolls.addLineSegment ({ 0.0f, 1.0f, 1.0f, 1.0f }, 0.01f);
     for (const auto& [x, reach] : { std::pair { 0.15f, 0.26f }, { 0.5f, 0.16f }, { 0.85f, 0.26f } })
         rolls.addLineSegment ({ x, 0.5f - reach, x, 0.5f + reach }, 0.01f);
-    shared::style::drawHeader (g, header.toFloat(), theme, "Laminoir", "Compresseur multibande", rolls);
+    shared::style::drawHeader (g, header.toFloat(), theme, "Laminoir", "Multiband compressor", rolls, JucePlugin_VersionString);
     for (const auto& panel : { press, split, bar }) shared::style::drawCard (g, panel.toFloat(), theme);
     drawTitle (g, "Compression", press);
-    drawTitle (g, fr ("Bandes de fréquences"), split);
+    drawTitle (g, "Frequency bands", split);
 }
 
 void Editor::resized()

@@ -45,39 +45,39 @@ juce::AudioProcessorValueTreeState::ParameterLayout Processor::createLayout()
     const auto millis = show ("ms", [] (float v) { return String (v, v < 10 ? 1 : 0) + " ms"; });
 
     const Settings d;
-    add (id::input, "Entrée", { -24, 36, 0.1f }, d.inputDb, decibels);
+    add (id::input, "Input", { -24, 36, 0.1f }, d.inputDb, decibels);
 
-    toggle (id::cleanOn, "Nettoyage actif");
-    add (id::cut, "Coupe-bas", skewed (40, 300, 1, 100), d.cutHz, hertz);
-    add (id::gate, "Gate seuil", { Gate::off, -20, 0.5f }, d.gateDb, show ("dB", [] (float v) { return v < Gate::off + 0.6f ? String ("Non") : String (v, 1) + " dB"; }));
-    add (id::depth, "Gate profondeur", { 0, 60, 1 }, d.gateDepth, show ("dB", [] (float v) { return (v > 0.5f ? "-" : "") + String (roundToInt (v)) + " dB"; })
+    toggle (id::cleanOn, "Cleanup on");
+    add (id::cut, "Low cut", skewed (40, 300, 1, 100), d.cutHz, hertz);
+    add (id::gate, "Gate threshold", { Gate::off, -20, 0.5f }, d.gateDb, show ("dB", [] (float v) { return v < Gate::off + 0.6f ? String ("Off") : String (v, 1) + " dB"; }));
+    add (id::depth, "Gate range", { 0, 60, 1 }, d.gateDepth, show ("dB", [] (float v) { return (v > 0.5f ? "-" : "") + String (roundToInt (v)) + " dB"; })
                                                                      .withValueFromStringFunction ([] (const String& t) { return std::abs (t.getFloatValue()); }));
-    add (id::denoise, "Débruitage", { 0, 1, 0.01f }, d.denoise, percent);
+    add (id::denoise, "Denoise", { 0, 1, 0.01f }, d.denoise, percent);
 
-    add (id::sib, "Sifflantes", { 0, 1, 0.01f }, d.sib, percent);
-    add (id::sibHz, "Sifflantes fréquence", skewed (3000, 11000, 10, 6500), d.sibHz, hertz);
+    add (id::sib, "De-ess", { 0, 1, 0.01f }, d.sib, percent);
+    add (id::sibHz, "De-ess frequency", skewed (3000, 11000, 10, 6500), d.sibHz, hertz);
 
-    toggle (id::compOn, "Compression active");
+    toggle (id::compOn, "Compression on");
     add (id::comp, "Compression", { 0, 1, 0.01f }, d.comp, percent);
-    add (id::attack, "Attaque", skewed (0.5f, 30, 0.1f, 5), d.attackMs, millis);
+    add (id::attack, "Attack", skewed (0.5f, 30, 0.1f, 5), d.attackMs, millis);
 
-    toggle (id::toneOn, "Tonalité active");
-    const char* names[][2] { { "Corps fréquence", "Corps" }, { "Boue fréquence", "Boue" }, { "Présence fréquence", "Présence" }, { "Aigus fréquence", "Aigus" } };
+    toggle (id::toneOn, "Tone on");
+    const char* names[][2] { { "Body frequency", "Body" }, { "Mud frequency", "Mud" }, { "Presence frequency", "Presence" }, { "Highs frequency", "Highs" } };
     const NormalisableRange<float> ranges[] { skewed (80, 500, 1, 180), skewed (150, 1200, 1, 400), skewed (1000, 8000, 1, 3000), skewed (5000, 18000, 1, 11000) };
     for (size_t b = 0; b < 4; ++b)
     {
         add (id::eqHz[b], names[b][0], ranges[b], d.eqHz[b], hertz);
         add (id::eqDb[b], names[b][1], { -12, 12, 0.1f }, d.eqDb[b], decibels);
     }
-    add (id::warm, "Chaleur", { 0, 1, 0.01f }, d.warm, percent);
+    add (id::warm, "Warmth", { 0, 1, 0.01f }, d.warm, percent);
 
-    toggle (id::shineOn, "Éclat actif");
+    toggle (id::shineOn, "Color on");
     add (id::impact, "Impact", { 0, 1, 0.01f }, d.impact, percent);
-    add (id::bright, "Brillance", { 0, 1, 0.01f }, d.bright, percent);
+    add (id::bright, "Brightness", { 0, 1, 0.01f }, d.bright, percent);
     add (id::air, "Air", { 0, 1, 0.01f }, d.air, percent);
-    add (id::twin, "Doublage", { 0, 1, 0.01f }, d.twin, percent);
+    add (id::twin, "Double", { 0, 1, 0.01f }, d.twin, percent);
 
-    add (id::output, "Sortie", { -24, 12, 0.1f }, d.outputDb, decibels);
+    add (id::output, "Output", { -24, 12, 0.1f }, d.outputDb, decibels);
     return layout;
 }
 

@@ -57,17 +57,17 @@ private:
     Stage eqStage, glueStage, tubeStage, imageStage, volumeStage;
     EqView eq;
     NeedleView glueView;
-    ReductionView volumeView { fr ("Écrêteur"), "Limiteur" };
+    ReductionView volumeView { "Clipper", "Limiter" };
     StereoView stereo;
     TubeView tubeView;
     LoudnessView loudness;
     std::array<std::unique_ptr<Knob>, 4> eqKnobs;
     Knob input, cut, threshold, ratio, attack, release, mono, widthMid, widthHigh, open, dose, weight, dip, forward, tubeAir, drive, clip, push, ceiling, limitRelease;
 
-    juce::TextButton automatic, undo { fr ("Annuler le réglage auto") }, calibrate, resetMeasure { fr ("Remettre à zéro") };
-    juce::TextButton load { fr ("Charger une référence…") }, aim { "Viser son volume" };
+    juce::TextButton automatic, undo { "Undo Auto Mode" }, calibrate, resetMeasure { "Reset" };
+    juce::TextButton load { fr ("Load Reference…") }, aim { "Match Its Loudness" };
     std::array<juce::TextButton, 3> listens;
-    juce::ToggleButton equal { fr ("À volume égal") };
+    juce::ToggleButton equal { "Level Match" };
     std::unique_ptr<juce::FileChooser> chooser;
     juce::Rectangle<int> header, adviceArea, loudnessPanel, bar, referenceArea, statusArea;
 

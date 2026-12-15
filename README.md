@@ -1,36 +1,55 @@
-# Plugins
+# Leo Plugins
 
-Un dossier par famille, un sous-dossier par fonction, un dossier par plugin.
+Free, open-source audio plugins for music production, made in Logic Pro for people who would rather spend their money on music than on plugins.
 
-```
-Plugins/
-├── Dynamics/Sidechain/Ressac/   ducking synchronisé au tempo
-├── Dynamics/Multiband/Laminoir/ compresseur 3 bandes façon OTT
-├── Mastering/Chain/Vernis/      chaîne de mastering complète, calage du volume en LUFS
-├── Vocal/Chain/Luette/          chaîne voix : gate, débruitage, dynamique, éclat, calée sur la voix
-├── shared/dsp/                  briques audio réutilisables (sans dépendance)
-├── shared/ui/                   interface réutilisable (barre de presets)
-├── cmake/                       réglages de compilation communs
-├── external/                    bibliothèques tierces (JUCE), non modifiées
-├── scripts/                     construire, installer, valider
-└── build/                       fichiers générés, supprimable à tout moment
-```
+| Plugin | Version | What it does | Color |
+|---|---|---|---|
+| [Ressac](Dynamics/Sidechain/Ressac) | 0.2.0 | Rhythmic sidechain ducking, tempo-synced, from a kick or from MIDI | blue |
+| [Laminoir](Dynamics/Multiband/Laminoir) | 0.3.0 | Three-band upward/downward compressor in the spirit of OTT | amber |
+| [Vernis](Mastering/Chain/Vernis) | 0.4.0 | Mastering chain with Auto Mode, LUFS target and reference matching | emerald |
+| [Luette](Vocal/Chain/Luette) | 0.3.0 | Vocal chain: cleanup, de-ess, compression, tone, color, Auto Mode | pink |
 
-Les familles à venir (EQ, Saturation, Reverb, Delay, Instruments…) sont créées avec leur premier plugin.
+Formats: AU and VST3, macOS 12 or later. Every plugin ships with factory presets grouped by use. The plugins are still pre-1.0: settings may change between versions.
 
-## Ajouter un plugin
+## Build
 
-1. Créer `Famille/Fonction/Nom/` avec `source/`, `tests/`, `CMakeLists.txt` et `README.md`.
-2. Ajouter une ligne `add_subdirectory` dans le `CMakeLists.txt` racine.
-3. Fournir des presets d'usine classés par usage (`source/Presets.h`, affichés par `shared/ui/Presets.h`).
-4. Mettre dans `shared/` uniquement ce qui sert à plusieurs plugins.
+You need Apple's Command Line Tools (`xcode-select --install`) and CMake 3.22 or later (`brew install cmake`).
 
-## Commandes
-
-```
-scripts/test.sh     tests du moteur audio (aucune dépendance)
-scripts/build.sh    compile, installe en AU et VST3, puis lance auval
+```bash
+git clone <this repository> LeoPlugins
+cd LeoPlugins
+scripts/build.sh
 ```
 
-Prérequis : Command Line Tools d'Apple, CMake 3.22 ou plus, JUCE 9.0.7 dans `external/JUCE`.
-JUCE est sous double licence AGPLv3 / commerciale : à trancher avant toute distribution.
+`scripts/build.sh` runs the engine tests, builds every plugin, installs them to `~/Library/Audio/Plug-Ins` and validates the AUs with `auval`. It runs at low priority on half the cores. JUCE 9.0.7 is used from `external/JUCE` if present, otherwise CMake downloads it on the first build.
+
+`scripts/test.sh` runs only the audio engine tests; it needs nothing but the compiler.
+
+To build a single plugin: `cmake --build build/cmake --target Vernis_AU` (or `_VST3`).
+
+## Layout
+
+```
+Dynamics/Sidechain/Ressac/      rhythmic ducking
+Dynamics/Multiband/Laminoir/    multiband compressor
+Mastering/Chain/Vernis/         mastering chain
+Vocal/Chain/Luette/             vocal chain
+shared/dsp/                     reusable audio building blocks (no dependencies)
+shared/ui/                      shared look (Style.h) and preset menu (Presets.h)
+cmake/                          common build settings
+scripts/                        build, install, test
+```
+
+Each plugin has `source/`, `tests/`, its own `CMakeLists.txt` and a README describing every control. The audio engines (`*Engine.h`) do not depend on JUCE and are tested on their own.
+
+## Design
+
+All plugins share one look, defined in `shared/ui/Style.h`: dark rounded cards, raised knobs with glowing arcs, segmented meters at the bottom, and a title bar with the plugin's emblem, name, version and role. Each plugin has its own dominant color through its `Theme`.
+
+## Contributing
+
+Issues and pull requests are welcome. Keep a change focused on one plugin when you can, run `scripts/test.sh` before sending it, and follow the existing layout: a new plugin goes in `Family/Function/Name/` with factory presets in `source/Presets.h`.
+
+## License
+
+[GNU AGPLv3](LICENSE.md). The plugins are built with [JUCE](https://juce.com), used under its AGPLv3 license. Any modified version you distribute must also be released under the AGPLv3 with its source code.

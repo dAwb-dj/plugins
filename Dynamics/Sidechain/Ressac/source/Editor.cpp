@@ -24,7 +24,7 @@ static juce::Path curvePath (int curve, juce::Rectangle<float> area, float lengt
 WaveView::WaveView (Processor& p) : processor (p), length (parameter (p, id::length)), mix (parameter (p, id::mix))
 {
     setMouseCursor (juce::MouseCursor::UpDownLeftRightResizeCursor);
-    setTooltip (juce::String::fromUTF8 ("Glisser à l'horizontale pour la longueur, à la verticale pour le mix"));
+    setTooltip ("Drag sideways to set the length, up or down to set the mix. Double-click to reset.");
     startTimerHz (30);
 }
 
@@ -173,7 +173,7 @@ void Knob::resized()
 Editor::Editor (Processor& p)
     : AudioProcessorEditor (p), state (p.state), presetBar (p.state, factoryPresets (Processor::isMidiVariant)),
       wave (p), grid (p), mix (p, id::mix, "Mix"),
-      length (p, id::length, "Longueur"), attack (p, id::attack, "Attaque"), shift (p, id::shift, juce::String::fromUTF8 ("Décalage")), bandHz (p, id::bandHz, "Coupure"),
+      length (p, id::length, "Length"), attack (p, id::attack, "Attack"), shift (p, id::shift, "Offset"), bandHz (p, id::bandHz, "Cutoff"),
       meters (p.inputPeak, p.outputPeak, theme),
       rateAttachment ([&]() -> juce::AudioProcessorValueTreeState::ComboBoxAttachment
       {
@@ -184,7 +184,7 @@ Editor::Editor (Processor& p)
       triggerAttachment (parameter (p, id::trigger), [this] (float v) { updateTrigger (v < 0.5f); })
 {
     setLookAndFeel (&look);
-    if (! Processor::isMidiVariant) threshold = std::make_unique<Knob> (p, id::threshold, "Seuil");
+    if (! Processor::isMidiVariant) threshold = std::make_unique<Knob> (p, id::threshold, "Threshold");
 
     for (juce::Component* c : std::initializer_list<juce::Component*> { &presetBar, &wave, &grid, &sync, &external, &rate, &details, &mix, &length, &attack, &meters })
         addAndMakeVisible (c);
@@ -196,7 +196,7 @@ Editor::Editor (Processor& p)
 
     sync.setConnectedEdges (juce::Button::ConnectedOnRight);
     external.setConnectedEdges (juce::Button::ConnectedOnLeft);
-    rate.setTitle ("Cycle");
+    rate.setTitle ("Rate");
     sync.onClick = [this] { triggerAttachment.setValueAsCompleteGesture (0.0f); };
     external.onClick = [this] { triggerAttachment.setValueAsCompleteGesture (1.0f); };
     details.onClick = [this] { showDetails (! details.getToggleState()); };
@@ -232,7 +232,7 @@ void Editor::paint (juce::Graphics& g)
     tide.cubicTo (0.22f, 0.1f, 0.12f, 0.9f, 0.34f, 0.9f);
     tide.cubicTo (0.68f, 0.9f, 0.62f, 0.1f, 1.0f, 0.1f);
     shared::style::drawHeader (g, header.toFloat(), theme, "Ressac",
-                               Processor::isMidiVariant ? juce::String ("Sidechain MIDI") : juce::String ("Sidechain rythmique"), tide);
+                               Processor::isMidiVariant ? juce::String ("MIDI sidechain") : juce::String ("Rhythmic sidechain"), tide, JucePlugin_VersionString);
     for (auto& card : cards) shared::style::drawCard (g, card.toFloat(), theme);
 }
 

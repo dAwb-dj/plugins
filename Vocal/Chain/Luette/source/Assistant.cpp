@@ -33,12 +33,12 @@ void Assistant::start (Goal g)
     if (running()) return;
     wanted = g;
     length = 0; voicedSeconds = 0; waited = 0;
-    text = fr ("Lance la lecture dans Logic : j'attends ta voix.");
+    text = fr ("Press play in your DAW: waiting for your vocal.");
     active = true;
     startTimerHz (10);
 }
 
-void Assistant::cancel() { if (running()) finish (fr ("Écoute arrêtée.")); }
+void Assistant::cancel() { if (running()) finish (fr ("Listening stopped.")); }
 void Assistant::finish (const juce::String& t) { active = false; stopTimer(); text = t; found = current(); }
 
 // Tous les réglages que l'écoute peut poser.
@@ -74,22 +74,22 @@ void Assistant::set (const char* name, float value)
 
 void Assistant::tick()
 {
-    if (! running()) { if (isTimerRunning()) finish (fr ("Écoute interrompue : relance-la.")); return; }
+    if (! running()) { if (isTimerRunning()) finish (fr ("Listening interrupted: start it again.")); return; }
     const auto n = length.load (std::memory_order_acquire);
     const auto voiced = voicedSeconds.load();
     const auto full = n >= take.size();
     if (voiced < wantedSeconds && ! full)
     {
-        if (voiced > 0) text = wanted == Goal::mix ? fr ("J'écoute ta voix… un couplet avec une pause, c'est l'idéal.") : fr ("J'écoute… laisse tourner la piste de voix.");
-        if (++waited > (voiced > 0 ? 450 : 1200)) finish (voiced > 0 ? fr ("Pas assez de voix entendue : lance un passage chanté et réessaie.")
-                                               : fr ("Je n'entends rien : lance la lecture dans Logic puis réessaie."));
+        if (voiced > 0) text = wanted == Goal::mix ? fr ("Listening to your vocal… a verse with a pause works best.") : fr ("Listening… let the vocal track play.");
+        if (++waited > (voiced > 0 ? 450 : 1200)) finish (voiced > 0 ? fr ("Not enough vocal heard: play a sung passage and try again.")
+                                               : fr ("I can't hear anything: press play in your DAW and try again."));
         return;
     }
     active = false;
-    if (voiced < 3) return finish (fr ("Trop peu de voix dans ce passage : choisis-en un plus chanté."));
+    if (voiced < 3) return finish (fr ("Too little vocal in this passage: pick one with more singing."));
 
     const auto facts = analyseVoice (take, n, rate);
-    if (facts.lufs <= silence) return finish (fr ("Je n'entends rien : lance la lecture dans Logic puis réessaie."));
+    if (facts.lufs <= silence) return finish (fr ("I can't hear anything: press play in your DAW and try again."));
     const auto get = [this] (const char* name) { return state.getRawParameterValue (name)->load(); };
     const auto fit = fitVoice (facts, { get (id::input), get (id::cut), get (id::sibHz), get (id::gate), get (id::denoise) });
     set (id::input, fit.inputDb); set (id::cut, fit.cutHz); set (id::sibHz, fit.sibHz); set (id::gate, fit.gateDb); set (id::denoise, fit.denoise);
@@ -104,19 +104,19 @@ void Assistant::tick()
 
         // Ce qui a été entendu, en mots : seulement les corrections qui comptent.
         juce::StringArray heard;
-        if (mix.db[1] <= -2.5f) heard.add (fr ("un peu étouffée")); else if (mix.db[0] >= 2) heard.add ("un peu maigre");
-        if (mix.db[2] >= 2.5f) heard.add (fr ("en retrait")); else if (mix.db[2] <= -1.5f) heard.add ("un peu dure");
-        if (mix.db[3] >= 2) heard.add ("sombre");
-        if (facts.spreadDb > 10) heard.add (fr ("inégale en volume"));
-        auto result = heard.isEmpty() ? fr ("Réglé. Ta voix est déjà équilibrée.") : fr ("Réglé. Voix ") + heard.joinIntoString (", ", 0, 2) + fr (" : c'est corrigé.");
-        result += facts.gapDb <= 0 ? fr (" Pas de pause entendue : gate non réglée.") : fr (" Dose la Couleur à ton goût.");
+        if (mix.db[1] <= -2.5f) heard.add (fr ("a bit muffled")); else if (mix.db[0] >= 2) heard.add ("a bit thin");
+        if (mix.db[2] >= 2.5f) heard.add (fr ("too far back")); else if (mix.db[2] <= -1.5f) heard.add ("a bit harsh");
+        if (mix.db[3] >= 2) heard.add ("dark");
+        if (facts.spreadDb > 10) heard.add (fr ("uneven in level"));
+        auto result = heard.isEmpty() ? fr ("Done. Your vocal is already balanced.") : fr ("Done. Vocal was ") + heard.joinIntoString (", ", 0, 2) + fr (": fixed.");
+        result += facts.gapDb <= 0 ? fr (" No pause heard: gate not set.") : fr (" Dial in the Color to taste.");
         return finish (result);
     }
 
-    auto result = fr ("Voix calée. ");
-    if (facts.gapDb <= 0) result += fr ("Aucune pause entendue : recommence avec un silence entre deux phrases pour régler la gate.");
-    else if (fit.denoise > 0) result += fr ("Bruit ") + juce::String (juce::roundToInt (facts.gapDb)) + fr (" dB sous la voix : gate et débruitage réglés.");
-    else result += fr ("Prise propre : la gate suffit.");
+    auto result = fr ("Vocal calibrated. ");
+    if (facts.gapDb <= 0) result += fr ("No pause heard: try again with a silence between two phrases to set the gate.");
+    else if (fit.denoise > 0) result += fr ("Noise ") + juce::String (juce::roundToInt (facts.gapDb)) + fr (" dB below the vocal: gate and denoise set.");
+    else result += fr ("Clean take: the gate is enough.");
     finish (result);
 }
 }

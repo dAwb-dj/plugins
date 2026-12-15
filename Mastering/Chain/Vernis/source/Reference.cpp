@@ -52,8 +52,8 @@ void Reference::loadNow (juce::File f, double targetRate, int ticket)
     juce::AudioFormatManager formats;
     formats.registerBasicFormats();
     const std::unique_ptr<juce::AudioFormatReader> reader (formats.createReaderFor (f));
-    if (reader == nullptr) return fail (f.existsAsFile() ? "Format illisible ou fichier protégé" : "Fichier introuvable");
-    if (reader->lengthInSamples <= 0 || (double) reader->lengthInSamples > reader->sampleRate * 900) return fail ("15 minutes maximum");
+    if (reader == nullptr) return fail (f.existsAsFile() ? "Unreadable format or protected file" : "File not found");
+    if (reader->lengthInSamples <= 0 || (double) reader->lengthInSamples > reader->sampleRate * 900) return fail ("15 minutes max");
 
     juce::AudioBuffer<float> raw (2, (int) reader->lengthInSamples);
     reader->read (&raw, 0, raw.getNumSamples(), 0, true, true); // un fichier mono est copié sur les deux canaux

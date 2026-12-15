@@ -47,11 +47,11 @@ juce::AudioProcessorValueTreeState::ParameterLayout Processor::createLayout()
     const auto lufs = show ("LUFS", [] (float v) { return String (v, 1) + " LUFS"; });
 
     const Settings d;
-    add (id::input, "Entrée", { -24, 24, 0.1f }, d.inputDb, decibels);
+    add (id::input, "Input", { -24, 24, 0.1f }, d.inputDb, decibels);
 
-    toggle (id::eqOn, "Égaliseur actif");
-    add (id::cut, "Coupe-bas", skewed (cutOff, 80, 1, 35), d.cutHz, show ("Hz", [] (float v) { return v < cutOff + 0.5f ? String ("Non") : String (roundToInt (v)) + " Hz"; }));
-    const char* names[][2] { { "Graves fréquence", "Graves" }, { "Boue fréquence", "Boue" }, { "Présence fréquence", "Présence" }, { "Air fréquence", "Air" } };
+    toggle (id::eqOn, "EQ on");
+    add (id::cut, "Low cut", skewed (cutOff, 80, 1, 35), d.cutHz, show ("Hz", [] (float v) { return v < cutOff + 0.5f ? String ("Off") : String (roundToInt (v)) + " Hz"; }));
+    const char* names[][2] { { "Low frequency", "Low" }, { "Mud frequency", "Mud" }, { "Presence frequency", "Presence" }, { "Air frequency", "Air" } };
     const NormalisableRange<float> ranges[] { skewed (40, 250, 1, 100), skewed (150, 1000, 1, 350), skewed (1000, 8000, 1, 3000), skewed (6000, 18000, 1, 11000) };
     for (size_t b = 0; b < 4; ++b)
     {
@@ -59,34 +59,34 @@ juce::AudioProcessorValueTreeState::ParameterLayout Processor::createLayout()
         add (id::eqDb[b], names[b][1], { -9, 9, 0.1f }, d.eqDb[b], decibels);
     }
 
-    toggle (id::glueOn, "Colle active");
-    add (id::threshold, "Colle seuil", { -40, 0, 0.1f }, d.threshold, decibels);
-    add (id::ratio, "Colle ratio", skewed (1.2f, 6, 0.1f, 2.5f), d.ratio, show (":1", [] (float v) { return String (v, 1) + ":1"; }));
-    add (id::attack, "Colle attaque", skewed (1, 100, 0.1f, 20), d.attackMs, millis);
-    add (id::release, "Colle retour", skewed (50, 1000, 1, 250), d.releaseMs, millis);
+    toggle (id::glueOn, "Glue on");
+    add (id::threshold, "Glue threshold", { -40, 0, 0.1f }, d.threshold, decibels);
+    add (id::ratio, "Glue ratio", skewed (1.2f, 6, 0.1f, 2.5f), d.ratio, show (":1", [] (float v) { return String (v, 1) + ":1"; }));
+    add (id::attack, "Glue attack", skewed (1, 100, 0.1f, 20), d.attackMs, millis);
+    add (id::release, "Glue release", skewed (50, 1000, 1, 250), d.releaseMs, millis);
 
-    toggle (id::imageOn, "Image active");
-    add (id::mono, "Basses mono", skewed (monoOff, 300, 1, 110), d.monoHz, show ("Hz", [] (float v) { return v < monoOff + 0.5f ? String ("Non") : "< " + String (roundToInt (v)) + " Hz"; }));
-    add (id::widthMid, "Largeur médiums", { 0, 2, 0.01f }, d.widthMid, percent);
-    add (id::widthHigh, "Largeur aigus", { 0, 2, 0.01f }, d.widthHigh, percent);
-    add (id::open, "Ouverture", { 0, 1, 0.01f }, d.open, percent);
+    toggle (id::imageOn, "Stereo on");
+    add (id::mono, "Mono bass", skewed (monoOff, 300, 1, 110), d.monoHz, show ("Hz", [] (float v) { return v < monoOff + 0.5f ? String ("Off") : "< " + String (roundToInt (v)) + " Hz"; }));
+    add (id::widthMid, "Width mids", { 0, 2, 0.01f }, d.widthMid, percent);
+    add (id::widthHigh, "Width highs", { 0, 2, 0.01f }, d.widthHigh, percent);
+    add (id::open, "Spread", { 0, 1, 0.01f }, d.open, percent);
 
-    toggle (id::tubeOn, "EQ à lampe actif");
-    add (id::dose, "Lampe dosage", { 0, 1, 0.01f }, d.tube.amount, percent);
-    add (id::weight, "Lampe poids", { 0, 10, 0.1f }, d.tube.weight, decibels);
-    add (id::weightHz, "Lampe poids fréquence", skewed (20, 100, 1, 50), d.tube.weightHz, hertz);
-    add (id::dip, "Lampe creux", { 0, 8, 0.1f }, d.tube.dip, decibels);
-    add (id::forward, "Lampe avant", { 0, 8, 0.1f }, d.tube.forward, decibels);
-    add (id::forwardHz, "Lampe avant fréquence", skewed (1000, 5000, 10, 2200), d.tube.forwardHz, kilohertz);
-    add (id::tubeAir, "Lampe air", { 0, 12, 0.1f }, d.tube.air, decibels);
-    add (id::tubeAirHz, "Lampe air fréquence", skewed (5000, 20000, 100, 12000), d.tube.airHz, kilohertz);
-    add (id::drive, "Lampe saturation", { 0, 1, 0.01f }, d.tube.drive, percent);
-    add (id::clip, "Écrêteur", { 0, 1, 0.01f }, d.clip, percent);
+    toggle (id::tubeOn, "Tube EQ on");
+    add (id::dose, "Tube amount", { 0, 1, 0.01f }, d.tube.amount, percent);
+    add (id::weight, "Tube weight", { 0, 10, 0.1f }, d.tube.weight, decibels);
+    add (id::weightHz, "Tube weight frequency", skewed (20, 100, 1, 50), d.tube.weightHz, hertz);
+    add (id::dip, "Tube dip", { 0, 8, 0.1f }, d.tube.dip, decibels);
+    add (id::forward, "Tube forward", { 0, 8, 0.1f }, d.tube.forward, decibels);
+    add (id::forwardHz, "Tube forward frequency", skewed (1000, 5000, 10, 2200), d.tube.forwardHz, kilohertz);
+    add (id::tubeAir, "Tube air", { 0, 12, 0.1f }, d.tube.air, decibels);
+    add (id::tubeAirHz, "Tube air frequency", skewed (5000, 20000, 100, 12000), d.tube.airHz, kilohertz);
+    add (id::drive, "Tube drive", { 0, 1, 0.01f }, d.tube.drive, percent);
+    add (id::clip, "Clipper", { 0, 1, 0.01f }, d.clip, percent);
 
-    add (id::push, "Poussée", { -6, 24, 0.1f }, d.pushDb, decibels);
-    add (id::ceiling, "Plafond", { -6, 0, 0.1f }, d.ceilingDb, decibels);
-    add (id::limitRelease, "Limiteur retour", skewed (20, 500, 1, 120), d.limitReleaseMs, millis);
-    add (id::target, "Volume visé", { -20, -5, 0.5f }, -8.5f, lufs);
+    add (id::push, "Push", { -6, 24, 0.1f }, d.pushDb, decibels);
+    add (id::ceiling, "Ceiling", { -6, 0, 0.1f }, d.ceilingDb, decibels);
+    add (id::limitRelease, "Limiter release", skewed (20, 500, 1, 120), d.limitReleaseMs, millis);
+    add (id::target, "Target loudness", { -20, -5, 0.5f }, -8.5f, lufs);
     return layout;
 }
 

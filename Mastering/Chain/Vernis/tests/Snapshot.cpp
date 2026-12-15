@@ -172,7 +172,7 @@ int main (int argc, char** argv)
         bank.apply (3); set (id::input, 0); p.loadReference (file);
         for (int i = 0; i < 500 && p.reference.info().loading; ++i) juce::Thread::sleep (10);
         p.startAuto(); playAuto (makeMix (24, -14), true); transport.playing = false; finishAuto();
-        check (p.autopilot.message().contains (juce::String::fromUTF8 ("Référence")), "Auto : utilise la reference chargee | " + p.autopilot.message());
+        check (p.autopilot.message().contains ("reference"), "Auto : utilise la reference chargee | " + p.autopilot.message());
         transport.playing = true;
     }
 

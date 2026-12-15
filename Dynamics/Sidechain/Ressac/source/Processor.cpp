@@ -33,20 +33,20 @@ juce::AudioProcessorValueTreeState::ParameterLayout Processor::createLayout()
     NormalisableRange<float> hz (40.0f, 1000.0f, 1.0f);
     hz.setSkewForCentre (200.0f);
 
-    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { id::trigger, 1 }, fr ("Déclenchement"),
+    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { id::trigger, 1 }, "Trigger",
                                                         StringArray { "Sync", isMidiVariant ? "MIDI" : "Audio" }, 0));
-    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { id::curve, 1 }, "Courbe", curveNames, 1));
-    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { id::rate, 1 }, "Cycle", rateNames, 4));
-    add (id::length, "Longueur", { 0.1f, 1.0f, 0.001f }, 1.0f, percent);
-    add (id::shift, fr ("Décalage"), { -0.5f, 0.5f, 0.001f }, 0.0f, percent);
+    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { id::curve, 1 }, "Curve", curveNames, 1));
+    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { id::rate, 1 }, "Rate", rateNames, 4));
+    add (id::length, "Length", { 0.1f, 1.0f, 0.001f }, 1.0f, percent);
+    add (id::shift, "Offset", { -0.5f, 0.5f, 0.001f }, 0.0f, percent);
     add (id::mix, "Mix", { 0.0f, 1.0f, 0.001f }, 1.0f, percent);
-    layout.add (std::make_unique<AudioParameterBool> (ParameterID { id::bandOn, 1 }, "Graves seulement", false));
-    add (id::bandHz, "Coupure", hz, 150.0f, AudioParameterFloatAttributes().withLabel ("Hz")
+    layout.add (std::make_unique<AudioParameterBool> (ParameterID { id::bandOn, 1 }, "Lows only", false));
+    add (id::bandHz, "Cutoff", hz, 150.0f, AudioParameterFloatAttributes().withLabel ("Hz")
              .withStringFromValueFunction ([] (float v, int) { return String (roundToInt (v)) + " Hz"; }));
     if (! isMidiVariant)
-        add (id::threshold, "Seuil", { -48.0f, 0.0f, 0.1f }, -20.0f, AudioParameterFloatAttributes().withLabel ("dB")
+        add (id::threshold, "Threshold", { -48.0f, 0.0f, 0.1f }, -20.0f, AudioParameterFloatAttributes().withLabel ("dB")
                  .withStringFromValueFunction ([] (float v, int) { return String (v, 1) + " dB"; }));
-    add (id::attack, "Attaque", { 2.0f, 30.0f, 0.1f }, 10.0f, AudioParameterFloatAttributes().withLabel ("ms")
+    add (id::attack, "Attack", { 2.0f, 30.0f, 0.1f }, 10.0f, AudioParameterFloatAttributes().withLabel ("ms")
              .withStringFromValueFunction ([] (float v, int) { return String (v, 1) + " ms"; }));
     return layout;
 }

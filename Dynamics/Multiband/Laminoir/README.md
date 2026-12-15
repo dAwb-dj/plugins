@@ -1,25 +1,25 @@
 # Laminoir
 
-Compresseur 3 bandes vers le haut et vers le bas, dans l'esprit des « OTT » : ce qui est trop fort est écrasé, ce qui est trop faible est remonté. Sans latence.
+Three-band upward and downward compressor in the spirit of "OTT": what is too loud gets pushed down, what is too quiet gets pulled up. Zero latency.
 
-| Réglage | Rôle |
+| Control | What it does |
 |---|---|
-| Force | dose l'effet entier, de 0 (dynamique intacte) à 100 % |
-| Temps | vitesse de réaction : sous 100 % plus nerveux, au-dessus plus souple |
-| Entrée / Sortie | gains avant et après traitement |
-| Séparations | les deux limites entre bandes : glisser sur le spectre, ou double-cliquer sur la fréquence pour la taper (graves 40 à 600 Hz, aigus 1 à 12 kHz) |
-| Solo | par bande, pour n'entendre qu'elle ; n'est pas enregistré avec le projet |
-| Remonte | par bande, quantité de compression vers le haut (passages faibles) |
-| Écrase | par bande, quantité de compression vers le bas (passages forts) |
-| Gain | par bande, volume après traitement |
-| Plancher / Plafond | les deux repères du niveau de chaque bande, à glisser ; double-clic pour revenir à l'origine |
+| Depth | amount of the whole effect, from 0 (dynamics untouched) to 100 % |
+| Time | reaction speed: below 100 % snappier, above smoother |
+| Input / Output | gain before and after processing |
+| Crossovers | the two band splits: drag them on the spectrum, or double-click the frequency to type it (low/mid 40 to 600 Hz, mid/high 1 to 12 kHz) |
+| Solo | per band, to hear it alone; not saved with the project |
+| Upward | per band, amount of upward compression (quiet parts) |
+| Downward | per band, amount of downward compression (loud parts) |
+| Gain | per band, level after processing |
+| Floor / Ceiling | the two level markers of each band, drag them; double-click to reset |
 
-Sur le spectre, la surface colorée est le son de sortie, le trait gris l'entrée, et la courbe colorée le gain appliqué en ce moment (au-dessus de 0 dB, la bande est remontée). Dans chaque carte, les segments sont le niveau d'entrée de la bande et le trait blanc son niveau après compression. En bas, les crêtes d'entrée et de sortie : le rouge commence à 0 dB.
+On the spectrum, the filled area is the output, the grey line the input, and the colored curve the gain applied right now (above 0 dB the band is being lifted). In each band card, the segments show the band's input level and the white line its level after compression. At the bottom, input and output peaks.
 
 ## Presets
 
-Le menu en haut propose des réglages classés par usage, définis dans `Presets.h`. Pour enregistrer les tiens, utilise le menu de presets de Logic, en haut de la fenêtre du plugin.
+The menu at the top offers settings grouped by use, defined in `source/Presets.h`. To save your own, use your host's preset menu.
 
 ## Code
 
-`PressEngine.h` le traitement audio (sans JUCE), `Spectrum.h` l'analyse du spectre, `Presets.h` les presets, `Processor` le lien avec l'hôte, `Editor` l'interface, dans le style commun de `shared/ui/Style.h`.
+`PressEngine.h` the audio processing (no JUCE), `Spectrum.h` the spectrum analysis, `Presets.h` the presets, `Processor` the host glue, `Editor` the interface, in the shared style of `shared/ui/Style.h`.

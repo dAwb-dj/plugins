@@ -126,7 +126,7 @@ void Autopilot::start (double rate, std::function<Settings()> settings, std::fun
     still = 0;
     capture.start (rate);
     phase = Phase::listening;
-    text = fr ("Lance ton morceau dans Logic, au refrain ou au drop si possible.");
+    text = fr ("Play your track, ideally from the chorus or the drop.");
     startTimerHz (10);
 }
 
@@ -136,7 +136,7 @@ void Autopilot::stop()
     halt = true;
     pool.removeAllJobs (true, 5000);
     halt = false; ready = false;
-    finish (following() ? text : fr ("Réglage auto arrêté, rien n'a changé."));
+    finish (following() ? text : fr ("Auto Mode stopped, nothing changed."));
 }
 
 void Autopilot::finish (const juce::String& t)
@@ -159,7 +159,7 @@ void Autopilot::undo()
             all[i]->setValueNotifyingHost (old[(size_t) i]);
             all[i]->endChangeGesture();
         }
-    text = fr ("Tes réglages d'avant sont revenus.");
+    text = fr ("Your previous settings are back.");
 }
 
 void Autopilot::solve()
@@ -167,7 +167,7 @@ void Autopilot::solve()
     phase = Phase::solving;
     ready = false;
     solvedLoudness = capture.loudness();
-    text = fr ("Je calcule tes réglages...");
+    text = fr ("Working out your settings...");
     applied = values(); // un réglage touché pendant le calcul doit être respecté
     pool.addJob ([this, settings = [this] { auto s = readSettings(); s.tube = character; return s; }(), reference = readReference(), goal = state.getRawParameterValue (id::target)->load()]
     {
@@ -195,15 +195,15 @@ void Autopilot::apply (const Verdict& v)
     onApply();
 
     juce::StringArray done;
-    const char* names[] { "graves", "boue", "présence", "air" };
+    const char* names[] { "low", "mud", "presence", "air" };
     for (size_t b = 0; b < 4; ++b) if (std::abs (s.eqDb[b]) > 0.25f) done.add (fr (names[b]) + (s.eqDb[b] > 0 ? " +" : " ") + juce::String (s.eqDb[b], 1));
-    if (const auto& t = s.tube; t.on && (t.weight < character.weight - 0.2f || t.forward < character.forward - 0.2f || t.air < character.air - 0.2f)) done.add (fr ("lampe allégée"));
-    if (s.open > 0.04f || s.widthMid > 1.04f || s.widthHigh > 1.04f) done.add (fr ("stéréo élargie"));
-    else if (s.widthMid < 0.96f || s.widthHigh < 0.96f) done.add (fr ("stéréo resserrée"));
+    if (const auto& t = s.tube; t.on && (t.weight < character.weight - 0.2f || t.forward < character.forward - 0.2f || t.air < character.air - 0.2f)) done.add (fr ("lighter tube"));
+    if (s.open > 0.04f || s.widthMid > 1.04f || s.widthHigh > 1.04f) done.add (fr ("wider stereo"));
+    else if (s.widthMid < 0.96f || s.widthHigh < 0.96f) done.add (fr ("narrower stereo"));
     const auto gain = v.lufs - v.portrait.lufs;
-    text = (gain > 0.5f ? "Volume : +" + juce::String (gain, 1) + " dB" : fr ("Déjà fort, volume gardé")) + " (passage fort " + juce::String (v.lufs, 1) + " LUFS). "
-         + (v.matched ? fr ("Référence suivie. ") : juce::String()) + (done.isEmpty() ? fr ("Timbre et stéréo déjà bons.") : fr ("Retouches : ") + done.joinIntoString (", ") + ".");
-    if (v.strained) text += " Le limiteur force : vise moins fort.";
+    text = (gain > 0.5f ? "Level: +" + juce::String (gain, 1) + " dB" : fr ("Already loud, level kept")) + " (loud section " + juce::String (v.lufs, 1) + " LUFS). "
+         + (v.matched ? fr ("Matched to reference. ") : juce::String()) + (done.isEmpty() ? fr ("Tone and stereo already good.") : fr ("Changes: ") + done.joinIntoString (", ") + ".");
+    if (v.strained) text += " The limiter is straining: aim lower.";
 }
 
 void Autopilot::tick()
@@ -223,15 +223,15 @@ void Autopilot::tick()
         case Phase::idle: break;
 
         case Phase::listening:
-            if (isPlaying) text = fr ("J'écoute ton morceau...");
+            if (isPlaying) text = fr ("Listening to your track...");
             if (capture.heard() >= Capture::kept || (ended && capture.heard() >= fewestChunks)) solve();
-            else if (ended) finish (fr ("Trop court : laisse tourner au moins dix secondes."));
+            else if (ended) finish (fr ("Too short: let it play for at least ten seconds."));
             break;
 
         case Phase::solving:
             if (! ready) break;
-            if (! verdict.ok) { finish (fr ("Je n'ai pas entendu assez de musique pour régler.")); break; }
-            if (touched()) { finish (fr ("Tu as repris la main : réglage auto annulé.")); break; }
+            if (! verdict.ok) { finish (fr ("Not enough music heard to set anything.")); break; }
+            if (touched()) { finish (fr ("You took over: Auto Mode cancelled.")); break; }
             apply (verdict);
             phase = Phase::following;
             break;

@@ -1,49 +1,45 @@
 # Luette
 
-Chaîne complète pour une piste de voix, dans l'ordre : nettoyage, sifflantes, compression, tonalité, couleur. S'adapte à la voix, au micro et à la pièce en un clic.
+A complete vocal chain, in this order: cleanup, de-ess, compression, tone, color. Adapts to the voice, the mic and the room in one click.
 
-## Utilisation dans Logic
+## Using it in Logic
 
-Ordre conseillé : **Gain**, **Pitch Correction**, **Luette**, puis envois vers les bus d'écho et de réverbération.
+Suggested order: **Gain**, **Pitch Correction**, **Luette**, then sends to delay and reverb buses.
 
-1. Sur une piste mono, choisir **Mono → Stéréo** si le doublage est utilisé.
-2. Cliquer sur **Mode auto**, puis lancer la lecture sur un passage chanté qui contient au moins une vraie pause. Il faut environ 8 secondes de voix ; la pause apprend le bruit de fond. Un plugin AU ne peut pas lancer la lecture de Logic lui-même.
-3. Ajuster à l'oreille, et doser la Couleur : c'est le seul bloc que le mode auto ne touche pas.
-4. Comparer avec **Écouter l'original**, au même volume perçu.
+1. On a mono track, choose **Mono → Stereo** if you use Double.
+2. Click **Auto Mode**, then play a sung passage with at least one real pause. It needs about 8 seconds of voice; the pause teaches it the background noise. An AU plugin cannot start Logic's playback itself.
+3. Adjust by ear, and dial in the Color section: it is the only one Auto Mode leaves alone.
+4. Compare with **Hear Original**, at the same perceived loudness.
 
-Pour partir d'un preset à la place : le choisir, puis cliquer sur **Caler seulement**, qui règle uniquement le niveau, le coupe-bas, la hauteur des S, la gate et le débruitage. Les presets ne modifient jamais ces réglages-là ; ils remplacent en revanche l'EQ, la compression et le de-ess du mode auto.
+To start from a preset instead: pick it, then click **Calibrate Only**, which sets only level, low cut, S frequency, gate and denoise. Presets never change those; they do replace the EQ, compression and de-ess set by Auto Mode.
 
-Refaire l'écoute si le chanteur, le micro, la pièce ou le plugin Gain changent.
+Listen again if the singer, the mic, the room or the Gain plugin change.
 
-Le mode auto compare le timbre de la voix à l'équilibre habituel d'une voix mixée et corrige les deux tiers de l'écart, dans des limites prudentes. La compression suit l'écart entre passages forts et faibles, le de-ess la force des S. Voir `mixVoice` dans `VoiceAnalysis.h`.
+## Controls
 
-## Réglages
-
-| Bloc | Réglage | Rôle |
+| Section | Controls | What it does |
 |---|---|---|
-| Compression | Dosage, Attaque | deux compresseurs, un rapide puis un lent ; le volume perdu est rendu, le cadran montre la réduction |
-| Tonalité | Corps, Boue, Présence, Aigus | par les boutons ou en glissant les points ; double-clic pour remettre à zéro ; les points blancs sont fixes, le point jaune règle le de-esser et la zone jaune montre ce qu'il retire en direct |
-| Nettoyage | Coupe-bas | grondements sous la voix |
-| | Gate, Profondeur | ferme entre les phrases, jusqu'à -60 dB |
-| | Débruitage | retire le bruit appris jusque sous la voix ; au-delà de 80 %, le timbre peut devenir métallique |
-| | De-ess, Hauteur S | creuse une bande autour des S et CH sans toucher l'air au-dessus, pareil sur un mot murmuré ou crié |
-| Couleur | Chaleur | harmoniques du corps de la voix seulement, même dose à tout niveau |
-| | Impact | trois bandes tassées par le haut et relevées par le bas : dense et devant |
-| | Brillance, Air | relèvent l'aigu quand il est faible, épargnent les S, sans ajouter d'harmoniques |
-| | Doublage | une copie désaccordée de chaque côté |
-| En bas | Entrée, Sortie | la voix doit entrer entre les deux repères (environ -18 LUFS) |
+| Compression | Amount, Attack | two compressors, a fast one then a slow one; lost level is made up, the dial shows the reduction |
+| Tone | Body, Mud, Presence, Highs | knobs or drag the dots; double-click to reset; the yellow dot sets the de-esser and the yellow zone shows what it removes live |
+| Cleanup | Low Cut | rumble below the voice |
+| | Gate, Range | closes between phrases, down to -60 dB |
+| | Denoise | removes the learned noise, even under the voice; above 80 % the tone can turn metallic |
+| | De-ess, S Freq | cuts a band around S and SH sounds without touching the air above |
+| Color | Warmth | harmonics on the body of the voice only, same amount at any level |
+| | Impact | three bands, compressed from above and lifted from below: dense and upfront |
+| | Brightness, Air | lift the top when it is weak, spare the S sounds, add no harmonics |
+| | Double | a detuned copy on each side |
+| Bottom | Input, Output | the vocal should come in between the two markers (about -18 LUFS) |
 
-Les presets ne touchent ni à Entrée et Sortie, ni à la gate, au débruitage, au coupe-bas et à la hauteur des S.
-La couleur n'est jamais appliquée quand la gate est fermée : elle ne remonte pas le bruit.
-La sortie ne dépasse jamais -1 dB : un limiteur à anticipation baisse le gain avant les pointes, sans les écrêter.
-« Écouter l'original » ne sert qu'à l'écoute : un bounce hors ligne contient toujours la voix traitée.
+Presets never change Input, Output, gate, denoise, low cut or S frequency.
+Color is never applied while the gate is closed, so it does not lift noise.
+Output never goes above -1 dB: a look-ahead limiter lowers the gain before peaks instead of clipping them.
+Hear Original is for listening only: an offline bounce always contains the processed vocal.
 
-Latence : environ 3 ms sans débruitage, 24 ms avec, compensée par Logic. Pour enregistrer au casque, mettre Débruitage à 0.
-
-Le test « Propreté » mesure ce qui, dans le son, n'est pas un simple changement de volume : il échoue dès qu'un réglage fait grésiller la voix.
+Latency: about 3 ms without denoise, 24 ms with it, compensated by the host. To record through it, set Denoise to 0.
 
 ## Code
 
-`VoiceEngine.h` la chaîne audio ; `Denoiser.h`, `Dynamics.h`, `Shine.h` et `Twin.h` ses briques ; `VoiceAnalysis.h` l'analyse de la voix et du bruit ; toutes sans JUCE. `Assistant` le calage, `Presets.h` les presets, `Processor` le lien avec l'hôte, `Views` et `Editor` l'interface.
+`VoiceEngine.h` the audio chain; `Denoiser.h`, `Dynamics.h`, `Shine.h` and `Twin.h` its building blocks; `VoiceAnalysis.h` the voice and noise analysis; all without JUCE. `Assistant` the calibration, `Presets.h` the presets, `Processor` the host glue, `Views` and `Editor` the interface.
 
-`tests/Snapshot.cpp` passe des phrases dans tous les presets : `say -v Jacques -o voix.aiff "…"`, puis `LuetteSnapshot image.png voix.aiff`.
+`tests/Snapshot.cpp` runs phrases through every preset: `say -o voice.aiff "…"`, then `LuetteSnapshot image.png voice.aiff`.

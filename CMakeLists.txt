@@ -5,7 +5,14 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-add_subdirectory(external/JUCE)
+# JUCE 9.0.7: uses external/JUCE when present, otherwise downloads it once.
+if(EXISTS ${CMAKE_SOURCE_DIR}/external/JUCE/CMakeLists.txt)
+    add_subdirectory(external/JUCE)
+else()
+    include(FetchContent)
+    FetchContent_Declare(JUCE GIT_REPOSITORY https://github.com/juce-framework/JUCE.git GIT_TAG 9.0.7 GIT_SHALLOW TRUE)
+    FetchContent_MakeAvailable(JUCE)
+endif()
 include(cmake/PluginDefaults.cmake)
 
 add_subdirectory(Dynamics/Sidechain/Ressac)

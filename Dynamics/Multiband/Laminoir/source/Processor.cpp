@@ -25,7 +25,6 @@ juce::AudioProcessorValueTreeState::ParameterLayout Processor::createLayout()
 {
     using namespace juce;
     AudioProcessorValueTreeState::ParameterLayout layout;
-    const auto fr = [] (const char* s) { return String::fromUTF8 (s); };
     const auto add = [&] (const String& pid, const String& name, NormalisableRange<float> range, float def, const AudioParameterFloatAttributes& a)
     { layout.add (std::make_unique<AudioParameterFloat> (ParameterID { pid, 1 }, name, range, def, a)); };
 
@@ -40,23 +39,23 @@ juce::AudioProcessorValueTreeState::ParameterLayout Processor::createLayout()
     { NormalisableRange<float> r (low, high, step); r.setSkewForCentre (centre); return r; };
 
     const Settings def;
-    add (id::depth, "Force", { 0.0f, 1.0f, 0.001f }, def.depth, percent);
-    add (id::time, "Temps", skewed (0.1f, 10.0f, 0.001f, 1.0f), def.time, percent);
-    add (id::input, fr ("Entrée"), { -24.0f, 24.0f, 0.1f }, def.inputDb, decibels);
-    add (id::output, "Sortie", { -24.0f, 24.0f, 0.1f }, def.outputDb, decibels);
-    add (id::lowHz, "Coupure graves", skewed (40.0f, 600.0f, 1.0f, 150.0f), def.lowHz, hertz);
-    add (id::highHz, "Coupure aigus", skewed (1000.0f, 12000.0f, 1.0f, 3000.0f), def.highHz, hertz);
+    add (id::depth, "Depth", { 0.0f, 1.0f, 0.001f }, def.depth, percent);
+    add (id::time, "Time", skewed (0.1f, 10.0f, 0.001f, 1.0f), def.time, percent);
+    add (id::input, "Input", { -24.0f, 24.0f, 0.1f }, def.inputDb, decibels);
+    add (id::output, "Output", { -24.0f, 24.0f, 0.1f }, def.outputDb, decibels);
+    add (id::lowHz, "Low/mid crossover", skewed (40.0f, 600.0f, 1.0f, 150.0f), def.lowHz, hertz);
+    add (id::highHz, "Mid/high crossover", skewed (1000.0f, 12000.0f, 1.0f, 3000.0f), def.highHz, hertz);
 
-    const std::array<String, numBands> names { "Graves", fr ("Médiums"), "Aigus" };
+    const std::array<String, numBands> names { "Low", "Mid", "High" };
     for (int b = 0; b < numBands; ++b)
     {
         const auto& d = def.bands[(size_t) b];
         const auto& name = names[(size_t) b];
-        add (id::of (b, id::up), name + " remonte", { 0.0f, 1.0f, 0.001f }, d.up, percent);
-        add (id::of (b, id::down), name + fr (" écrase"), { 0.0f, 1.0f, 0.001f }, d.down, percent);
+        add (id::of (b, id::up), name + " upward", { 0.0f, 1.0f, 0.001f }, d.up, percent);
+        add (id::of (b, id::down), name + " downward", { 0.0f, 1.0f, 0.001f }, d.down, percent);
         add (id::of (b, id::gain), name + " gain", { -24.0f, 24.0f, 0.1f }, d.gainDb, decibels);
-        add (id::of (b, id::floor), name + " plancher", { -80.0f, 0.0f, 0.1f }, d.floorDb, decibels);
-        add (id::of (b, id::ceiling), name + " plafond", { -80.0f, 0.0f, 0.1f }, d.ceilingDb, decibels);
+        add (id::of (b, id::floor), name + " floor", { -80.0f, 0.0f, 0.1f }, d.floorDb, decibels);
+        add (id::of (b, id::ceiling), name + " ceiling", { -80.0f, 0.0f, 0.1f }, d.ceilingDb, decibels);
     }
     return layout;
 }

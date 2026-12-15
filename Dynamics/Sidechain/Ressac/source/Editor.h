@@ -74,9 +74,9 @@ private:
     WaveView wave;
     CurveGrid grid;
     juce::TextButton sync { "Sync" }, external { Processor::isMidiVariant ? "MIDI" : "Audio" };
-    juce::TextButton details { juce::String::fromUTF8 ("Réglages") };
+    juce::TextButton details { "Settings" };
     juce::ComboBox rate;
-    juce::ToggleButton band { "Graves seulement" };
+    juce::ToggleButton band { "Lows only" };
     Knob mix, length, attack, shift, bandHz;
     std::unique_ptr<Knob> threshold;
     shared::style::Meters meters;

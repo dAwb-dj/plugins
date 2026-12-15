@@ -1,50 +1,48 @@
 # Vernis
 
-Chaîne de mastering complète pour la sortie stéréo, dans l'ordre : égaliseur, colle (compresseur de bus), EQ à lampe, image stéréo, écrêteur, limiteur de crêtes vraies. Mesure le volume en LUFS et le cale sur une cible.
+A complete mastering chain for the stereo bus, in this order: EQ, glue (bus compressor), tube EQ, stereo image, clipper, true-peak limiter. It measures loudness in LUFS and brings the track to a target.
 
-## Utilisation dans Logic
+## Using it in Logic
 
-1. Insérer Vernis en dernier sur la tranche **Stereo Out**, et retirer les autres compresseurs et limiteurs de cette tranche. La tranche « Master » de Logic n'accepte pas d'effets.
-2. Choisir un preset proche du genre : il donne le caractère et la cible de volume.
-3. Cliquer sur **Réglage auto**, puis lancer la lecture dans Logic (un plugin ne peut pas la lancer lui-même), idéalement au passage le plus fort. Après 20 secondes, la chaîne est réglée.
-4. Comparer avec **Original**, puis **Référence**, en activant « À volume égal ».
-5. Bounce avec la normalisation désactivée, en WAV 24 bits.
+1. Insert Vernis last on the **Stereo Out** channel strip, and remove other compressors and limiters from it. Logic's "Master" strip does not accept effects.
+2. Pick a preset close to the genre: it sets the character and the loudness target.
+3. Click **Auto Mode**, then start playback in Logic (a plugin cannot start it itself), ideally on the loudest section. After 20 seconds, the chain is set.
+4. Compare with **Original**, then **Reference**, with **Level Match** on.
+5. Bounce with normalization off, as 24-bit WAV.
 
-## Réglage auto
+## Auto Mode
 
-Vernis garde les passages les plus forts de ce qu'il entend, puis règle l'entrée, l'égaliseur, le seuil de la colle, la largeur, l'écrêteur et la poussée. Le ratio, les temps, la lampe et la cible restent ceux du preset. Tant que la lecture continue, il recommence si un passage nettement plus fort arrive ; il s'efface dès qu'un réglage est touché. **Annuler le réglage auto** rend les réglages d'avant.
+Vernis keeps the loudest passages of what it hears, then sets Input, the EQ, the glue threshold, the width, the clipper and Push. Ratio, timings, the tube EQ and the target stay as the preset set them. While playback continues it starts again if a clearly louder section arrives; it steps aside as soon as you touch a control. **Undo Auto Mode** restores your previous settings.
 
-Le principe suit le Master Assistant d'Ozone (analyse du passage fort, timbre, largeur et volume comparés à des morceaux du commerce, ou à une référence).
+- **Loudness**: the target applies to the whole track, so the loud section is placed 1.9 dB above it, the median gap measured on commercial releases. The result is never quieter than the original.
+- **Tone and width**: only what falls outside the usual range of 450 commercial tracks (measured with `tests/RealTracks.cpp`) is corrected. EQ moves stay within 1.5 dB (2.5 dB with a reference) and the low cut stays off.
+- **Tube EQ**: the preset's, lightened only where it would push the track out of that range.
+- **Reference loaded**: it replaces the commercial average for tone, width and loudness.
 
-- **Volume** : la cible vaut pour le morceau entier. Le passage fort est donc amené 1,9 dB au-dessus, écart médian du commerce. Le résultat n'est jamais plus faible que le morceau d'origine.
-- **Timbre et largeur** : seul ce qui sort de la plage habituelle de 450 titres du commerce, mesurés avec `tests/RealTracks.cpp`, est corrigé. L'EQ ne dépasse pas 1,5 dB (2,5 avec une référence) et le coupe-bas reste à « Non ».
-- **Lampe** : celle du preset, allégée seulement là où elle pousserait le morceau hors de cette plage (grave déjà lourd, aigu déjà brillant).
-- **Référence chargée** : elle donne le timbre, la largeur et le volume à la place du commerce.
+**Loudness Only** sets just Input and Push.
 
-**Volume seul** ne règle que l'entrée et la poussée.
+## Controls
 
-## Réglages
-
-| Étape | Réglage | Rôle |
+| Stage | Controls | What it does |
 |---|---|---|
-| Entrée | Entrée | niveau du mix avant la chaîne ; calé à -18 LUFS par l'assistant, jamais modifié par un preset |
-| 1 Égaliseur | Coupe-bas, Graves, Boue, Présence, Air | corrections douces, par les boutons ou en glissant les points de la courbe (fréquence et gain) |
-| 2 Colle | Seuil, Ratio, Attaque, Retour | compression de bus ; viser 1 à 3 dB. Le grave (< 100 Hz) la déclenche peu |
-| 3 EQ à lampe | Dosage, Poids, Creux, Avant, Air, Lampe | couleur large façon Pultec, à volume perçu constant ; les fréquences se règlent en glissant les points |
-| 4 Image | Basses mono, Médiums, Aigus, Ouverture | largeur ; la somme mono n'est jamais modifiée |
-| 5 Volume | Écrêteur, Poussée, Plafond, Retour | part des crêtes rabotée avant le limiteur, puis volume final ; plafond à -1 dB en crête vraie |
+| Input | Input | mix level into the chain; set to -18 LUFS by the assistant, never changed by a preset |
+| 1 EQ | Low Cut, Low, Mud, Presence, Air | gentle corrections, with the knobs or by dragging the dots on the curve |
+| 2 Glue | Threshold, Ratio, Attack, Release | bus compression; aim for 1 to 3 dB. Lows (< 100 Hz) barely trigger it |
+| 3 Tube EQ | Amount, Weight, Dip, Forward, Air, Drive | broad passive-style tube color at constant perceived loudness; drag the dots to set frequencies |
+| 4 Stereo | Mono Bass, Mids, Highs, Spread | width; the mono sum is never changed |
+| 5 Loudness | Clipper, Push, Ceiling, Release | share of peaks shaved before the limiter, then final level; ceiling at -1 dB true peak |
 
-La cible se glisse sur l'échelle LUFS. « Sur Spotify » indique de combien le morceau y serait baissé (normalisation à -14 LUFS).
-« Original », « Référence » et « À volume égal » ne servent qu'à l'écoute : un bounce hors ligne contient toujours le master. Pour un bounce en temps réel, revenir sur « Master » et couper « À volume égal ».
+Drag the target on the LUFS scale. "On Spotify" shows how much Spotify would turn the track down (normalization to -14 LUFS).
+Original, Reference and Level Match are for listening only: an offline bounce always contains the master. For a real-time bounce, switch back to Master and turn Level Match off.
 
-## Pourquoi cet ordre
+## Why this order
 
-Corriger d'abord, pour que la compression réagisse à un son propre. La couleur vient après le compresseur : ses boosts ne le déclenchent pas. L'écrêteur passe juste avant le limiteur, pour raboter aussi les crêtes que la couleur recrée. Le limiteur ferme la chaîne.
+Correct first, so the compressor reacts to a clean sound. Color comes after the compressor, so its boosts do not trigger it. The clipper sits right before the limiter to also shave peaks the color creates. The limiter closes the chain.
 
-Les courbes de l'EQ à lampe s'inspirent du comportement publié des égaliseurs passifs à lampe ; ce n'est la copie ni d'un appareil, ni du Vintage Tube EQ de Logic. Un morceau enregistré avant cet étage garde son ancien son.
+The tube EQ curves are inspired by the published behavior of passive tube equalizers; they copy neither a specific unit nor Logic's Vintage Tube EQ.
 
-Latence : environ 5 ms, compensée par Logic.
+Latency: about 5 ms, compensated by the host.
 
 ## Code
 
-`MasterEngine.h` la chaîne audio, `TubeEq.h`, `Limiter.h`, `Oversampling.h`, `Loudness.h` (UIT-R BS.1770) et `Filters.h` ses briques, toutes sans JUCE. `Assistant` le calage du volume seul, `Portrait.h` l'analyse, `AutoMaster.h` le calcul des réglages et `Autopilot` l'écoute du réglage auto, `Reference` le morceau de comparaison, `Presets.h` les presets, `Processor` le lien avec l'hôte, `Views` et `Editor` l'interface.
+`MasterEngine.h` the audio chain, with `TubeEq.h`, `Limiter.h`, `Oversampling.h`, `Loudness.h` (ITU-R BS.1770) and `Filters.h`, all without JUCE. `Assistant` the loudness-only setup, `Portrait.h` the analysis, `AutoMaster.h` the settings solver and `Autopilot` the Auto Mode listener, `Reference` the comparison track, `Presets.h` the presets, `Processor` the host glue, `Views` and `Editor` the interface.

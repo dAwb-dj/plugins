@@ -52,7 +52,7 @@ int ToneView::nearest (juce::Point<float> p) const
 
 void ToneView::paint (juce::Graphics& g)
 {
-    static const juce::String names[] { "Corps", "Boue", fr ("Présence"), "Aigus", "De-ess" };
+    static const juce::String names[] { "Body", "Mud", "Presence", "Highs", "De-ess" };
     const auto area = getLocalBounds().toFloat();
     drawStage (g, area);
     const auto on = value (id::toneOn) > 0.5f;
@@ -258,7 +258,7 @@ void ReductionView::paint (juce::Graphics& g)
     g.drawText ((peak < 0.05f ? "0.0" : "-" + juce::String (peak, 1)) + " dB", area.reduced (10, 7), juce::Justification::bottomRight);
     g.setColour (colour::mauve);
     g.setFont (font (11.0f));
-    g.drawText (fr ("Réduction"), area.reduced (10, 7), juce::Justification::bottomLeft);
+    g.drawText (juce::String ("Reduction"), area.reduced (10, 7), juce::Justification::bottomLeft);
 }
 
 //==============================================================================
@@ -270,7 +270,7 @@ void ShineView::tick()
 
 void ShineView::paint (juce::Graphics& g)
 {
-    static const juce::String names[] { "Grave", fr ("Médium"), "Aigu", "Brillance", "Air" };
+    static const juce::String names[] { "Low", "Mid", "High", "Brightness", "Air" };
     const auto area = getLocalBounds().toFloat();
     drawStage (g, area);
     const auto stage = area.withTrimmedBottom (20).reduced (10, 8);
@@ -308,7 +308,7 @@ void LevelView::paint (juce::Graphics& g)
     const auto toX = [&] (float v) { return juce::jmap (juce::jlimit (low, high, v), low, high, left, area.getRight()); };
     const auto zone = juce::Range<float> (referenceLufs - 4, referenceLufs + 4);
     g.setFont (font (12.0f));
-    const juce::String names[] { fr ("Entrée"), "Sortie" };
+    const juce::String names[] { "In", "Out" };
     for (size_t i = 0; i < 2; ++i)
     {
         const juce::Rectangle<float> bar (left, 2 + (float) i * (height + 9), area.getWidth() - left, height);

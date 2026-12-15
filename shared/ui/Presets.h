@@ -60,14 +60,14 @@ public:
         juce::StringArray found, names;
         for (const auto& preset : presets)
         {
-            if (names.contains (nameOf (preset))) found.add (nameOf (preset) + " : nom en double");
+            if (names.contains (nameOf (preset))) found.add (nameOf (preset) + " : duplicate name");
             names.add (nameOf (preset));
             for (const auto& [id, value] : preset.values)
             {
                 const auto* p = state.getParameter (id);
-                if (p == nullptr) found.add (nameOf (preset) + " : " + id + " inconnu");
+                if (p == nullptr) found.add (nameOf (preset) + " : " + id + " unknown");
                 else if (! p->getNormalisableRange().getRange().contains (value)
-                         && ! juce::approximatelyEqual (value, p->getNormalisableRange().end)) found.add (nameOf (preset) + " : " + id + " hors limites");
+                         && ! juce::approximatelyEqual (value, p->getNormalisableRange().end)) found.add (nameOf (preset) + " : " + id + " out of range");
             }
         }
         return found;
@@ -114,8 +114,8 @@ public:
         menu.onChange = [this] { if (const auto item = menu.getSelectedId(); item > 0) choose (item - 1); };
         previous.onClick = [this] { step (-1); };
         next.onClick = [this] { step (1); };
-        previous.setTitle (juce::String::fromUTF8 ("Preset précédent"));
-        next.setTitle ("Preset suivant");
+        previous.setTitle (juce::String ("Previous preset"));
+        next.setTitle ("Next preset");
         for (juce::Component* c : std::initializer_list<juce::Component*> { &previous, &menu, &next }) addAndMakeVisible (c);
         refresh();
         startTimerHz (5);

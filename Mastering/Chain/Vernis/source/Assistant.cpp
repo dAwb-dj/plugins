@@ -23,13 +23,13 @@ void Assistant::listen()
 void Assistant::start()
 {
     pass = 0;
-    text = fr ("J'écoute… laisse tourner le passage le plus fort.");
+    text = fr ("Listening… play the loudest section.");
     listen();
     active = true;
     startTimerHz (10);
 }
 
-void Assistant::cancel() { if (running()) finish (fr ("Calage arrêté.")); }
+void Assistant::cancel() { if (running()) finish (fr ("Loudness setup stopped.")); }
 
 void Assistant::finish (const juce::String& t) { stopTimer(); active = false; text = t; endPush = get (id::push); endTarget = get (id::target); }
 
@@ -44,7 +44,7 @@ void Assistant::tick()
     if (settle > 0) { if (--settle == 0) { in.requestReset(); out.requestReset(); } return; }
     if (out.seconds() < listenSeconds || in.seconds() < listenSeconds)
     {
-        if (++waited > 250) finish (fr ("Je n'entends rien : lance la lecture dans Logic puis réessaie."));
+        if (++waited > 250) finish (fr ("I can't hear anything: press play in your DAW and try again."));
         return;
     }
     if (waited < 50) { ++waited; return; } // mesure d'avant la remise à zéro
@@ -55,9 +55,9 @@ void Assistant::tick()
 
     if (pass > 0 && (std::abs (error) < 0.3f || pass >= maxPasses || (error > 0 && push >= range.end - 0.05f)))
     {
-        auto result = fr ("Passage fort calé à ") + juce::String (out.integrated(), 1) + " LUFS.";
-        if (error > 0.5f) result = fr ("Cible hors de portée : arrêté à ") + juce::String (out.integrated(), 1) + " LUFS.";
-        if (limiterDb.load() > 4.0f) result += fr (" Le limiteur force : vise moins fort ou monte l'écrêteur.");
+        auto result = fr ("Loud section set to ") + juce::String (out.integrated(), 1) + " LUFS.";
+        if (error > 0.5f) result = fr ("Target out of reach: stopped at ") + juce::String (out.integrated(), 1) + " LUFS.";
+        if (limiterDb.load() > 4.0f) result += fr (" The limiter is straining: aim lower or raise the clipper.");
         return finish (result);
     }
 

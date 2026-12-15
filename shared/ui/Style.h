@@ -56,7 +56,8 @@ constexpr int headerHeight = 54;
 /** Bandeau de titre : emblème du plugin, nom, et ce qu'il fait en couleur. Le menu de presets se pose dessus.
     L'emblème est un tracé dans un carré de 0 à 1, propre à chaque plugin. */
 inline void drawHeader (juce::Graphics& g, juce::Rectangle<float> area, const Theme& t,
-                        const juce::String& name, const juce::String& role, juce::Path emblem)
+                        const juce::String& name, const juce::String& role, juce::Path emblem,
+                        const juce::String& version = {})
 {
     drawCard (g, area, t);
 
@@ -78,7 +79,16 @@ inline void drawHeader (juce::Graphics& g, juce::Rectangle<float> area, const Th
     inner.removeFromLeft (12.0f);
     g.setColour (t.text);
     g.setFont (juce::Font (juce::FontOptions (typeface, "Bold", 24.0f)).withExtraKerningFactor (0.14f));
-    g.drawText (name.toUpperCase(), inner.removeFromTop (23.0f), juce::Justification::centredLeft, false);
+    const auto title = inner.removeFromTop (23.0f);
+    g.drawText (name.toUpperCase(), title, juce::Justification::centredLeft, false);
+    if (version.isNotEmpty())
+    {
+        // Version discrète, posée juste après le nom.
+        const auto nameWidth = juce::GlyphArrangement::getStringWidth (g.getCurrentFont(), name.toUpperCase());
+        g.setColour (t.soft.withAlpha (0.7f));
+        g.setFont (font (11.0f));
+        g.drawText ("v" + version, title.withTrimmedLeft (nameWidth + 8.0f).withTrimmedTop (5.0f), juce::Justification::centredLeft, false);
+    }
     g.setColour (t.accent);
     g.setFont (font (12.5f, true).withExtraKerningFactor (0.04f));
     g.drawText (role, inner, juce::Justification::centredLeft, false);
@@ -195,7 +205,7 @@ struct Peak
 class Meters final : public juce::Component, private juce::Timer
 {
 public:
-    Meters (Peak& in, Peak& out, const Theme& t) : theme (t), rows { Row { in, juce::String::fromUTF8 ("Entrée") }, Row { out, "Sortie" } } { startTimerHz (30); }
+    Meters (Peak& in, Peak& out, const Theme& t) : theme (t), rows { Row { in, "In" }, Row { out, "Out" } } { startTimerHz (30); }
 
     void paint (juce::Graphics& g) override
     {

@@ -42,7 +42,7 @@ int EqView::nearest (juce::Point<float> p) const
 
 void EqView::paint (juce::Graphics& g)
 {
-    static const juce::String names[] { "Graves", "Boue", fr ("Présence"), "Air" };
+    static const juce::String names[] { "Low", "Mud", "Presence", "Air" };
     const auto area = getLocalBounds().toFloat();
     shared::style::drawScreen (g, area, theme);
     const auto on = value (id::eqOn) > 0.5f;
@@ -204,7 +204,7 @@ void NeedleView::paint (juce::Graphics& g)
     g.drawText ((peak < 0.05f ? "0.0" : "-" + juce::String (peak, 1)) + " dB", area.reduced (10, 7), juce::Justification::topRight);
     g.setColour (colour::moss);
     g.setFont (font (11.0f));
-    g.drawText ("Compression", area.reduced (10, 7), juce::Justification::topLeft);
+    g.drawText ("Gain reduction", area.reduced (10, 7), juce::Justification::topLeft);
 }
 
 //==============================================================================
@@ -309,7 +309,7 @@ void StereoView::paint (juce::Graphics& g)
     g.setColour (bad ? colour::honey : colour::emerald);
     g.fillRect (juce::Rectangle<float>::leftTopRightBottom (juce::jmin (centre, tip), bar.getY(), juce::jmax (centre, tip), bar.getBottom()));
     g.setFont (font (11.0f));
-    g.drawText (bad ? fr ("Se vide en mono") : "Compatible mono", bar.translated (0, 4).withHeight (15), juce::Justification::centred);
+    g.drawText (bad ? juce::String ("Collapses in mono") : "Mono safe", bar.translated (0, 4).withHeight (15), juce::Justification::centred);
 }
 
 //==============================================================================
@@ -328,7 +328,7 @@ int TubeView::nearest (juce::Point<float> p) const
 
 void TubeView::paint (juce::Graphics& g)
 {
-    static const juce::String names[] { "Poids", "Avant", "Air" };
+    static const juce::String names[] { "Weight", "Forward", "Air" };
     const auto area = getLocalBounds().toFloat();
     shared::style::drawScreen (g, area, theme);
     juce::Graphics::ScopedSaveState clip (g);
@@ -422,7 +422,7 @@ void LoudnessView::paint (juce::Graphics& g)
     g.setColour (colour::moss);
     g.setFont (font (13.0f));
     g.drawText ("LUFS", juce::Rectangle<float> (width + 12, 14, 120, 16), juce::Justification::centredLeft);
-    g.drawText (fr ("volume du morceau"), juce::Rectangle<float> (width + 12, 31, 150, 16), juce::Justification::centredLeft);
+    g.drawText (fr ("integrated"), juce::Rectangle<float> (width + 12, 31, 150, 16), juce::Justification::centredLeft);
 
     // Échelle : court terme en remplissage, intégré en trait, référence en losange, cible à glisser.
     const auto bar = scale();
@@ -462,7 +462,7 @@ void LoudnessView::paint (juce::Graphics& g)
         g.setColour (colour::paper);
         g.fillPath (diamond);
     }
-    flag (target, "Cible " + juce::String (target, 1), colour::paper);
+    flag (target, "Target " + juce::String (target, 1), colour::paper);
 
     const auto row = area.withTop (area.getBottom() - 40).withHeight (40);
     const auto cell = row.getWidth() / 4;
@@ -475,10 +475,10 @@ void LoudnessView::paint (juce::Graphics& g)
         g.drawText (text, box.withTrimmedTop (15), juce::Justification::centredLeft);
     };
     const auto ceiling = processor.state.getRawParameterValue (id::ceiling)->load();
-    stat (0, "Court terme", number (shortTerm), false);
-    stat (1, fr ("Crête vraie"), number (peak), peak > ceiling + 0.25f);
-    stat (2, "Dynamique", value > silence + 1 && peak > silence + 1 ? juce::String (peak - value, 1) : fr ("–"), value > silence + 1 && peak - value < 5);
-    stat (3, "Sur Spotify", value > silence + 1 ? signedDb (juce::jmin (0.0f, -14.0f - value)) : fr ("–"), false);
+    stat (0, "Short-term", number (shortTerm), false);
+    stat (1, fr ("True peak"), number (peak), peak > ceiling + 0.25f);
+    stat (2, "PLR", value > silence + 1 && peak > silence + 1 ? juce::String (peak - value, 1) : fr ("–"), value > silence + 1 && peak - value < 5);
+    stat (3, "On Spotify", value > silence + 1 ? signedDb (juce::jmin (0.0f, -14.0f - value)) : fr ("–"), false);
 }
 
 void LoudnessView::mouseMove (const juce::MouseEvent& e)

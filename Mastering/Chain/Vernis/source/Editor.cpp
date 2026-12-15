@@ -58,29 +58,29 @@ void Stage::paint (juce::Graphics& g) { shared::style::drawCard (g, getLocalBoun
 //==============================================================================
 Editor::Editor (Processor& p)
     : AudioProcessorEditor (p), plugin (p), presetBar (p.state, presets, keptByPresets),
-      eqStage (p, "1  Égaliseur", id::eqOn), glueStage (p, "2  Colle", id::glueOn), tubeStage (p, "3  EQ à lampe", id::tubeOn),
-      imageStage (p, "4  Image stéréo", id::imageOn), volumeStage (p, "5  Volume", nullptr),
+      eqStage (p, "1  EQ", id::eqOn), glueStage (p, "2  Glue", id::glueOn), tubeStage (p, "3  Tube EQ", id::tubeOn),
+      imageStage (p, "4  Stereo", id::imageOn), volumeStage (p, "5  Loudness", nullptr),
       eq (p), stereo (p), tubeView (p), loudness (p),
-      input (p, id::input, "Entrée", "Niveau du mix à l'entrée de la chaîne. « Réglage auto » et « Volume seul » s'en occupent."),
-      cut (p, id::cut, "Coupe-bas", "Retire l'infra-grave inaudible qui prend de la place. 25 à 30 Hz suffit."),
-      threshold (p, id::threshold, "Seuil", "Plus bas, plus ça compresse. Vise 1 à 3 dB de réduction."),
-      ratio (p, id::ratio, "Ratio", "1.5:1 à 2:1 pour coller sans écraser."),
-      attack (p, id::attack, "Attaque", "Lente, elle laisse passer le punch des kicks."),
-      release (p, id::release, "Retour", "Règle-le pour que la compression respire avec le tempo."),
-      mono (p, id::mono, "Basses mono", "Tout ce qui est plus grave que cette fréquence passe au centre."),
-      widthMid (p, id::widthMid, "Médiums", "Largeur des graves et médiums. 100 % : inchangée."),
-      widthHigh (p, id::widthHigh, "Aigus", "Largeur au-dessus de 2,5 kHz. 100 % : inchangée."),
-      open (p, id::open, "Ouverture", "Crée de la largeur à partir de ce qui est au centre, sans abîmer l'écoute en mono."),
-      dose (p, id::dose, "Dosage", "Quantité de couleur. Le volume perçu reste à peu près le même, pour juger le son et pas la puissance."),
-      weight (p, id::weight, "Poids", "Monte le grave très progressivement. La fréquence se règle en glissant le point de gauche sur la courbe."),
-      dip (p, id::dip, "Creux", "Creuse juste au-dessus du grave monté : du poids sans la boue."),
-      forward (p, id::forward, "Avant", "Avance les voix et les synthés. La fréquence se règle sur la courbe."),
-      tubeAir (p, id::tubeAir, "Air", "Bosse très large tout en haut : brillance douce. La fréquence se règle sur la courbe."),
-      drive (p, id::drive, "Lampe", "Saturation de la lampe : ajoute des harmoniques chaudes et arrondit les crêtes."),
-      clip (p, id::clip, "Écrêteur", "Part des crêtes rabotée avant le limiteur. Plus haut, plus fort sans pomper, jusqu'à entendre de la distorsion."),
-      push (p, id::push, "Poussée", "Monte le son dans l'écrêteur et le limiteur. C'est le réglage du volume."),
-      ceiling (p, id::ceiling, "Plafond", "Crête vraie maximale. -1 dB évite la distorsion à l'encodage en MP3 ou AAC."),
-      limitRelease (p, id::limitRelease, "Retour", "Court : plus fort et plus nerveux. Long : plus propre et plus doux.")
+      input (p, id::input, "Input", "Mix level going into the chain. Auto Mode and Loudness Only set it for you."),
+      cut (p, id::cut, "Low Cut", "Removes inaudible sub rumble that eats headroom. 25 to 30 Hz is enough."),
+      threshold (p, id::threshold, "Threshold", "Lower means more compression. Aim for 1 to 3 dB of reduction."),
+      ratio (p, id::ratio, "Ratio", "1.5:1 to 2:1 glues without squashing."),
+      attack (p, id::attack, "Attack", "Slower lets the punch of the kicks through."),
+      release (p, id::release, "Release", "Set it so the compression breathes with the tempo."),
+      mono (p, id::mono, "Mono Bass", "Everything below this frequency goes to the center."),
+      widthMid (p, id::widthMid, "Mids", "Width of lows and mids. 100 %: unchanged."),
+      widthHigh (p, id::widthHigh, "Highs", "Width above 2.5 kHz. 100 %: unchanged."),
+      open (p, id::open, "Spread", "Creates width from what sits in the center, without hurting mono playback."),
+      dose (p, id::dose, "Amount", "How much color. Perceived loudness stays about the same, so you judge the tone, not the level."),
+      weight (p, id::weight, "Weight", "Very gradual low boost. Drag the left dot on the curve to set its frequency."),
+      dip (p, id::dip, "Dip", "Cuts just above the boosted lows: weight without mud."),
+      forward (p, id::forward, "Forward", "Brings vocals and synths forward. Set its frequency on the curve."),
+      tubeAir (p, id::tubeAir, "Air", "Very wide boost at the top: smooth sheen. Set its frequency on the curve."),
+      drive (p, id::drive, "Drive", "Tube saturation: adds warm harmonics and rounds off peaks."),
+      clip (p, id::clip, "Clipper", "Share of the peaks shaved off before the limiter. Higher gets louder without pumping, until you hear distortion."),
+      push (p, id::push, "Push", "Drives the sound into the clipper and limiter. This is the loudness control."),
+      ceiling (p, id::ceiling, "Ceiling", "Maximum true peak. -1 dB avoids distortion when encoding to MP3 or AAC."),
+      limitRelease (p, id::limitRelease, "Release", "Short: louder and punchier. Long: cleaner and smoother.")
 {
     setLookAndFeel (&look);
     for (auto* k : { &widthMid, &widthHigh }) k->slider.getProperties().set ("neutral", 1.0); // 100 % : largeur inchangée
@@ -88,21 +88,21 @@ Editor::Editor (Processor& p)
              &stereo, &tubeView, &loudness, &automatic, &undo, &calibrate, &resetMeasure, &load, &aim, &equal,
              &input, &cut, &threshold, &ratio, &attack, &release, &mono, &widthMid, &widthHigh, &open, &dose, &weight, &dip, &forward, &tubeAir, &drive, &clip, &push, &ceiling, &limitRelease })
         addAndMakeVisible (c);
-    const std::pair<const char*, const char*> bands[] { { "Graves", "Poids du kick et de la basse. Un dB suffit souvent." }, { "Boue", "À baisser quand le mix sonne étouffé ou confus." },
-                                                        { "Présence", "Attaque et lisibilité. Trop haut, ça fatigue l'oreille." }, { "Air", "Brillance et ouverture, tout en haut." } };
+    const std::pair<const char*, const char*> bands[] { { "Low", "Weight of the kick and bass. One dB is often enough." }, { "Mud", "Cut it when the mix sounds muffled or cluttered." },
+                                                        { "Presence", "Attack and clarity. Too much gets tiring." }, { "Air", "Sheen and openness at the very top." } };
     for (size_t b = 0; b < 4; ++b) addAndMakeVisible (*(eqKnobs[b] = std::make_unique<Knob> (p, id::eqDb[b], bands[b].first, bands[b].second)));
 
     automatic.setColour (juce::TextButton::buttonColourId, colour::emerald);
     automatic.setColour (juce::TextButton::textColourOffId, colour::lacquer);
-    automatic.setTooltip (fr ("Clique, puis lance le morceau. Vernis écoute le timbre, la dynamique, la stéréo et le volume, puis règle toute la chaîne. Avec une référence chargée, il s'en rapproche."));
+    automatic.setTooltip (fr ("Click, then play your track. Vernis listens to tone, dynamics, stereo and loudness, then sets the whole chain. With a reference loaded, it moves toward it."));
     automatic.onClick = [this] { if (plugin.autopilot.running()) plugin.autopilot.stop(); else plugin.startAuto(); tick(); };
-    undo.setTooltip (fr ("Remet tous les réglages comme avant le réglage auto."));
+    undo.setTooltip (fr ("Restores every setting from before Auto Mode."));
     undo.onClick = [this] { plugin.autopilot.undo(); tick(); };
     calibrate.onClick = [this] { if (plugin.assistant.running()) plugin.assistant.cancel(); else { plugin.autopilot.stop(); plugin.autopilot.dismiss(); plugin.setListen (Listen::master); plugin.equalLoudness = false; plugin.assistant.start(); } };
-    calibrate.setTooltip (fr ("Écoute le morceau et règle seulement l'entrée et la poussée, pour atteindre la cible sans toucher au reste."));
+    calibrate.setTooltip (fr ("Listens to the track and only sets Input and Push to hit the target, leaving the rest alone."));
     resetMeasure.onClick = [this] { plugin.resetMeasures(); plugin.assistant.dismiss(); plugin.autopilot.dismiss(); };
     load.onClick = [this] { chooseReference(); };
-    load.setTooltip (fr ("WAV, AIFF, MP3 ou M4A. Tu peux aussi glisser le fichier sur la fenêtre."));
+    load.setTooltip (fr ("WAV, AIFF, MP3 or M4A. You can also drop the file on the window."));
     aim.onClick = [this]
     {
         auto* t = plugin.state.getParameter (id::target);
@@ -111,7 +111,7 @@ Editor::Editor (Processor& p)
         t->endChangeGesture();
     };
 
-    const char* names[] { "Master", "Original", "Référence" };
+    const char* names[] { "Master", "Original", "Reference" };
     for (size_t i = 0; i < 3; ++i)
     {
         auto& b = listens[i];
@@ -122,7 +122,7 @@ Editor::Editor (Processor& p)
     }
     equal.getProperties().set ("small", true);
     equal.onClick = [this] { plugin.equalLoudness = equal.getToggleState(); };
-    equal.setTooltip (fr ("Ramène les trois écoutes au même volume perçu, pour juger le son et pas la puissance. Ignoré à l'export."));
+    equal.setTooltip (fr ("Plays all three at the same perceived loudness, so you judge the sound, not the level. Ignored when bouncing."));
 
     setSize (1160, 740);
     tick();
@@ -139,7 +139,7 @@ Editor::~Editor()
 
 void Editor::chooseReference()
 {
-    chooser = std::make_unique<juce::FileChooser> (fr ("Choisir un morceau de référence"), plugin.reference.file(), "*.wav;*.aif;*.aiff;*.mp3;*.m4a;*.aac;*.flac;*.caf");
+    chooser = std::make_unique<juce::FileChooser> (fr ("Choose a reference track"), plugin.reference.file(), "*.wav;*.aif;*.aiff;*.mp3;*.m4a;*.aac;*.flac;*.caf");
     chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
                           [this] (const juce::FileChooser& c) { if (c.getResult().existsAsFile()) plugin.loadReference (c.getResult()); });
 }
@@ -149,22 +149,22 @@ juce::String Editor::advice() const
     if (plugin.autopilot.message().isNotEmpty() && ! plugin.assistant.running()) return plugin.autopilot.message();
     if (plugin.assistant.message().isNotEmpty()) return plugin.assistant.message();
     const auto value = plugin.after.integrated(), target = plugin.state.getRawParameterValue (id::target)->load();
-    if (plugin.after.seconds() < 3) return fr ("Lance le passage le plus fort du morceau, ou clique sur Réglage auto.");
-    if (plugin.limiterAverage.load() > 4.0f) return fr ("Le limiteur travaille beaucoup : vise moins fort ou monte l'écrêteur.");
+    if (plugin.after.seconds() < 3) return fr ("Play the loudest section of the track, or click Auto Mode.");
+    if (plugin.limiterAverage.load() > 4.0f) return fr ("The limiter is working hard: aim lower or raise the clipper.");
     const auto gap = target - value;
-    if (gap > 0.5f) return "Il manque " + juce::String (gap, 1) + " dB pour atteindre la cible.";
-    if (gap < -2.7f) return juce::String (-gap, 1) + fr (" dB au-dessus de la cible.");
-    if (gap < -0.5f) return fr ("Dans la cible : un passage fort seul dépasse d'environ 2 dB la moyenne du morceau.");
-    return "Pile sur la cible.";
+    if (gap > 0.5f) return juce::String (gap, 1) + " dB short of the target.";
+    if (gap < -2.7f) return juce::String (-gap, 1) + fr (" dB above the target.");
+    if (gap < -0.5f) return fr ("On target: a loud section alone runs about 2 dB above the whole-track average.");
+    return "Right on target.";
 }
 
 juce::String Editor::listenText() const
 {
     const auto l = plugin.getListen();
-    if (l == Listen::reference && plugin.reference.lufs() <= silence) return fr ("Aucune référence chargée");
+    if (l == Listen::reference && plugin.reference.lufs() <= silence) return fr ("No reference loaded");
     if (! plugin.equalLoudness) return {};
     const auto db = plugin.matchDb (l);
-    return db > -0.05f ? fr ("Niveau inchangé") : fr ("Écoute baissée de ") + juce::String (-db, 1) + " dB";
+    return db > -0.05f ? fr ("Level unchanged") : fr ("Monitoring lowered by ") + juce::String (-db, 1) + " dB";
 }
 
 void Editor::tick()
@@ -179,8 +179,8 @@ void Editor::tick()
     loudness.repaint();
 
     const auto running = plugin.assistant.running();
-    calibrate.setButtonText (running ? fr ("Arrêter") : "Volume seul");
-    automatic.setButtonText (! plugin.autopilot.running() ? fr ("Réglage auto") : plugin.autopilot.following() ? fr ("Arrêter l'écoute") : fr ("Arrêter"));
+    calibrate.setButtonText (running ? fr ("Stop") : "Loudness Only");
+    automatic.setButtonText (! plugin.autopilot.running() ? fr ("Auto Mode") : plugin.autopilot.following() ? fr ("Stop Listening") : fr ("Stop"));
     undo.setVisible (plugin.autopilot.canUndo() && (! plugin.autopilot.running() || plugin.autopilot.following()));
     const auto info = plugin.reference.info();
     aim.setEnabled (info.lufs > silence);
@@ -201,7 +201,7 @@ void Editor::paint (juce::Graphics& g)
     }
     coats.startNewSubPath (0.0f, 0.28f);
     coats.quadraticTo (0.5f, -0.10f, 1.0f, 0.28f);
-    shared::style::drawHeader (g, header.toFloat(), theme, "Vernis", fr ("Chaîne de mastering"), coats);
+    shared::style::drawHeader (g, header.toFloat(), theme, "Vernis", fr ("Mastering chain"), coats, JucePlugin_VersionString);
     shared::style::drawCard (g, loudnessPanel.toFloat(), theme);
     shared::style::drawCard (g, bar.toFloat(), theme);
     g.setColour (colour::seam.withAlpha (0.6f));
@@ -223,8 +223,8 @@ void Editor::paintOverChildren (juce::Graphics& g)
 
     const auto info = plugin.reference.info();
     g.setColour (info.problem.isNotEmpty() ? colour::honey : info.name.isNotEmpty() ? colour::paper : colour::moss);
-    const auto detail = info.problem.isNotEmpty() ? info.problem : info.loading ? fr ("analyse…") : juce::String (info.lufs, 1) + " LUFS";
-    g.drawText (info.name.isEmpty() ? fr ("Un morceau que tu aimes") : detail + fr ("  ·  ") + info.name, referenceArea, juce::Justification::centredLeft, true);
+    const auto detail = info.problem.isNotEmpty() ? info.problem : info.loading ? fr ("analyzing…") : juce::String (info.lufs, 1) + " LUFS";
+    g.drawText (info.name.isEmpty() ? fr ("A track you love") : detail + fr ("  ·  ") + info.name, referenceArea, juce::Justification::centredLeft, true);
     g.setColour (colour::moss);
     g.setFont (font (12.0f));
     g.drawText (listenText(), statusArea, juce::Justification::centredRight, true);
