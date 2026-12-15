@@ -15,8 +15,8 @@ Processor::Processor()
     input = raw (id::input);
     cleanOn = raw (id::cleanOn); cut = raw (id::cut); gate = raw (id::gate); depth = raw (id::depth); denoise = raw (id::denoise);
     sib = raw (id::sib); sibHz = raw (id::sibHz);
-    compOn = raw (id::compOn); comp = raw (id::comp); attack = raw (id::attack);
-    toneOn = raw (id::toneOn); warm = raw (id::warm);
+    compOn = raw (id::compOn); comp = raw (id::comp); attack = raw (id::attack); compStyle = raw (id::compStyle);
+    toneOn = raw (id::toneOn); warm = raw (id::warm); warmType = raw (id::warmType);
     for (size_t b = 0; b < 4; ++b) { eqHz[b] = raw (id::eqHz[b]); eqDb[b] = raw (id::eqDb[b]); }
     shineOn = raw (id::shineOn); impact = raw (id::impact); bright = raw (id::bright); air = raw (id::air); twin = raw (id::twin);
     output = raw (id::output);
@@ -60,6 +60,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout Processor::createLayout()
     toggle (id::compOn, "Compression on");
     add (id::comp, "Compression", { 0, 1, 0.01f }, d.comp, percent);
     add (id::attack, "Attack", skewed (0.5f, 30, 0.1f, 5), d.attackMs, millis);
+    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { id::compStyle, 1 }, "Compression style", StringArray { "Clean", "Vintage" }, d.compStyle));
 
     toggle (id::toneOn, "Tone on");
     const char* names[][2] { { "Body frequency", "Body" }, { "Mud frequency", "Mud" }, { "Presence frequency", "Presence" }, { "Highs frequency", "Highs" } };
@@ -70,6 +71,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout Processor::createLayout()
         add (id::eqDb[b], names[b][1], { -12, 12, 0.1f }, d.eqDb[b], decibels);
     }
     add (id::warm, "Warmth", { 0, 1, 0.01f }, d.warm, percent);
+    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { id::warmType, 1 }, "Warmth type", StringArray { "Tube", "Tape", "Console" }, d.warmType));
 
     toggle (id::shineOn, "Color on");
     add (id::impact, "Impact", { 0, 1, 0.01f }, d.impact, percent);
@@ -96,8 +98,8 @@ Settings Processor::readSettings() const
     s.inputDb = input->load();
     s.cleanOn = on (cleanOn); s.cutHz = cut->load(); s.gateDb = gate->load(); s.gateDepth = depth->load(); s.denoise = denoise->load();
     s.sib = sib->load(); s.sibHz = sibHz->load();
-    s.compOn = on (compOn); s.comp = comp->load(); s.attackMs = attack->load();
-    s.toneOn = on (toneOn); s.warm = warm->load();
+    s.compOn = on (compOn); s.comp = comp->load(); s.attackMs = attack->load(); s.compStyle = juce::roundToInt (compStyle->load());
+    s.toneOn = on (toneOn); s.warm = warm->load(); s.warmType = juce::roundToInt (warmType->load());
     for (size_t b = 0; b < 4; ++b) { s.eqHz[b] = eqHz[b]->load(); s.eqDb[b] = eqDb[b]->load(); }
     s.shineOn = on (shineOn); s.impact = impact->load(); s.bright = bright->load(); s.air = air->load(); s.twin = twin->load();
     s.outputDb = output->load();

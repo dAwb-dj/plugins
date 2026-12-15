@@ -66,9 +66,10 @@ public:
         freq.prepare (rate); reset();
     }
     void reset() { high.reset(); band.reset(); total = treble = reduction = 0; }
-    void set (bool on, float share, float hz, bool snap)
+    /** « part » : la part de la profondeur confiée à ce passage, quand deux dé-esseurs se partagent le travail. */
+    void set (bool on, float share, float hz, bool snap, float part = 1)
     {
-        amount = on ? share : 0; freq.target = hz;
+        amount = on ? share : 0; portion = part; freq.target = hz;
         if (snap) { freq.snap(); tune(); }
     }
     static float depth (float share) { return 12 * share; }
@@ -88,7 +89,7 @@ public:
         treble = t + detector * (treble - t);
         auto wanted = 0.0f;
         if (amount > 0.005f && treble > 2.0e-6f)
-            wanted = std::clamp (powerDb (treble) - powerDb (total) + 4 + 12 * amount, 0.0f, depth (amount));
+            wanted = std::clamp (powerDb (treble) - powerDb (total) + 4 + 12 * amount, 0.0f, portion * depth (amount));
         reduction = wanted + (wanted > reduction ? attack : release) * (reduction - wanted);
         if (reduction < 1.0e-4f) return 0;
         const auto g = toGain (-reduction) - 1;
@@ -108,12 +109,16 @@ private:
     double rate = 44100;
     Biquad high, band;
     Glide freq;
-    float amount = 0, total = 0, treble = 0, reduction = 0, detector = 0, attack = 0, release = 0;
+    float amount = 0, portion = 1, total = 0, treble = 0, reduction = 0, detector = 0, attack = 0, release = 0;
     unsigned tick = 0;
 };
 
 /** Deux compresseurs en série : l'un attrape vite les crêtes, l'autre tient lentement le corps de la voix.
-    Le gain perdu est rendu pour une voix entrant à -18 LUFS, donc doser ne change presque pas le volume. */
+    Le gain perdu est rendu pour une voix entrant à -18 LUFS, donc doser ne change presque pas le volume.
+    En style Vintage, le second se comporte comme une cellule optique : attaque de 10 ms, retour rapide sur la première moitié,
+    puis d'autant plus lent que la voix a été compressée longtemps (de 0,3 à 3 s). C'est l'enchaînement crêtes puis corps d'un 1176 suivi d'un LA-2A.
+    Toujours en Vintage, la compression est mélangée en parallèle, comme le font beaucoup de mixeurs : les deux étages travaillent plus fort,
+    mais seuls 60 % du son compressé sont gardés. Les passages faibles remontent, les attaques restent vivantes. */
 class Leveller
 {
 public:
@@ -125,14 +130,19 @@ public:
         fastDetector = coefficient (0.060, rate); slowDetector = coefficient (0.025, rate);
         fastRelease = coefficient (0.090, rate);
         slowAttack = coefficient (0.012, rate); slowRelease = coefficient (0.160, rate); lazyRelease = coefficient (0.700, rate); follow = coefficient (0.250, rate);
+        optoAttack = coefficient (0.010, rate); optoRelease = coefficient (0.060, rate);
+        charging = 1 - coefficient (3.0, rate); discharging = 1 - coefficient (10.0, rate); perSample = (float) (1 / rate);
         makeup.prepare (rate); reset();
     }
-    void reset() { fastPower = slowPower = fast = slow = lasting = 0; }
+    void reset() { fastPower = slowPower = fast = slow = lasting = charge = 0; }
     /** Un seul dosage, de 0 à 1 : les deux compresseurs se partagent le travail, aucun ne force. */
-    void set (bool on, float dose, float attackMs, bool snap)
+    void set (bool on, float dose, float attackMs, bool vintage, bool snap)
     {
-        fastThreshold = -3 - 20 * dose;  fastSlope = on ? 0.67f * std::min (1.0f, dose * 5) : 0;  // 3:1
-        slowThreshold = -9 - 24 * dose;  slowSlope = on ? 0.5f * std::min (1.0f, dose * 5) : 0;   // 2:1
+        opto = vintage;
+        const auto harder = vintage ? 5.0f : 0.0f; // en parallèle, il faut écraser davantage pour le même effet
+        wet = vintage ? wetShare : 1.0f;
+        fastThreshold = -3 - 20 * dose - harder;  fastSlope = on ? 0.67f * std::min (1.0f, dose * 5) : 0;  // 3:1
+        slowThreshold = -9 - 24 * dose - harder;  slowSlope = on ? 0.5f * std::min (1.0f, dose * 5) : 0;   // 2:1
         fastAttack = coefficient (attackMs * 0.001, rate);
         const auto lost = kneeCurve (typical, fastThreshold, fastSlope, fastKnee);
         makeup.target = lost + kneeCurve (typical - 1 - lost, slowThreshold, slowSlope, slowKnee);
@@ -150,13 +160,28 @@ public:
         slowPower = e2 + slowDetector * (slowPower - e2);
         const auto b = slowSlope > 0 ? kneeCurve (powerDb (slowPower), slowThreshold, slowSlope, slowKnee) : 0.0f;
         // Après une phrase soutenue, le retour ralentit : pas de pompage entre les mots.
-        lasting = b + (b > lasting ? follow : lazyRelease) * (lasting - b);
-        if (b > slow) slow = b + slowAttack * (slow - b);
-        else { const auto base = std::max (b, std::min (slow, 0.6f * lasting)); slow = base + slowRelease * (slow - base); }
+        if (opto)
+        {
+            // La cellule se « charge » quand elle travaille : plus elle a tenu, plus elle met de temps à relâcher.
+            charge += (b > 1 ? charging * (1 - charge) : -discharging * charge);
+            const auto lazy = b > lasting ? follow : 1 - perSample / (0.3f + 2.7f * charge);
+            lasting = b + lazy * (lasting - b);
+            if (b > slow) slow = b + optoAttack * (slow - b);
+            else { const auto base = std::max (b, std::min (slow, 0.5f * lasting)); slow = base + optoRelease * (slow - base); }
+        }
+        else
+        {
+            lasting = b + (b > lasting ? follow : lazyRelease) * (lasting - b);
+            if (b > slow) slow = b + slowAttack * (slow - b);
+            else { const auto base = std::max (b, std::min (slow, 0.6f * lasting)); slow = base + slowRelease * (slow - base); }
+        }
 
-        const auto all = g * toGain (makeup.next() - slow);
+        const auto squeezed = g * toGain (makeup.next() - slow);
+        if (wet >= 1) { f[0] *= squeezed; f[1] *= squeezed; return { fast, slow }; }
+        // Mélange parallèle : ce que la voix perd vraiment, réparti entre les deux étages pour l'affichage et la couleur.
+        const auto all = 1 - wet + wet * squeezed, lost = std::max (0.0f, -toDb (1 - wet + wet * g * toGain (-slow))), share = fast + slow > 1.0e-6f ? fast / (fast + slow) : 0.0f;
         f[0] *= all; f[1] *= all;
-        return { fast, slow };
+        return { lost * share, lost * (1 - share) };
     }
 
 private:
@@ -166,5 +191,8 @@ private:
     float fastPower = 0, slowPower = 0, fast = 0, slow = 0, lasting = 0;
     float fastDetector = 0, slowDetector = 0, fastAttack = 0, fastRelease = 0, slowAttack = 0, slowRelease = 0, lazyRelease = 0, follow = 0;
     float fastThreshold = 0, fastSlope = 0, slowThreshold = 0, slowSlope = 0;
+    float optoAttack = 0, optoRelease = 0, charge = 0, charging = 0, discharging = 0, perSample = 0, wet = 1;
+    static constexpr float wetShare = 0.6f;
+    bool opto = false;
 };
 }

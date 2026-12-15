@@ -1,6 +1,7 @@
 #pragma once
 #include "Presets.h"
 #include "Views.h"
+#include <ui/Choice.h>
 
 namespace luette
 {
@@ -61,6 +62,7 @@ private:
     ShineView shine;
     Knob input, output, cut, gate, depth, denoise, sib, sibHz, comp, attack, warm, impact, bright, air, twin;
     std::array<std::unique_ptr<Knob>, 4> eq;
+    shared::style::Choice compStyle, warmType;
     juce::TextButton mix, fit, original;
     juce::Rectangle<int> header, bar, adviceArea;
     float averageReduction = 0;

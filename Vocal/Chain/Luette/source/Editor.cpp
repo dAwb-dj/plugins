@@ -73,17 +73,19 @@ Editor::Editor (Processor& p)
       sibHz (p, id::sibHz, "S Freq", "Center of your sibilance: the de-esser cuts here and leaves the air above. Often 5 to 7 kHz for a low voice, 7 to 10 kHz for a high one."),
       comp (p, id::comp, "Amount", "Settles the vocal and keeps it upfront. Two compressors share the work; lost level is made up."),
       attack (p, id::attack, "Attack", "Short: smooth vocal. Long: consonants snap more."),
-      warm (p, id::warm, "Warmth", "Gentle saturation, like a tube preamp. It follows the vocal level, so loud singing does not overdrive it."),
+      warm (p, id::warm, "Warmth", "Gentle saturation, with the character chosen above the knobs. It follows the vocal level, so loud singing does not overdrive it."),
       impact (p, id::impact, "Impact", "Lifts details and tames peaks across three bands: the vocal comes forward."),
       bright (p, id::bright, "Brightness", "Lifts the upper mids when they are weak, without hardening loud passages."),
       air (p, id::air, "Air", "Opens up the very top. Sibilance that is already loud is left alone."),
-      twin (p, id::twin, "Double", "Adds a slightly detuned copy on each side.")
+      twin (p, id::twin, "Double", "Adds a slightly detuned copy on each side."),
+      compStyle (p.state, id::compStyle, theme, fr ("Clean: transparent leveling. Vintage: a fast FET-style stage grabs the peaks, then a slow opto-style stage holds the body, like an 1176 into an LA-2A. Both add a touch of harmonics as they work.")),
+      warmType (p.state, id::warmType, theme, fr ("Character of Warmth. Tube: round, even harmonics on the body. Tape: soft on loud highs, with a gentle low-end bump. Console: thickens the low mids, like an input transformer."))
 {
     setLookAndFeel (&look);
     setOpaque (true);
     for (juce::Component* c : std::initializer_list<juce::Component*> { &presetBar, &compStage, &toneStage, &cleanStage, &colourStage,
              &levels, &voice, &compView, &tone, &shine, &mix, &fit, &original,
-             &input, &output, &cut, &gate, &depth, &denoise, &sib, &sibHz, &comp, &attack, &warm, &impact, &bright, &air, &twin })
+             &input, &output, &cut, &gate, &depth, &denoise, &sib, &sibHz, &comp, &attack, &warm, &impact, &bright, &air, &twin, &compStyle, &warmType })
         addAndMakeVisible (c);
     const std::pair<const char*, const char*> bands[] { { "Body", "Natural warmth and weight of the voice." }, { "Mud", "Cut it when the vocal sounds muffled or boxy." },
                                                         { "Presence", "What makes the words understandable." }, { "Highs", "Overall sparkle, without the dynamic behavior of Air." } };
@@ -231,6 +233,7 @@ void Editor::resized()
         attack.setBounds (inner.removeFromLeft (70).withSizeKeepingCentre (70, 84));
         inner.removeFromLeft (8);
         compView.setBounds (inner);
+        compStyle.setBounds (box.getRight() - 62 - 150, box.getY() + 9, 150, 22);
     }
     left.removeFromTop (12);
     place (toneStage, left, tone, { eq[0].get(), eq[1].get(), eq[2].get(), eq[3].get() });
@@ -238,5 +241,6 @@ void Editor::resized()
     place (cleanStage, area.removeFromTop ((area.getHeight() - 12) / 2), voice, { &cut, &gate, &depth, &denoise, &sib, &sibHz });
     area.removeFromTop (12);
     place (colourStage, area, shine, { &warm, &impact, &bright, &air, &twin });
+    warmType.setBounds (colourStage.getRight() - 62 - 200, colourStage.getY() + 9, 200, 22);
 }
 }

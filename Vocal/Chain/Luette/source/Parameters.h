@@ -5,8 +5,8 @@ namespace luette::id
 inline constexpr auto input = "input",
                       cleanOn = "cleanOn", cut = "cutHz", gate = "noiseDb", depth = "gateDepth", denoise = "denoise",
                       sib = "sib", sibHz = "sibHz",
-                      compOn = "compOn", comp = "comp", attack = "attack",
-                      toneOn = "toneOn", warm = "warm",
+                      compOn = "compOn", comp = "comp", attack = "attack", compStyle = "compStyle",
+                      toneOn = "toneOn", warm = "warm", warmType = "warmType",
                       shineOn = "shineOn", impact = "impact", bright = "bright", air = "air", twin = "twin",
                       output = "output";
 // Points de l'égaliseur : corps, boue, présence, aigus.

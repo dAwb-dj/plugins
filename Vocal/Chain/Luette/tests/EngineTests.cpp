@@ -134,6 +134,42 @@ int main()
             if (sr < 60000) check (tone (render (sr, sine (sr, 15000, -8, 1), s).l, sr, sr - 30000) < -75, "Chaleur : pas de repliement");
         }
         {
+            // Vintage : des harmoniques seulement quand ça compresse, et un relâchement qui dépend de ce qui a précédé.
+            auto s = neutral(); s.compOn = true; s.comp = 0.6f; s.compStyle = 0;
+            const auto third = [&] (double db) { const auto y = render (sr, sine (sr, 400, db, 2), s).l; return tone (y, sr, 1200) - tone (y, sr, 400); };
+            const auto cleanLoud = third (-4); s.compStyle = 1; const auto loud = third (-4), soft = third (-40);
+            const auto y = render (sr, sine (sr, 400, -4, 2), s).l; const auto second = tone (y, sr, 800) - tone (y, sr, 400);
+            std::printf ("       vintage : 3e %.1f dB (clean %.1f), 2e %.1f dB, voix faible %.1f dB\n", loud, cleanLoud, second, soft);
+            check (loud > cleanLoud + 10 && loud < -32 && second > -70 && second < -32 && soft < -70, "Compression Vintage : couleur discrète, seulement quand elle travaille");
+            const auto after = [&] (double burst)
+            {
+                const auto x = make (sr, burst + 1, [=] (double t) { return (t < burst ? 0.5 : 0.05) * std::sin (2 * pi * 400 * t); });
+                const auto out = render (sr, x, s).l; Mono tail (out.begin() + (long) ((burst + 0.4) * sr), out.begin() + (long) ((burst + 0.5) * sr));
+                return rmsDb (tail, 0, 1);
+            };
+            const auto shortHold = after (0.3), longHold = after (4);
+            std::printf ("       optique : 400 ms apres une crete %.1f dB, apres une phrase tenue %.1f dB\n", shortHold, longHold);
+            check (longHold < shortHold - 1, "Compression Vintage : retour plus lent après une phrase tenue (cellule optique)");
+        }
+        {
+            // Les trois chaleurs : lampe paire, bande et console impaires ; la bande tasse les aigus forts, la console épaissit le grave.
+            auto s = neutral(); s.shineOn = true; s.impact = s.bright = s.air = 0; s.warm = 0.8f;
+            const char* names[] { "tube", "tape", "console" }; double h2[3], h3[3], top[3], body[3]; auto fine = true;
+            for (int t = 0; t < 3; ++t)
+            {
+                s.warmType = t; const auto y = render (sr, sine (sr, 500, -8, 1), s).l; double mean = 0; for (size_t i = y.size() / 2; i < y.size(); ++i) mean += y[i];
+                h2[t] = tone (y, sr, 1000) - tone (y, sr, 500); h3[t] = tone (y, sr, 1500) - tone (y, sr, 500);
+                const auto hi = render (sr, sine (sr, 3000, -6, 1), s).l; top[t] = tone (hi, sr, 9000) - tone (hi, sr, 3000);
+                const auto lo = render (sr, sine (sr, 150, -8, 1), s).l; body[t] = tone (lo, sr, 450) - tone (lo, sr, 150);
+                std::printf ("       %-8s 2e %.1f, 3e %.1f, 3e d'un aigu %.1f, 3e du grave %.1f dB\n", names[t], h2[t], h3[t], top[t], body[t]);
+                fine &= std::abs (mean / ((double) y.size() / 2)) < 1e-3 && std::max (h2[t], h3[t]) < -18 && std::max (h2[t], h3[t]) > -45;
+                if (sr < 60000) fine &= tone (render (sr, sine (sr, 15000, -8, 1), s).l, sr, sr - 30000) < -75;
+            }
+            check (fine, "Chaleurs : harmoniques douces, sans composante continue ni repliement");
+            check (h2[0] > h3[0] && h3[1] > h2[1] && h3[2] > h2[2], "Chaleurs : lampe paire, bande et console impaires");
+            check (top[1] > top[0] + 6 && body[2] > body[0], "Chaleurs : la bande travaille les aigus, la console le grave");
+        }
+        {
             const auto gainAt = [&] (const Settings& s, double hz, double db) { const auto x = sine (sr, hz, db, 1.5); return tone (render (sr, x, s).l, sr, hz) - db; };
             auto s = neutral(); s.shineOn = true; s.warm = 0; s.impact = 0; s.bright = 0; s.air = 1;
             const auto soft = gainAt (s, 14000, -50), loud = gainAt (s, 14000, -16); s.air = 0; s.bright = 1; const auto softB = gainAt (s, 6500, -48), loudB = gainAt (s, 6500, -14);
