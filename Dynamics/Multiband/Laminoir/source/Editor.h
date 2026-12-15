@@ -82,6 +82,7 @@ private:
     juce::RangedAudioParameter* held = nullptr;
     float level = -120, result = -120;
     juce::int64 shown = 0;
+    shared::style::Layer back, front, lit, unlit;
 };
 
 struct Knob final : juce::Component

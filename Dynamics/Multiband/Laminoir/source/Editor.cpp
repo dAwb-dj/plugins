@@ -295,20 +295,40 @@ float BandLevel::toX (float db) const
 
 void BandLevel::paint (juce::Graphics& g)
 {
-    shared::style::drawScreen (g, getLocalBounds().toFloat(), theme);
     const auto area = bar();
     const auto tint = bandColours[(size_t) band];
     const auto low = value (floor), high = juce::jmax (low, value (ceiling));
+    const auto settings = shared::style::keyOf (low, high);
 
-    // Zones traitées : à gauche ce qui est remonté, à droite ce qui est écrasé.
-    g.setColour (tint.withAlpha (0.10f));
-    g.fillRect (area.withRight (toX (low)).expanded (0.0f, 3.0f));
-    g.fillRect (area.withLeft (toX (high)).expanded (0.0f, 3.0f));
-
-    for (auto db = bottomDb; db < 0.0f; db += 2.0f)
+    // Écran et zones traitées (à gauche ce qui est remonté, à droite ce qui est écrasé) : ne bougent qu'avec les seuils.
+    back.paint (g, getLocalBounds(), settings, [&] (juce::Graphics& s)
     {
-        g.setColour (level > db ? tint.withMultipliedBrightness (0.75f + 0.25f * (db - bottomDb) / -bottomDb) : theme.seam.withAlpha (0.55f));
-        g.fillRoundedRectangle (juce::Rectangle<float>::leftTopRightBottom (toX (db), area.getY(), toX (db + 2.0f) - 1.5f, area.getBottom()), 1.5f);
+        shared::style::drawScreen (s, getLocalBounds().toFloat(), theme);
+        s.setColour (tint.withAlpha (0.10f));
+        s.fillRect (area.withRight (toX (low)).expanded (0.0f, 3.0f));
+        s.fillRect (area.withLeft (toX (high)).expanded (0.0f, 3.0f));
+    });
+
+    // Segments de 2 dB : la rangée allumée et la rangée éteinte sont dessinées une fois, puis découpées au niveau.
+    const auto segments = [&] (bool on) { return [&, on] (juce::Graphics& s)
+    {
+        for (auto db = bottomDb; db < 0.0f; db += 2.0f)
+        {
+            s.setColour (on ? tint.withMultipliedBrightness (0.75f + 0.25f * (db - bottomDb) / -bottomDb) : theme.seam.withAlpha (0.55f));
+            s.fillRoundedRectangle (juce::Rectangle<float>::leftTopRightBottom (toX (db), area.getY(), toX (db + 2.0f) - 1.5f, area.getBottom()), 1.5f);
+        }
+    }; };
+    // Premier segment éteint : celui dont le bas n'est pas sous le niveau.
+    auto split = bottomDb;
+    while (split < 0.0f && level > split) split += 2.0f;
+    const auto edge = (int) std::floor (toX (split) - 0.75f); // au milieu du jour entre deux segments
+    {
+        juce::Graphics::ScopedSaveState keep (g);
+        if (g.reduceClipRegion (getLocalBounds().withRight (edge))) lit.paint (g, getLocalBounds(), 0, segments (true));
+    }
+    {
+        juce::Graphics::ScopedSaveState keep (g);
+        if (g.reduceClipRegion (getLocalBounds().withLeft (edge))) unlit.paint (g, getLocalBounds(), 0, segments (false));
     }
     if (result > bottomDb)
     {
@@ -317,20 +337,25 @@ void BandLevel::paint (juce::Graphics& g)
         mark.lineTo (toX (result), area.getBottom() + 2.0f);
         shared::style::glow (g, mark, theme.text, 2.0f);
     }
-    for (const auto db : { low, high })
+
+    // Poignées des seuils et légende, par-dessus : elles aussi ne bougent qu'avec les seuils.
+    front.paint (g, getLocalBounds(), settings, [&] (juce::Graphics& s)
     {
-        const auto x = toX (db), y = area.getBottom() + 3.0f;
-        juce::Path handle;
-        handle.addTriangle (x, y - 2.0f, x - 5.0f, y + 6.0f, x + 5.0f, y + 6.0f);
-        g.setColour (theme.text);
-        g.fillRect (x - 0.5f, area.getY() - 4.0f, 1.0f, area.getHeight() + 6.0f);
-        g.fillPath (handle);
-    }
-    g.setFont (font (11.5f));
-    g.setColour (theme.soft);
-    const auto caption = getLocalBounds().toFloat().removeFromBottom (20.0f).withTrimmedBottom (4.0f).reduced (12.0f, 0.0f);
-    g.drawText ("Floor " + juce::String (low, 1) + " dB", caption, juce::Justification::centredLeft);
-    g.drawText ("Ceiling " + juce::String (high, 1) + " dB", caption, juce::Justification::centredRight);
+        for (const auto db : { low, high })
+        {
+            const auto x = toX (db), y = area.getBottom() + 3.0f;
+            juce::Path handle;
+            handle.addTriangle (x, y - 2.0f, x - 5.0f, y + 6.0f, x + 5.0f, y + 6.0f);
+            s.setColour (theme.text);
+            s.fillRect (x - 0.5f, area.getY() - 4.0f, 1.0f, area.getHeight() + 6.0f);
+            s.fillPath (handle);
+        }
+        s.setFont (font (11.5f));
+        s.setColour (theme.soft);
+        const auto caption = getLocalBounds().toFloat().removeFromBottom (20.0f).withTrimmedBottom (4.0f).reduced (12.0f, 0.0f);
+        s.drawText ("Floor " + juce::String (low, 1) + " dB", caption, juce::Justification::centredLeft);
+        s.drawText ("Ceiling " + juce::String (high, 1) + " dB", caption, juce::Justification::centredRight);
+    });
 }
 
 void BandLevel::mouseDown (const juce::MouseEvent& e)
