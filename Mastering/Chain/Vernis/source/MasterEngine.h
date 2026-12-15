@@ -16,6 +16,7 @@ struct Settings
 
     bool glueOn = true;
     float threshold = -14, ratio = 2, attackMs = 30, releaseMs = 200;
+    int glueStyle = 0;                               // 0 : VCA (précis, neutre), 1 : Vari-Mu (lampe : ratio qui monte avec le niveau, plus doux, plus chaud)
 
     bool imageOn = true;
     float monoHz = 100;                              // 20 : coupé
@@ -23,6 +24,7 @@ struct Settings
 
     TubeSettings tube;
 
+    float tape = 0;                                  // 0..1, 0 : coupé
     float clip = 0.5f;                               // 0..1, 0 : coupé
     float pushDb = 6, ceilingDb = -1, limitReleaseMs = 100;
 };
@@ -93,13 +95,15 @@ private:
     unsigned tick = 0;
 };
 
-/** Compresseur de bus, canaux liés. L'écoute est filtrée sous 100 Hz pour que le kick ne fasse pas pomper tout le morceau. */
+/** Compresseur de bus, canaux liés. L'écoute est filtrée sous 100 Hz pour que le kick ne fasse pas pomper tout le morceau.
+    VCA : genou court, écoute rapide, ratio fixe, comme les compresseurs de bus de console. Vari-Mu : comme un compresseur à lampe,
+    le genou s'étale sur 18 dB et le ratio grandit avec le dépassement ; l'écoute est plus lente (25 ms), donc plus douce sur les attaques. */
 class Glue
 {
 public:
     void prepare (double newRate)
     {
-        rate = newRate; detector = coefficient (0.005, rate); release.prepare (rate); amount.prepare (rate);
+        rate = newRate; quick = coefficient (0.005, rate); smooth = coefficient (0.025, rate); release.prepare (rate); amount.prepare (rate);
         key.set (Biquad::highPass (rate, 100));
     }
     void reset() { key.reset(); release.reset(); power = 0; }
@@ -108,15 +112,21 @@ public:
         amount.target = s.glueOn ? 1.0f : 0.0f;
         if (snap) amount.snap();
         threshold = s.threshold; slope = 1 - 1 / s.ratio;
+        tube = s.glueStyle == 1; detector = tube ? smooth : quick;
         attack = coefficient (s.attackMs * 0.001, rate);
         release.setTime (s.releaseMs * 0.001f);
     }
-    static float curve (float levelDb, float threshold, float slope)
+    static float curve (float levelDb, float threshold, float slope, float knee = vcaKnee)
     {
         const auto over = levelDb - threshold;
         if (over <= -knee / 2) return 0;
         if (over >= knee / 2) return slope * over;
         return slope * (over + knee / 2) * (over + knee / 2) / (2 * knee);
+    }
+    /** Lampe à pente variable : le ratio monte d’un tiers tous les 12 dB de dépassement. */
+    static float tubeCurve (float levelDb, float threshold, float slope)
+    {
+        return std::min (levelDb - threshold + tubeKnee / 2, curve (levelDb, threshold, slope, tubeKnee) * (1 + std::max (0.0f, levelDb - threshold) / 36));
     }
     float process (float* f)
     {
@@ -124,19 +134,23 @@ public:
         const auto energy = std::max (l * l, r * r);
         power = energy + detector * (power - energy);
         const auto level = 10.0f * std::log10 (power + 1.0e-12f) + 3.0f; // un sinus lit sa crête
-        const auto reduction = release.process (curve (level, threshold, slope), attack) * amount.next();
+        const auto wanted = tube ? tubeCurve (level, threshold, slope) : curve (level, threshold, slope);
+        const auto reduction = release.process (wanted, attack) * amount.next();
         const auto gain = toGain (-reduction);
         f[0] *= gain; f[1] *= gain;
         return reduction;
     }
 
 private:
-    static constexpr float knee = 6;
+    static constexpr float vcaKnee = 6, tubeKnee = 18;
     double rate = 44100;
     Biquad key;
     Release release;
     Glide amount;
-    float power = 0, detector = 0, threshold = 0, slope = 0, attack = 0;
+    float power = 0, detector = 0, quick = 0, smooth = 0, threshold = 0, slope = 0, attack = 0;
+    bool tube = false;
+public:
+    bool tubeStyle() const { return tube; }
 };
 
 /** Image stéréo. Tout se passe dans la différence gauche-droite : la somme mono n'est jamais modifiée. */
@@ -215,9 +229,53 @@ inline float clipCurve (float x, float limit)
 /** Seuil d'écrêtage au-dessus du plafond : plus la part est grande, moins il reste de crêtes au limiteur. */
 inline float clipAboveCeilingDb (float share) { return 9.0f * (1.0f - share); }
 
-/** La chaîne complète, dans l'ordre : égaliseur, colle, EQ à lampe, image, poussée, écrêteur, limiteur.
+/** Bande magnétique de mastering : saturation symétrique (harmoniques impaires), plus forte dans les aigus grâce à
+    l'accentuation d'enregistrement (les crêtes aiguës se tassent d'abord), bosse de tête vers 60 Hz et léger repli tout en haut.
+    Tourne à fréquence suréchantillonnée, juste avant l'écrêteur ; à zéro, le son passe intact. */
+struct Tape
+{
+    static constexpr float bumpDb = 1.2f, topDb = -0.8f, emphasisDb = 4, fullDrive = 0.9f;
+    void prepare (double baseRate)
+    {
+        rate = baseRate;
+        for (size_t c = 0; c < 2; ++c) { pre[c].set (Biquad::highShelf (rate * factor, 4000, emphasisDb)); post[c].set (Biquad::highShelf (rate * factor, 4000, -emphasisDb)); }
+        amount.prepare (rate, 0.05);
+    }
+    void reset() { for (auto& b : pre) b.reset(); for (auto& b : post) b.reset(); bump.reset(); top.reset(); }
+    void set (float tape, bool snap) { amount.target = tape; if (snap) { amount.snap(); tune(); } }
+    /** Une fois par échantillon de base : bosse et repli, qui sont linéaires, n'ont pas besoin du suréchantillonnage. */
+    void advance (float* f)
+    {
+        if (amount.moving()) { amount.next(); if ((++tick & 15) == 0 || ! amount.moving()) tune(); }
+        drive = fullDrive * amount.value;
+        if (amount.value < 1.0e-4f) return;
+        for (int c = 0; c < 2; ++c) f[c] = (float) top.process (bump.process (f[c], c), c);
+    }
+    bool active() const { return drive > 1.0e-4f; }
+    float process (float x, size_t c)
+    {
+        const auto e = (float) pre[c].process (x, 0);
+        return x + (float) post[c].process (std::tanh (drive * e) / drive - e, 0);
+    }
+
+private:
+    void tune()
+    {
+        bump.set (Biquad::bell (rate, 60, bumpDb * amount.value, 1.0));
+        top.set (Biquad::highShelf (rate, 16000, topDb * amount.value));
+    }
+    double rate = 44100;
+    std::array<Biquad, 2> pre, post;
+    Biquad bump, top;
+    Glide amount;
+    float drive = 0;
+    unsigned tick = 0;
+};
+
+/** La chaîne complète, dans l'ordre : égaliseur, colle, EQ à lampe, image, poussée, bande, écrêteur, limiteur.
     Corriger d'abord ; la couleur après le compresseur, que ses boosts ne déclenchent donc pas ; l'écrêteur tout près du limiteur,
-    pour raboter aussi les crêtes que la couleur a recréées. */
+    pour raboter aussi les crêtes que la couleur a recréées. La bande vient juste après la poussée : comme une vraie machine,
+    c'est le niveau qu'on lui envoie qui la fait saturer, et l'écrêteur rabote ensuite ce qui dépasse encore. */
 class MasterEngine
 {
 public:
@@ -226,7 +284,7 @@ public:
 
     void prepare (double rate)
     {
-        eq.prepare (rate); glue.prepare (rate); tube.prepare (rate); image.prepare (rate); limiter.prepare (rate);
+        eq.prepare (rate); glue.prepare (rate); tube.prepare (rate); image.prepare (rate); tape.prepare (rate); limiter.prepare (rate);
         for (auto* g : { &input, &push, &clipMix, &clipLimit, &ceiling }) g->prepare (rate);
         reset();
     }
@@ -234,7 +292,7 @@ public:
 
     void reset()
     {
-        eq.reset(); glue.reset(); tube.reset(); image.reset(); limiter.reset();
+        eq.reset(); glue.reset(); tube.reset(); image.reset(); tape.reset(); limiter.reset();
         for (auto& c : tubeUp) c.reset();
         for (auto& c : tubeDown) c.reset();
         for (auto& c : up) c.reset();
@@ -244,7 +302,7 @@ public:
 
     void beginBlock (const Settings& s)
     {
-        eq.set (s, snap); glue.set (s, snap); tube.set (s.tube, snap); image.set (s, snap);
+        eq.set (s, snap); glue.set (s, snap); tube.set (s.tube, snap); image.set (s, snap); tape.set (s.tape, snap);
         input.target = toGain (s.inputDb);
         push.target = toGain (s.pushDb);
         clipMix.target = s.clip > 0.001f ? 1.0f : 0.0f;
@@ -262,7 +320,8 @@ public:
         f[0] *= in; f[1] *= in;
         eq.process (f);
         m.glue = glue.process (f);
-        tube.advance();
+        // En Vari-Mu, les lampes de la colle chauffent d'autant plus qu'elles compressent : leur couleur passe par l'étage à lampe.
+        tube.advance (glue.tubeStyle() ? std::min (0.5f, 0.06f * m.glue) : 0.0f);
         for (int c = 0; c < 2; ++c)
         {
             auto fine = tubeUp[(size_t) c].process (f[c]);
@@ -272,13 +331,16 @@ public:
         image.process (f);
 
         const auto p = push.next(), mix = clipMix.next(), limit = clipLimit.next();
+        f[0] *= p; f[1] *= p;
+        tape.advance (f);
+        const auto taped = tape.active();
         float before = 0, after = 0;
         for (size_t c = 0; c < 2; ++c)
         {
             auto fine = up[c].process (f[c]);
             for (auto& x : fine)
             {
-                x *= p;
+                if (taped) x = tape.process (x, c);
                 const auto clipped = clipCurve (x, limit);
                 if (const auto a = std::abs (x); a > before) { before = a; after = std::abs (clipped); }
                 x += mix * (clipped - x);
@@ -295,6 +357,7 @@ private:
     Glue glue;
     TubeEq tube;
     Image image;
+    Tape tape;
     std::array<Upsampler, 2> tubeUp, up;
     std::array<Downsampler, 2> tubeDown, down;
     Limiter limiter;

@@ -15,11 +15,11 @@ Processor::Processor()
     input = raw (id::input);
     eqOn = raw (id::eqOn); cut = raw (id::cut);
     for (size_t b = 0; b < 4; ++b) { eqHz[b] = raw (id::eqHz[b]); eqDb[b] = raw (id::eqDb[b]); }
-    glueOn = raw (id::glueOn); threshold = raw (id::threshold); ratio = raw (id::ratio); attack = raw (id::attack); release = raw (id::release);
+    glueOn = raw (id::glueOn); threshold = raw (id::threshold); ratio = raw (id::ratio); attack = raw (id::attack); release = raw (id::release); glueStyle = raw (id::glueStyle);
     imageOn = raw (id::imageOn); mono = raw (id::mono); widthMid = raw (id::widthMid); widthHigh = raw (id::widthHigh); open = raw (id::open);
     tubeOn = raw (id::tubeOn); dose = raw (id::dose); weight = raw (id::weight); weightHz = raw (id::weightHz); dip = raw (id::dip);
     forward = raw (id::forward); forwardHz = raw (id::forwardHz); tubeAir = raw (id::tubeAir); tubeAirHz = raw (id::tubeAirHz); drive = raw (id::drive);
-    clip = raw (id::clip);
+    clip = raw (id::clip); tape = raw (id::tape);
     push = raw (id::push); ceiling = raw (id::ceiling); limitRelease = raw (id::limitRelease); target = raw (id::target);
 }
 
@@ -65,6 +65,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout Processor::createLayout()
     add (id::ratio, "Glue ratio", skewed (1.2f, 6, 0.1f, 2.5f), d.ratio, show (":1", [] (float v) { return String (v, 1) + ":1"; }));
     add (id::attack, "Glue attack", skewed (1, 100, 0.1f, 20), d.attackMs, millis);
     add (id::release, "Glue release", skewed (50, 1000, 1, 250), d.releaseMs, millis);
+    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { id::glueStyle, 1 }, "Glue style", StringArray { "VCA", "Vari-Mu" }, d.glueStyle));
 
     toggle (id::imageOn, "Stereo on");
     add (id::mono, "Mono bass", skewed (monoOff, 300, 1, 110), d.monoHz, show ("Hz", [] (float v) { return v < monoOff + 0.5f ? String ("Off") : "< " + String (roundToInt (v)) + " Hz"; }));
@@ -82,6 +83,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout Processor::createLayout()
     add (id::tubeAir, "Tube air", { 0, 12, 0.1f }, d.tube.air, decibels);
     add (id::tubeAirHz, "Tube air frequency", skewed (5000, 20000, 100, 12000), d.tube.airHz, kilohertz);
     add (id::drive, "Tube drive", { 0, 1, 0.01f }, d.tube.drive, percent);
+    add (id::tape, "Tape", { 0, 1, 0.01f }, d.tape, percent);
     add (id::clip, "Clipper", { 0, 1, 0.01f }, d.clip, percent);
 
     add (id::push, "Push", { -6, 24, 0.1f }, d.pushDb, decibels);
@@ -104,10 +106,10 @@ Settings Processor::readSettings() const
     s.inputDb = input->load();
     s.eqOn = on (eqOn); s.cutHz = cut->load();
     for (size_t b = 0; b < 4; ++b) { s.eqHz[b] = eqHz[b]->load(); s.eqDb[b] = eqDb[b]->load(); }
-    s.glueOn = on (glueOn); s.threshold = threshold->load(); s.ratio = ratio->load(); s.attackMs = attack->load(); s.releaseMs = release->load();
+    s.glueOn = on (glueOn); s.threshold = threshold->load(); s.ratio = ratio->load(); s.attackMs = attack->load(); s.releaseMs = release->load(); s.glueStyle = juce::roundToInt (glueStyle->load());
     s.imageOn = on (imageOn); s.monoHz = mono->load(); s.widthMid = widthMid->load(); s.widthHigh = widthHigh->load(); s.open = open->load();
     s.tube = { on (tubeOn), dose->load(), weight->load(), weightHz->load(), dip->load(), forward->load(), forwardHz->load(), tubeAir->load(), tubeAirHz->load(), drive->load() };
-    s.clip = clip->load();
+    s.clip = clip->load(); s.tape = tape->load();
     s.pushDb = push->load(); s.ceilingDb = ceiling->load(); s.limitReleaseMs = limitRelease->load();
     return s;
 }

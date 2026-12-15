@@ -1,5 +1,10 @@
 # Vernis changelog
 
+## 0.8.0
+- **Glue style**: VCA (precise and clean, like a console bus compressor) or Vari-Mu (like a tube compressor: the ratio grows with level, gentler on transients, with a touch of tube warmth as it compresses).
+- **Tape**: a mastering tape stage after Push, before the clipper. Rounds off loud peaks, highs first, with a gentle low-end bump and a slight top roll-off. At 0 it is bypassed.
+- Some presets now use Vari-Mu or Tape.
+
 ## 0.7.3
 - Fixed: picking a preset sometimes loaded the previous one, so it took a second click.
 - Fixed: picking a mode could select the next mode instead (the Mode parameter had more choices than the menu).

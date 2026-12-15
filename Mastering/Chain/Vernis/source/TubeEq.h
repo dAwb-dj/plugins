@@ -71,14 +71,14 @@ public:
         if (snap) { for (auto* g : { &weight, &weightHz, &dip, &forward, &forwardHz, &air, &airHz, &drive, &level }) g->snap(); refresh(); }
     }
 
-    /** Une fois par échantillon de base, avant les quatre échantillons fins. */
-    void advance()
+    /** Une fois par échantillon de base, avant les quatre échantillons fins. « extra » : saturation ajoutée par la colle Vari-Mu. */
+    void advance (float extra = 0)
     {
         auto moving = false;
         for (auto* g : { &weight, &weightHz, &dip, &forward, &forwardHz, &air, &airHz }) if (g->moving()) { g->next(); moving = true; }
         dirty |= moving;
         if (dirty && (++tick & 15) == 0) refresh();
-        amountNow = drive.next(); levelNow = level.next();
+        amountNow = drive.next() + extra; levelNow = level.next();
     }
     float process (float x, int channel)
     {

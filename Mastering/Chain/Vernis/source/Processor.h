@@ -70,7 +70,7 @@ private:
     using Value = std::atomic<float>*;
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
 
-    Value input, eqOn, cut, glueOn, threshold, ratio, attack, release, imageOn, mono, widthMid, widthHigh, open,
+    Value input, eqOn, cut, glueOn, threshold, ratio, attack, release, glueStyle, tape, imageOn, mono, widthMid, widthHigh, open,
           tubeOn, dose, weight, weightHz, dip, forward, forwardHz, tubeAir, tubeAirHz, drive, clip, push, ceiling, limitRelease, target;
     std::array<Value, 4> eqHz, eqDb;
 

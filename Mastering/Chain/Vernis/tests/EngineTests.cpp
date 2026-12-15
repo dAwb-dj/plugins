@@ -191,6 +191,37 @@ int main()
             MasterEngine::Meter mid; render (sr, sine (sr, 1000, -8, 2), s, 64, &mid);
             check (kick.glue < 0.35f * mid.glue, "Colle : le grave déclenche peu la compression");
         }
+        {
+            // Vari-Mu : le ratio grandit avec le niveau, et la lampe colore seulement quand elle compresse.
+            auto s = neutral(); s.glueOn = true; s.threshold = -20; s.ratio = 2; s.glueStyle = 1;
+            const auto lost = [&] (double db) { return db - 3.01 - rms (render (sr, sine (sr, 1000, db, 3), s).l); }; // un sinus : efficace = crête - 3 dB
+            const auto at4 = lost (-16), at16 = lost (-4);
+            const auto slope4 = (double) Glue::tubeCurve (-13, -20, 0.5f) / 7, slope16 = (double) Glue::tubeCurve (-1, -20, 0.5f) / 19;
+            std::printf ("       vari-mu : pente %.2f a +7 dB, %.2f a +19 dB ; reduction %.1f / %.1f dB\n", slope4, slope16, at4, at16);
+            check (slope16 > slope4 + 0.1 && slope16 > 0.5 && Glue::tubeCurve (-32, -20, 0.5f) < 1.0e-6f, "Vari-Mu : le ratio grandit avec le niveau, rien loin sous le seuil");
+            s.tube.on = false; const auto second = [&] (double db) { const auto y = render (sr, sine (sr, 1000, db, 2), s).l; return tone (y, sr, 2000) - tone (y, sr, 1000); };
+            const auto hot = second (-4), cold = second (-36);
+            std::printf ("       vari-mu : 2e harmonique %.1f dB en compressant, %.1f dB au repos\n", hot, cold);
+            check (hot > -60 && hot < -30 && cold < -90, "Vari-Mu : un peu de lampe, seulement quand il compresse");
+        }
+
+        // Bande
+        {
+            auto s = neutral(); s.pushDb = 0;
+            const auto plain = render (sr, sine (sr, 1000, -3, 1), s).l; s.tape = 1;
+            const auto low = render (sr, sine (sr, 1000, -3, 1), s).l, high = render (sr, sine (sr, 6000, -3, 1), s).l, quiet = render (sr, sine (sr, 1000, -40, 1), s).l;
+            const auto third = tone (low, sr, 3000) - tone (low, sr, 1000), even = tone (low, sr, 2000) - tone (low, sr, 1000);
+            const auto lossLow = tone (plain, sr, 1000) - tone (low, sr, 1000), lossHigh = -3 - tone (high, sr, 6000) - 0.0;
+            std::printf ("       bande : 3e %.1f dB, 2e %.1f dB, tassement %.2f dB a 1 kHz, %.2f dB a 6 kHz\n", third, even, lossLow, lossHigh);
+            check (third > -40 && third < -15 && even < third - 20, "Bande : harmoniques impaires, sans excès");
+            check (lossHigh > lossLow + 0.3, "Bande : les aigus forts se tassent d'abord");
+            check (near (tone (quiet, sr, 1000), -40, 0.3) && tone (quiet, sr, 3000) < -110, "Bande : les sons faibles passent intacts");
+            const auto bump = tone (render (sr, sine (sr, 60, -30, 1), s).l, sr, 60) + 30;
+            check (near (bump, Tape::bumpDb, 0.3), "Bande : bosse de tête à 60 Hz");
+            if (sr < 60000) check (tone (render (sr, sine (sr, 15000, -3, 1), s).l, sr, sr - 45000) < -80, "Bande : pas de repliement");
+            s.tape = 0; double err = 0; const auto off = render (sr, sine (sr, 1000, -3, 1), s).l; for (size_t i = 0; i < off.size(); ++i) err = std::max (err, (double) std::abs (off[i] - plain[i]));
+            check (err < 1e-6, "Bande à zéro : rien");
+        }
 
         // Image
         {

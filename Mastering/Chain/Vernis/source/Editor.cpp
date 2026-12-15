@@ -82,10 +82,12 @@ Editor::Editor (Processor& p)
       forward (p, id::forward, "Forward", "Brings vocals and synths forward. Set its frequency on the curve."),
       tubeAir (p, id::tubeAir, "Air", "Very wide boost at the top: smooth sheen. Set its frequency on the curve."),
       drive (p, id::drive, "Drive", "Tube saturation: adds warm harmonics and rounds off peaks."),
+      tape (p, id::tape, "Tape", "Mastering tape, driven by Push: rounds off loud peaks, highs first, with a gentle low-end bump. Glues the mix before the clipper."),
       clip (p, id::clip, "Clipper", "Share of the peaks shaved off before the limiter. Higher gets louder without pumping, until you hear distortion."),
       push (p, id::push, "Push", "Drives the sound into the clipper and limiter. This is the loudness control."),
       ceiling (p, id::ceiling, "Ceiling", "Maximum true peak. -1 dB avoids distortion when encoding to MP3 or AAC."),
-      limitRelease (p, id::limitRelease, "Release", "Short: louder and punchier. Long: cleaner and smoother.")
+      limitRelease (p, id::limitRelease, "Release", "Short: louder and punchier. Long: cleaner and smoother."),
+      glueStyle (p.state, id::glueStyle, palettes()[0].theme, fr ("VCA: precise and clean, like a console bus compressor. Vari-Mu: like a tube compressor, the ratio grows with level and it reacts more gently, with a touch of tube warmth as it works."))
 {
     std::vector<std::pair<juce::String, juce::String>> modes;
     for (int m = 0; m < numModes; ++m) modes.emplace_back (id::modeFamilies[m], fr (id::modeNames[m]));
@@ -97,7 +99,7 @@ Editor::Editor (Processor& p)
     for (auto* k : { &widthMid, &widthHigh }) k->slider.getProperties().set ("neutral", 1.0); // 100 % : largeur inchangée
     for (juce::Component* c : std::initializer_list<juce::Component*> { &presetBar, &eqStage, &glueStage, &tubeStage, &imageStage, &volumeStage, &eq, &glueView, &volumeView,
              &stereo, &tubeView, &loudness, &automatic, &undo, &calibrate, &resetMeasure, &load, &aim, &equal,
-             &input, &cut, &threshold, &ratio, &attack, &release, &mono, &widthMid, &widthHigh, &open, &dose, &weight, &dip, &forward, &tubeAir, &drive, &clip, &push, &ceiling, &limitRelease })
+             &input, &cut, &threshold, &ratio, &attack, &release, &mono, &widthMid, &widthHigh, &open, &dose, &weight, &dip, &forward, &tubeAir, &drive, &tape, &clip, &push, &ceiling, &limitRelease, &glueStyle })
         addAndMakeVisible (c);
     const std::pair<const char*, const char*> bands[] { { "Low", "Weight of the kick and bass. One dB is often enough." }, { "Mud", "Cut it when the mix sounds muffled or cluttered." },
                                                         { "Presence", "Attack and clarity. Too much gets tiring." }, { "Air", "Sheen and openness at the very top." } };
@@ -185,6 +187,7 @@ void Editor::applyMode()
     setLookAndFeel (nullptr);
     look = std::make_unique<Look> (colour.theme);
     setLookAndFeel (look.get());
+    glueStyle.setTheme (colour.theme);
     automatic.setColour (juce::TextButton::buttonColourId, colour.emerald);
     automatic.setColour (juce::TextButton::textColourOffId, colour.lacquer);
     repaint();
@@ -305,12 +308,13 @@ void Editor::resized()
 
     auto row = area.removeFromTop (236);
     place (glueStage, row.removeFromLeft (240), glueView, { &threshold, &ratio, &attack, &release });
+    glueStyle.setBounds (glueStage.getRight() - 58 - 112, glueStage.getY() + 9, 112, 22);
     row.removeFromLeft (12);
-    place (tubeStage, row.removeFromLeft (360), tubeView, { &dose, &weight, &dip, &forward, &tubeAir, &drive });
+    place (tubeStage, row.removeFromLeft (340), tubeView, { &dose, &weight, &dip, &forward, &tubeAir, &drive });
     row.removeFromLeft (12);
-    place (imageStage, row.removeFromLeft (244), stereo, { &mono, &widthMid, &widthHigh, &open });
+    place (imageStage, row.removeFromLeft (220), stereo, { &mono, &widthMid, &widthHigh, &open });
     row.removeFromLeft (12);
-    place (volumeStage, row, volumeView, { &clip, &push, &ceiling, &limitRelease });
+    place (volumeStage, row, volumeView, { &push, &tape, &clip, &ceiling, &limitRelease });
     area.removeFromTop (12);
 
     // En bas, ce qui se fait une fois par morceau : caler, puis comparer.
