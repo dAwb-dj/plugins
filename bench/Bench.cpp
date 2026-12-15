@@ -77,6 +77,7 @@ struct Screen final : juce::CachedComponentImage
     void flush()
     {
         if (dirty.isEmpty()) return;
+        if (std::getenv ("BENCH_DIRTY")) for (auto r : dirty) std::cerr << "DIRTY " << r.toString() << std::endl;
         if (image.getWidth() != owner.getWidth() * 2 || image.getHeight() != owner.getHeight() * 2)
             image = juce::Image (juce::Image::ARGB, owner.getWidth() * 2, owner.getHeight() * 2, true);
         juce::Graphics g (image);
@@ -134,7 +135,9 @@ int main (int argc, char** argv)
 #endif
 
     double total = 0, worstShare = 0; int count = 0;
-    for (int i = 0; i < (int) presetList().size(); ++i)
+    // BENCH_UI_ONLY=1 : mesure seulement l'interface, pour essayer vite une idée de dessin.
+    const auto presetsToRun = std::getenv ("BENCH_UI_ONLY") != nullptr ? 0 : (int) presetList().size();
+    for (int i = 0; i < presetsToRun; ++i)
     {
         bank.apply (i);
 #if BENCH_PLUGIN_LUETTE
@@ -166,7 +169,7 @@ int main (int argc, char** argv)
             folder.getChildFile (juce::String (i).paddedLeft ('0', 2) + " " + name.replaceCharacters ("/:", "--") + ".raw").replaceWithData (data.getData(), data.getDataSize());
         }
     }
-    std::cout << "Moyenne : " << juce::String (total / count, 3) << " % d'un coeur, pire preset " << juce::String (worstShare, 3) << " %" << std::endl;
+    if (count > 0) std::cout << "Moyenne : " << juce::String (total / count, 3) << " % d'un coeur, pire preset " << juce::String (worstShare, 3) << " %" << std::endl;
 
     // Interface, sans rien ouvrir à l'écran : un faux écran reçoit les demandes de dessin de la fenêtre et les exécute
     // 60 fois par seconde dans une image retina, comme le ferait macOS. On mesure le temps processeur du thread de l'interface,
