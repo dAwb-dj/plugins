@@ -24,6 +24,7 @@ public:
         : state (s), presets (p), untouched (std::move (kept)) {}
 
     const PresetList& list() const { return presets; }
+    juce::AudioProcessor& processor() const { return state.processor; }
     static juce::String nameOf (const Preset& p) { return juce::String::fromUTF8 (p.name); }
 
     void apply (int index)
@@ -98,7 +99,7 @@ private:
 };
 
 /** Menu des presets par catégorie, avec précédent et suivant. Un point signale des réglages modifiés. */
-class PresetBar final : public juce::Component, private juce::Timer
+class PresetBar final : public juce::Component, private juce::Timer, private juce::AudioProcessorParameter::Listener, private juce::AsyncUpdater
 {
 public:
     PresetBar (juce::AudioProcessorValueTreeState& state, const PresetList& presets, juce::StringArray kept = {}) : bank (state, presets, std::move (kept))
@@ -118,7 +119,15 @@ public:
         next.setTitle ("Next preset");
         for (juce::Component* c : std::initializer_list<juce::Component*> { &previous, &menu, &next }) addAndMakeVisible (c);
         refresh();
-        startTimerHz (5);
+        // Remis à jour quand un réglage bouge, plutôt que cinq fois par seconde ; un passage par seconde rattrape le reste.
+        for (auto* p : state.processor.getParameters()) p->addListener (this);
+        startTimer (1000);
+    }
+
+    ~PresetBar() override
+    {
+        for (auto* p : bank.processor().getParameters()) p->removeListener (this);
+        cancelPendingUpdate();
     }
 
     void refresh()
@@ -139,6 +148,9 @@ public:
 
 private:
     void timerCallback() override { refresh(); }
+    void handleAsyncUpdate() override { refresh(); }
+    void parameterValueChanged (int, float) override { triggerAsyncUpdate(); }
+    void parameterGestureChanged (int, bool) override {}
     void choose (int index) { bank.apply (index); refresh(); }
     void step (int direction)
     {

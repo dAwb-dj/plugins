@@ -54,7 +54,11 @@ Stage::Stage (Processor& p, const char* name, const char* enabler)
     addAndMakeVisible (title);
 }
 
-void Stage::paint (juce::Graphics& g) { shared::style::drawCard (g, getLocalBounds().toFloat(), paletteOf (*this).theme); }
+void Stage::paint (juce::Graphics& g)
+{
+    const auto& colour = paletteOf (*this);
+    card.paint (g, getLocalBounds(), (juce::int64) (juce::pointer_sized_int) &colour, [&] (juce::Graphics& c) { shared::style::drawCard (c, getLocalBounds().toFloat(), colour.theme); });
+}
 
 //==============================================================================
 Editor::Editor (Processor& p)
@@ -131,6 +135,7 @@ Editor::Editor (Processor& p)
     equal.onClick = [this] { plugin.equalLoudness = equal.getToggleState(); };
     equal.setTooltip (fr ("Plays all three at the same perceived loudness, so you judge the sound, not the level. Ignored when bouncing."));
 
+    setOpaque (true);
     setSize (1160, 740);
     tick();
     startTimerHz (30);
@@ -196,8 +201,9 @@ void Editor::tick()
     glueView.push (plugin.glueDb.exchange (0));
     const auto clipped = plugin.clipDb.exchange (0);
     volumeView.push (clipped, plugin.limitDb.exchange (0));
-    tubeView.repaint();
-    loudness.repaint();
+    // Chaque vue n'est redessinée que si ce qu'elle montre a changé : lecture arrêtée, presque plus rien ne bouge.
+    if (const auto now = tubeView.state(); now != shownTube) { shownTube = now; tubeView.repaint(); }
+    if (const auto now = loudness.state(); now != shownLoudness) { shownLoudness = now; loudness.repaint(); }
 
     const auto running = plugin.assistant.running();
     calibrate.setButtonText (running ? fr ("Stop") : "Loudness Only");
@@ -207,27 +213,37 @@ void Editor::tick()
     aim.setEnabled (info.lufs > silence);
     for (size_t i = 0; i < 3; ++i) listens[i].setToggleState ((size_t) plugin.getListen() == i, juce::dontSendNotification);
     equal.setToggleState (plugin.equalLoudness, juce::dontSendNotification);
-    repaint (bar);
+    const auto learning = plugin.autopilot.running() && ! plugin.autopilot.following();
+    const auto progress = learning ? plugin.autopilot.progress() : plugin.assistant.running() ? plugin.assistant.progress() : -1.0f;
+    if (const auto now = shared::style::keyOf (advice().hashCode64(), juce::roundToInt (progress * 400.0f)); now != shownAdvice)
+    { shownAdvice = now; repaint (adviceArea.withHeight (adviceArea.getHeight() + 8)); }
+    if (const auto now = shared::style::keyOf (info.name.hashCode64(), info.problem.hashCode64(), info.loading, juce::roundToInt (info.lufs * 10.0f), listenText().hashCode64(), shownMode);
+        now != shownReference)
+    { shownReference = now; repaint (referenceArea); repaint (statusArea); repaint (modeLabel); }
 }
 
 void Editor::paint (juce::Graphics& g)
 {
+    // Le décor ne change qu'avec le mode : dessiné une fois, puis recopié sous les vues qui se rafraîchissent.
     const auto& colour = paletteOf (*this);
-    shared::style::drawBackground (g, getLocalBounds().toFloat(), colour.theme);
-    // Emblème : trois couches de vernis.
-    juce::Path coats;
-    for (const auto y : { 0.28f, 0.52f, 0.76f })
+    background.paint (g, getLocalBounds(), shared::style::keyOf (&colour, bar.getY(), load.getX()), [&] (juce::Graphics& b)
     {
-        coats.startNewSubPath (0.0f, y);
-        coats.quadraticTo (0.5f, y + 0.36f, 1.0f, y);
-    }
-    coats.startNewSubPath (0.0f, 0.28f);
-    coats.quadraticTo (0.5f, -0.10f, 1.0f, 0.28f);
-    shared::style::drawHeader (g, header.toFloat(), colour.theme, "Vernis", fr ("Mastering chain"), coats, JucePlugin_VersionString);
-    shared::style::drawCard (g, loudnessPanel.toFloat(), colour.theme);
-    shared::style::drawCard (g, bar.toFloat(), colour.theme);
-    g.setColour (colour.seam.withAlpha (0.6f));
-    g.fillRect (load.getX() - 16, bar.getY() + 14, 1, bar.getHeight() - 28);
+        shared::style::drawBackground (b, getLocalBounds().toFloat(), colour.theme);
+        // Emblème : trois couches de vernis.
+        juce::Path coats;
+        for (const auto y : { 0.28f, 0.52f, 0.76f })
+        {
+            coats.startNewSubPath (0.0f, y);
+            coats.quadraticTo (0.5f, y + 0.36f, 1.0f, y);
+        }
+        coats.startNewSubPath (0.0f, 0.28f);
+        coats.quadraticTo (0.5f, -0.10f, 1.0f, 0.28f);
+        shared::style::drawHeader (b, header.toFloat(), colour.theme, "Vernis", fr ("Mastering chain"), coats, JucePlugin_VersionString);
+        shared::style::drawCard (b, loudnessPanel.toFloat(), colour.theme);
+        shared::style::drawCard (b, bar.toFloat(), colour.theme);
+        b.setColour (colour.seam.withAlpha (0.6f));
+        b.fillRect (load.getX() - 16, bar.getY() + 14, 1, bar.getHeight() - 28);
+    });
 }
 
 void Editor::paintOverChildren (juce::Graphics& g)

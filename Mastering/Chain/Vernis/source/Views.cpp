@@ -14,8 +14,12 @@ void EqView::tick()
         work[(size_t) i] = 0.5f * (processor.scope[0][at].load (std::memory_order_relaxed) + processor.scope[1][at].load (std::memory_order_relaxed));
     }
     std::fill (work.begin() + size, work.end(), 0.0f);
-    window.multiplyWithWindowingTable (work.data(), (size_t) size);
-    fft.performFrequencyOnlyForwardTransform (work.data(), true);
+    // Silence : le spectre d'un signal nul est nul, inutile de le calculer.
+    if (std::any_of (work.begin(), work.begin() + size, [] (float x) { return std::abs (x) > 0.0f; }))
+    {
+        window.multiplyWithWindowingTable (work.data(), (size_t) size);
+        fft.performFrequencyOnlyForwardTransform (work.data(), true);
+    }
 
     const auto rate = juce::jmax (8000.0, processor.getSampleRate());
     const auto points = (int) spectrum.size();
@@ -30,7 +34,17 @@ void EqView::tick()
         auto& s = spectrum[(size_t) i];
         s = db > s ? db + 0.4f * (s - db) : db + 0.88f * (s - db);
     }
-    repaint();
+    // Spectre au quart de point près, réglages, mode et survol : sans changement, pas de dessin.
+    auto key = shared::style::keyOf (hovered, held, settingsKey());
+    for (const auto v : spectrum) key = key * 1099511628211LL + juce::roundToInt (juce::jlimit (-84.0f, 0.0f, v) * 4.0f);
+    if (key != shown) { shown = key; repaint(); }
+}
+
+juce::int64 EqView::settingsKey() const
+{
+    auto key = shared::style::keyOf (value (id::eqOn), value (id::cut), processor.getSampleRate(), processor.mode(), getWidth());
+    for (int b = 0; b < 4; ++b) key = key * 1099511628211LL + shared::style::keyOf (value (id::eqHz[b]), value (id::eqDb[b]));
+    return key;
 }
 
 int EqView::nearest (juce::Point<float> p) const
@@ -45,24 +59,26 @@ void EqView::paint (juce::Graphics& g)
     const auto& colour = paletteOf (*this);
     static const juce::String names[] { "Low", "Mud", "Presence", "Air" };
     const auto area = getLocalBounds().toFloat();
-    shared::style::drawScreen (g, area, colour.theme);
     const auto on = value (id::eqOn) > 0.5f;
-
-    g.setFont (font (11.0f));
-    for (const auto& [hz, text] : { std::pair { 50.0f, "50" }, { 100.0f, "100" }, { 200.0f, "200" }, { 500.0f, "500" }, { 1000.0f, "1k" }, { 2000.0f, "2k" }, { 5000.0f, "5k" }, { 10000.0f, "10k" } })
+    grid.paint (g, getLocalBounds(), processor.mode(), [&] (juce::Graphics& l)
     {
-        g.setColour (colour.panel);
-        g.fillRect (toX (hz), 0.0f, 1.0f, area.getHeight());
-        g.setColour (colour.moss.withAlpha (0.7f));
-        g.drawText (text, juce::Rectangle<float> (toX (hz) + 4, area.getBottom() - 16, 40, 14), juce::Justification::centredLeft);
-    }
-    for (const auto db : { -6.0f, 0.0f, 6.0f })
-    {
-        g.setColour (juce::exactlyEqual (db, 0.0f) ? colour.seam : colour.panel);
-        g.fillRect (0.0f, toY (db), area.getWidth(), 1.0f);
-        g.setColour (colour.moss.withAlpha (0.7f));
-        g.drawText ((db > 0 ? "+" : "") + juce::String ((int) db), juce::Rectangle<float> (area.getRight() - 28, toY (db) - 14, 24, 14), juce::Justification::centredRight);
-    }
+        shared::style::drawScreen (l, area, colour.theme);
+        l.setFont (font (11.0f));
+        for (const auto& [hz, text] : { std::pair { 50.0f, "50" }, { 100.0f, "100" }, { 200.0f, "200" }, { 500.0f, "500" }, { 1000.0f, "1k" }, { 2000.0f, "2k" }, { 5000.0f, "5k" }, { 10000.0f, "10k" } })
+        {
+            l.setColour (colour.panel);
+            l.fillRect (toX (hz), 0.0f, 1.0f, area.getHeight());
+            l.setColour (colour.moss.withAlpha (0.7f));
+            l.drawText (text, juce::Rectangle<float> (toX (hz) + 4, area.getBottom() - 16, 40, 14), juce::Justification::centredLeft);
+        }
+        for (const auto db : { -6.0f, 0.0f, 6.0f })
+        {
+            l.setColour (juce::exactlyEqual (db, 0.0f) ? colour.seam : colour.panel);
+            l.fillRect (0.0f, toY (db), area.getWidth(), 1.0f);
+            l.setColour (colour.moss.withAlpha (0.7f));
+            l.drawText ((db > 0 ? "+" : "") + juce::String ((int) db), juce::Rectangle<float> (area.getRight() - 28, toY (db) - 14, 24, 14), juce::Justification::centredRight);
+        }
+    });
 
     juce::Path fill;
     fill.startNewSubPath (0, area.getBottom());
@@ -73,20 +89,27 @@ void EqView::paint (juce::Graphics& g)
     g.setColour (colour.moss.withAlpha (0.22f));
     g.fillPath (fill);
 
-    const auto rate = processor.getSampleRate() > 0 ? processor.getSampleRate() : 48000.0;
-    std::array<Biquad::Coefs, 4> bands;
-    for (int b = 0; b < 4; ++b) bands[(size_t) b] = eqCoefs (b, rate, value (id::eqHz[b]), value (id::eqDb[b]));
-    const auto cut = value (id::cut);
-    juce::Path curve;
-    auto started = false;
-    for (float x = 0; x <= area.getWidth(); x += 2)
+    // La courbe ne dépend que des réglages : recalculée seulement quand ils bougent, filtres conçus une fois et non à chaque pixel.
+    if (const auto key = settingsKey(); key != curveKey || curve.isEmpty())
     {
-        const auto hz = (double) toHz (x);
-        auto db = cut > cutOff + 0.01f ? Biquad::responseDb (Biquad::highPass (rate, cut), rate, hz) : 0.0;
-        for (const auto& b : bands) db += Biquad::responseDb (b, rate, hz);
-        const auto y = juce::jlimit (-4.0f, area.getBottom() + 4, toY ((float) db));
-        if (started) curve.lineTo (x, y); else curve.startNewSubPath (x, y);
-        started = true;
+        curveKey = key;
+        const auto rate = processor.getSampleRate() > 0 ? processor.getSampleRate() : 48000.0;
+        std::array<Biquad::Coefs, 4> bands;
+        for (int b = 0; b < 4; ++b) bands[(size_t) b] = eqCoefs (b, rate, value (id::eqHz[b]), value (id::eqDb[b]));
+        const auto cut = value (id::cut);
+        const auto cutting = cut > cutOff + 0.01f;
+        const auto low = Biquad::highPass (rate, cut);
+        curve.clear();
+        auto started = false;
+        for (float x = 0; x <= area.getWidth(); x += 2)
+        {
+            const auto hz = (double) toHz (x);
+            auto db = cutting ? Biquad::responseDb (low, rate, hz) : 0.0;
+            for (const auto& b : bands) db += Biquad::responseDb (b, rate, hz);
+            const auto y = juce::jlimit (-4.0f, area.getBottom() + 4, toY ((float) db));
+            if (started) curve.lineTo (x, y); else curve.startNewSubPath (x, y);
+            started = true;
+        }
     }
     {
         juce::Graphics::ScopedSaveState clip (g);
@@ -155,7 +178,9 @@ void NeedleView::push (float db)
     // L'aiguille part vite et revient doucement, comme un vrai cadran.
     needle += (db > needle ? 0.5f : 0.14f) * (db - needle);
     peak = juce::jmax (db, peak * 0.96f);
-    repaint();
+    // Aiguille au centième de dB et valeur affichée au dixième : sans changement, pas de dessin.
+    const auto key = shared::style::keyOf (juce::roundToInt (needle * 100.0f), juce::roundToInt (peak * 10.0f), &paletteOf (*this));
+    if (key != shown) { shown = key; repaint(); }
 }
 
 void NeedleView::paint (juce::Graphics& g)
@@ -216,7 +241,15 @@ void ReductionView::push (float first, float second)
     head = (head + 1) % (int) history.size();
     const float now[] { first, second };
     for (size_t i = 0; i < 2; ++i) shown[i] = juce::jmax (now[i], shown[i] * 0.94f);
-    repaint();
+    // Courbes au pixel et valeurs au dixième : une réduction nulle qui défile ne change rien à l'image.
+    const auto y = [this] (float db) { return juce::roundToInt (juce::jlimit (0.0f, depthDb, db) * (float) getHeight() / depthDb); };
+    auto key = shared::style::keyOf (juce::roundToInt (shown[0] * 10.0f), juce::roundToInt (shown[1] * 10.0f), &paletteOf (*this));
+    for (size_t i = 0; i < history.size(); ++i)
+    {
+        const auto& h = history[((size_t) head + i) % history.size()];
+        key = key * 1099511628211LL + y (h[0]) * 65537 + y (h[0] + h[1]);
+    }
+    if (key != drawn) { drawn = key; repaint(); }
 }
 
 void ReductionView::paint (juce::Graphics& g)
@@ -274,7 +307,16 @@ void StereoView::tick()
     }
     const auto now = ll + rr < 1e-5 ? 1.0f : (float) (lr / std::sqrt (ll * rr));
     correlation += 0.2f * (now - correlation);
-    repaint();
+    // Points du nuage au pixel près et corrélation : lecture arrêtée, l'image ne bouge plus.
+    auto key = shared::style::keyOf (juce::roundToInt (correlation * 500.0f), &paletteOf (*this));
+    const auto end = processor.scopeAt.load (std::memory_order_acquire);
+    for (int i = 0; i < dots; ++i)
+    {
+        const auto at = (size_t) ((end - 1 - i * 2 + 2 * Processor::scopeSize) % Processor::scopeSize);
+        key = key * 1099511628211LL + juce::roundToInt (processor.scope[0][at].load (std::memory_order_relaxed) * 512.0f) * 65537
+                                    + juce::roundToInt (processor.scope[1][at].load (std::memory_order_relaxed) * 512.0f);
+    }
+    if (key != shown) { shown = key; repaint(); }
 }
 
 void StereoView::paint (juce::Graphics& g)
@@ -293,16 +335,45 @@ void StereoView::paint (juce::Graphics& g)
     g.drawLine ({ origin, origin.translated (-reach * 0.707f, -reach * 0.707f) }, 1);
     g.drawLine ({ origin, origin.translated (reach * 0.707f, -reach * 0.707f) }, 1);
 
-    g.setColour (colour.emerald.withAlpha (0.65f));
-    const auto end = processor.scopeAt.load (std::memory_order_acquire);
-    for (int i = 0; i < 1400; ++i)
+    // 1400 points : posés directement dans une image, puis une seule copie à l'écran, au lieu de 1400 ordres de dessin.
+    // Chaque point est un carré de 1,5 px, couvert en partie sur ses bords, à 65 % d'opacité, comme avant.
+    const auto scale = g.getInternalContext().getPhysicalPixelScaleFactor();
+    const auto w = juce::roundToInt ((float) getWidth() * scale), h = juce::roundToInt ((float) getHeight() * scale);
+    if (cloudImage.getWidth() != w || cloudImage.getHeight() != h) cloudImage = juce::Image (juce::Image::ARGB, juce::jmax (1, w), juce::jmax (1, h), true);
+    else cloudImage.clear (cloudImage.getBounds());
     {
-        const auto at = (size_t) ((end - 1 - i * 2 + 2 * Processor::scopeSize) % Processor::scopeSize);
-        const auto l = processor.scope[0][at].load (std::memory_order_relaxed), r = processor.scope[1][at].load (std::memory_order_relaxed);
-        auto m = 0.5f * (l + r), s = 0.5f * (r - l);
-        if (m < 0) { m = -m; s = -s; }
-        g.fillRect (origin.x + 1.2f * reach * s - 0.75f, origin.y - 1.05f * reach * m - 0.75f, 1.5f, 1.5f);
+        const auto tint = colour.emerald;
+        const float rgb[] { tint.getFloatRed(), tint.getFloatGreen(), tint.getFloatBlue() };
+        juce::Image::BitmapData pixels (cloudImage, juce::Image::BitmapData::readWrite);
+        const auto end = processor.scopeAt.load (std::memory_order_acquire);
+        const auto side = 1.5f * scale;
+        for (int i = 0; i < dots; ++i)
+        {
+            const auto at = (size_t) ((end - 1 - i * 2 + 2 * Processor::scopeSize) % Processor::scopeSize);
+            const auto l = processor.scope[0][at].load (std::memory_order_relaxed), r = processor.scope[1][at].load (std::memory_order_relaxed);
+            auto m = 0.5f * (l + r), s = 0.5f * (r - l);
+            if (m < 0) { m = -m; s = -s; }
+            const auto x0 = (origin.x + 1.2f * reach * s - 0.75f) * scale, y0 = (origin.y - 1.05f * reach * m - 0.75f) * scale;
+            for (auto py = juce::jmax (0, (int) std::floor (y0)); py < juce::jmin (h, (int) std::ceil (y0 + side)); ++py)
+            {
+                const auto cy = juce::jmin ((float) py + 1, y0 + side) - juce::jmax ((float) py, y0);
+                for (auto px = juce::jmax (0, (int) std::floor (x0)); px < juce::jmin (w, (int) std::ceil (x0 + side)); ++px)
+                {
+                    const auto cx = juce::jmin ((float) px + 1, x0 + side) - juce::jmax ((float) px, x0);
+                    const auto a = 0.65f * cx * cy;
+                    auto* p = pixels.getPixelPointer (px, py); // BGRA prémultiplié
+                    const auto keep = 1.0f - a;
+                    p[0] = (juce::uint8) juce::roundToInt (255.0f * a * rgb[2] + keep * p[0]);
+                    p[1] = (juce::uint8) juce::roundToInt (255.0f * a * rgb[1] + keep * p[1]);
+                    p[2] = (juce::uint8) juce::roundToInt (255.0f * a * rgb[0] + keep * p[2]);
+                    p[3] = (juce::uint8) juce::roundToInt (255.0f * a + keep * p[3]);
+                }
+            }
+        }
     }
+    g.setOpacity (1.0f);
+    g.setImageResamplingQuality (juce::Graphics::lowResamplingQuality);
+    g.drawImageTransformed (cloudImage, juce::AffineTransform::scale ((float) getWidth() / (float) w, (float) getHeight() / (float) h));
 
     // Corrélation : à droite, sûr en mono ; à gauche du centre, des sons disparaissent en mono.
     const auto bar = area.withTop (area.getBottom() - 26).reduced (8, 0).withTrimmedTop (4).withHeight (3);
@@ -356,14 +427,20 @@ void TubeView::paint (juce::Graphics& g)
     g.setColour (colour.seam);
     g.fillRect (0.0f, toY (0), area.getWidth(), 1.0f);
 
-    const auto bands = TubeEq::design (t, 192000);
-    juce::Path curve;
-    for (float x = 0; x <= area.getWidth(); x += 2)
+    // La courbe ne dépend que des réglages de la lampe : recalculée seulement quand ils bougent.
+    if (const auto key = shared::style::keyOf (t.on, t.amount, t.weight, t.weightHz, t.dip, t.forward, t.forwardHz, t.air, t.airHz, getWidth(), getHeight());
+        key != curveKey || curve.isEmpty())
     {
-        auto v = 0.0;
-        for (const auto& b : bands) v += Biquad::responseDb (b, 192000, (double) toHz (x));
-        const auto y = juce::jlimit (2.0f, area.getBottom() - 2, toY ((float) v));
-        if (x > 0) curve.lineTo (x, y); else curve.startNewSubPath (x, y);
+        curveKey = key;
+        const auto bands = TubeEq::design (t, 192000);
+        curve.clear();
+        for (float x = 0; x <= area.getWidth(); x += 2)
+        {
+            auto v = 0.0;
+            for (const auto& b : bands) v += Biquad::responseDb (b, 192000, (double) toHz (x));
+            const auto y = juce::jlimit (2.0f, area.getBottom() - 2, toY ((float) v));
+            if (x > 0) curve.lineTo (x, y); else curve.startNewSubPath (x, y);
+        }
     }
     glow (g, curve, t.on ? colour.honey : colour.moss, 2.0f);
 
@@ -411,7 +488,23 @@ void TubeView::mouseUp (const juce::MouseEvent&)
     held = -1;
 }
 
+juce::int64 TubeView::state() const
+{
+    const auto t = processor.readSettings().tube;
+    return shared::style::keyOf (shared::style::keyOf (t.on, t.amount, t.weight, t.weightHz, t.dip, t.forward, t.forwardHz, t.air, t.airHz, t.drive),
+                                 hovered, held, processor.mode());
+}
+
 //==============================================================================
+juce::int64 LoudnessView::state() const
+{
+    // Ce qui est écrit au dixième, les segments au demi-dB, la cible et la référence.
+    const auto tenth = [] (float v) { return juce::roundToInt (juce::jmax (silence, v) * 10.0f); };
+    return shared::style::keyOf (shared::style::keyOf (tenth (processor.after.integrated()), tenth (processor.after.shortTerm()), tenth (processor.truePeakDb.load())),
+                                 processor.state.getRawParameterValue (id::target)->load(), processor.state.getRawParameterValue (id::ceiling)->load(),
+                                 tenth (processor.reference.lufs()), processor.mode());
+}
+
 void LoudnessView::paint (juce::Graphics& g)
 {
     const auto& colour = paletteOf (*this);

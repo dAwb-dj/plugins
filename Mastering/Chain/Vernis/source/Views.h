@@ -85,6 +85,10 @@ private:
     std::vector<float> work;
     std::array<float, 160> spectrum;
     int hovered = -1, held = -1;
+    juce::int64 settingsKey() const;
+    shared::style::Layer grid;
+    juce::Path curve;
+    juce::int64 shown = 0, curveKey = 0;
 };
 
 /** Réduction de gain du compresseur, sur un cadran à aiguille : au repos à droite, elle part vers la gauche. */
@@ -97,6 +101,7 @@ public:
 private:
     static constexpr float depthDb = 20;
     float needle = 0, peak = 0;
+    juce::int64 shown = -1;
 };
 
 /** Réduction de gain au fil du temps, tombant du haut. Une ou deux couches. */
@@ -113,6 +118,7 @@ private:
     std::array<std::array<float, 2>, 120> history {};
     std::array<float, 2> shown {};
     int head = 0;
+    juce::int64 drawn = -1;
 };
 
 /** Nuage stéréo : vertical pour le mono, de plus en plus large avec la stéréo. Barre de corrélation dessous. */
@@ -124,8 +130,11 @@ public:
     void paint (juce::Graphics&) override;
 
 private:
+    static constexpr int dots = 1400;
     Processor& processor;
     float correlation = 1;
+    juce::int64 shown = 0;
+    juce::Image cloudImage;
 };
 
 /** Courbe de l'EQ à lampe. Les trois points se glissent : fréquence et gain. La lueur suit la saturation. */
@@ -133,6 +142,8 @@ class TubeView final : public juce::Component
 {
 public:
     explicit TubeView (Processor& p) : processor (p) {}
+    /** Résumé de ce qui est dessiné : l'interface ne redessine que s'il change. */
+    juce::int64 state() const;
     void paint (juce::Graphics&) override;
     void mouseMove (const juce::MouseEvent&) override;
     void mouseExit (const juce::MouseEvent&) override { hovered = -1; }
@@ -154,6 +165,8 @@ private:
     Processor& processor;
     int hovered = -1, held = -1;
     float startDb = 0, startHz = 0;
+    juce::Path curve;
+    juce::int64 curveKey = 0;
 };
 
 /** Volume intégré, échelle LUFS avec la cible à glisser, et mesures utiles. */
@@ -161,6 +174,8 @@ class LoudnessView final : public juce::Component, public juce::SettableTooltipC
 {
 public:
     explicit LoudnessView (Processor& p) : processor (p) {}
+    /** Résumé de ce qui est affiché : l'interface ne redessine que s'il change. */
+    juce::int64 state() const;
     void paint (juce::Graphics&) override;
     void mouseMove (const juce::MouseEvent&) override;
     void mouseDown (const juce::MouseEvent&) override;

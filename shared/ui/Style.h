@@ -2,6 +2,7 @@
 #include <juce_audio_utils/juce_audio_utils.h>
 #include <array>
 #include <atomic>
+#include <functional>
 #include <utility>
 
 /** Style commun aux plugins, né avec Luette : cartes arrondies, boutons bombés, traits lumineux, vumètres.
@@ -31,6 +32,47 @@ inline void glow (juce::Graphics& g, const juce::Path& p, juce::Colour c, float 
         g.setColour (c.withMultipliedAlpha (alpha));
         g.strokePath (p, juce::PathStrokeType (width + extra, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
     }
+}
+
+/** Image d'une partie qui ne bouge pas, dessinée une seule fois puis recopiée à chaque rafraîchissement.
+    Elle est refaite quand la taille, l'échelle de l'écran ou la clé changent (la clé résume ce qui est dessiné). */
+class Layer
+{
+public:
+    template <typename Draw>
+    void paint (juce::Graphics& g, juce::Rectangle<int> area, juce::int64 key, Draw&& draw)
+    {
+        const auto scale = g.getInternalContext().getPhysicalPixelScaleFactor();
+        if (! image.isValid() || area.getWidth() != width || area.getHeight() != height || ! juce::approximatelyEqual (scale, drawnScale) || key != drawnKey)
+        {
+            width = area.getWidth(); height = area.getHeight(); drawnScale = scale; drawnKey = key;
+            image = juce::Image (juce::Image::ARGB, juce::jmax (1, juce::roundToInt ((float) width * scale)), juce::jmax (1, juce::roundToInt ((float) height * scale)), true);
+            juce::Graphics inner (image);
+            inner.addTransform (juce::AffineTransform::scale ((float) image.getWidth() / (float) width, (float) image.getHeight() / (float) height));
+            draw (inner);
+        }
+        juce::Graphics::ScopedSaveState keep (g);
+        g.setOpacity (1.0f); // une image se dessine avec l'opacité de la couleur en cours : on la veut entière
+        g.setImageResamplingQuality (juce::Graphics::lowResamplingQuality);
+        g.drawImageTransformed (image, juce::AffineTransform::scale ((float) width / (float) image.getWidth(), (float) height / (float) image.getHeight())
+                                           .translated ((float) area.getX(), (float) area.getY()));
+    }
+    void forget() { image = {}; }
+
+private:
+    juce::Image image;
+    int width = 0, height = 0;
+    float drawnScale = 0;
+    juce::int64 drawnKey = 0;
+};
+
+/** Résumé de quelques valeurs, pour savoir si un dessin a changé. */
+template <typename... Values>
+inline juce::int64 keyOf (Values... values)
+{
+    juce::int64 h = 1469598103934665603LL;
+    ((h = (h ^ (juce::int64) std::hash<std::decay_t<Values>>{} (values)) * 1099511628211LL), ...);
+    return h;
 }
 
 /** Fond de la fenêtre, avec un halo de la couleur dominante en haut. */
@@ -246,13 +288,17 @@ public:
             if (db >= r.peak) { r.peak = db; r.hold = 45; }
             else if (--r.hold < 0) r.peak = juce::jmax (floorDb, r.peak - 0.8f);
         }
-        repaint();
+        // Rien ne bouge à l'écran (silence, lecture arrêtée) : pas de nouveau dessin.
+        juce::int64 now = 0;
+        for (auto& r : rows) now = now * 4099 + (juce::int64) std::ceil (r.level / floorDb * 60.0f) * 1031 + juce::roundToInt (r.peak * 10.0f);
+        if (now != shown) { shown = now; repaint(); }
     }
 
 private:
     static constexpr float floorDb = -48.0f;
     struct Row { Peak& source; juce::String name; float level = floorDb, peak = floorDb; int hold = 0; };
     void timerCallback() override { tick(); }
+    juce::int64 shown = -1;
     const Theme theme;
     std::array<Row, 2> rows;
 };

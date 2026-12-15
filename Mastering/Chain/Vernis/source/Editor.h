@@ -27,6 +27,7 @@ struct Stage final : juce::Component
     void resized() override { title.setBounds (12, 8, getWidth() - 24, 22); }
     void paint (juce::Graphics&) override;
     juce::ToggleButton title;
+    shared::style::Layer card;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> attachment;
 };
 
@@ -74,6 +75,8 @@ private:
     juce::ToggleButton equal { "Level Match" };
     std::unique_ptr<juce::FileChooser> chooser;
     juce::Rectangle<int> header, adviceArea, loudnessPanel, bar, referenceArea, statusArea, modeLabel;
+    shared::style::Layer background;
+    juce::int64 shownTube = 0, shownLoudness = 0, shownAdvice = 0, shownReference = 0;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (Editor)
 };
