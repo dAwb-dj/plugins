@@ -1,5 +1,5 @@
 # Version shown in the plugin header and reported to the host.
-set(PLUGIN_VERSION 0.3.0)
+set(PLUGIN_VERSION 0.3.1)
 
 juce_add_plugin(Luette
     VERSION ${PLUGIN_VERSION}

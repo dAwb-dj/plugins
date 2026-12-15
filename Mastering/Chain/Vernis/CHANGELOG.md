@@ -1,5 +1,8 @@
 # Vernis changelog
 
+## 0.7.2
+- Lighter menus: the Mode and Presets menus show only their families, each opening on hover. Menus open below their box with taller rows, so clicks land where you aim.
+
 ## 0.7.1
 - The loudness target is easier to find: arrows on its marker and a tooltip. The target is always yours: modes never change it.
 

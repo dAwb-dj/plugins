@@ -1,5 +1,6 @@
 #pragma once
 #include <juce_audio_utils/juce_audio_utils.h>
+#include "Style.h"
 #include <utility>
 #include <vector>
 
@@ -104,13 +105,9 @@ class PresetBar final : public juce::Component, private juce::Timer, private juc
 public:
     PresetBar (juce::AudioProcessorValueTreeState& state, const PresetList& presets, juce::StringArray kept = {}) : bank (state, presets, std::move (kept))
     {
-        juce::String category;
-        for (size_t i = 0; i < presets.size(); ++i)
-        {
-            if (const auto heading = juce::String::fromUTF8 (presets[i].category); heading != category)
-                menu.addSectionHeading (category = heading);
-            menu.addItem (PresetBank::nameOf (presets[i]), (int) i + 1);
-        }
+        std::vector<std::pair<juce::String, juce::String>> items;
+        for (const auto& preset : presets) items.emplace_back (juce::String::fromUTF8 (preset.category), PresetBank::nameOf (preset));
+        style::fillByFamily (menu, items);
         menu.setTextWhenNothingSelected ("Presets");
         menu.onChange = [this] { if (const auto item = menu.getSelectedId(); item > 0) choose (item - 1); };
         previous.onClick = [this] { step (-1); };

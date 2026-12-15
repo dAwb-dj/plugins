@@ -87,11 +87,9 @@ Editor::Editor (Processor& p)
       ceiling (p, id::ceiling, "Ceiling", "Maximum true peak. -1 dB avoids distortion when encoding to MP3 or AAC."),
       limitRelease (p, id::limitRelease, "Release", "Short: louder and punchier. Long: cleaner and smoother.")
 {
-    for (int m = 0; m < numModes; ++m)
-    {
-        if (m == 0 || juce::String (id::modeFamilies[m]) != id::modeFamilies[m - 1]) modeBox.addSectionHeading (id::modeFamilies[m]);
-        modeBox.addItem (fr (id::modeNames[m]), m + 1);
-    }
+    std::vector<std::pair<juce::String, juce::String>> modes;
+    for (int m = 0; m < numModes; ++m) modes.emplace_back (id::modeFamilies[m], fr (id::modeNames[m]));
+    shared::style::fillByFamily (modeBox, modes);
     modeAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (p.state, id::mode, modeBox);
     modeBox.setTooltip ("What Auto aims for, and the colour of Vernis. Each mode is measured on hundreds of released tracks of that style.");
     addAndMakeVisible (modeBox);

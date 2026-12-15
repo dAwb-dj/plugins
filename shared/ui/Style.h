@@ -4,6 +4,7 @@
 #include <atomic>
 #include <functional>
 #include <utility>
+#include <vector>
 
 /** Style commun aux plugins, né avec Luette : cartes arrondies, boutons bombés, traits lumineux, vumètres.
     Chaque plugin fournit son Theme, avec sa propre couleur dominante. */
@@ -145,6 +146,27 @@ inline void drawScreen (juce::Graphics& g, juce::Rectangle<float> area, const Th
     g.drawRoundedRectangle (area.reduced (0.5f), 5.0f, 1.0f);
 }
 
+/** Remplit un menu déroulant par familles : au clic on ne voit que les familles, leurs choix s'ouvrent au survol.
+    Une famille d'un seul choix reste à plat. Chaque choix garde pour identifiant sa position + 1. */
+inline void fillByFamily (juce::ComboBox& box, const std::vector<std::pair<juce::String, juce::String>>& items)
+{
+    auto& root = *box.getRootMenu();
+    root.clear();
+    for (size_t i = 0; i < items.size();)
+    {
+        auto end = i;
+        while (end < items.size() && items[end].first == items[i].first) ++end;
+        if (end - i == 1) root.addItem ((int) i + 1, items[i].second);
+        else
+        {
+            juce::PopupMenu family;
+            for (auto k = i; k < end; ++k) family.addItem ((int) k + 1, items[k].second);
+            root.addSubMenu (items[i].first, family);
+        }
+        i = end;
+    }
+}
+
 class Look : public juce::LookAndFeel_V4
 {
 public:
@@ -166,6 +188,13 @@ public:
                  { TextButton::textColourOffId, t.text }, { TextButton::textColourOnId, t.night },
                  { TooltipWindow::backgroundColourId, t.text }, { TooltipWindow::textColourId, t.night }, { TooltipWindow::outlineColourId, none } })
             setColour (id, c);
+    }
+
+    /** Toujours sous la case, sans défiler jusqu'au choix en cours, avec des lignes hautes : le clic tombe où on vise. */
+    juce::PopupMenu::Options getOptionsForComboBoxPopupMenu (juce::ComboBox& box, juce::Label&) override
+    {
+        return juce::PopupMenu::Options().withTargetComponent (&box).withMinimumWidth (box.getWidth()).withMaximumNumColumns (1)
+            .withStandardItemHeight (26).withPreferredPopupDirection (juce::PopupMenu::Options::PopupDirection::downwards);
     }
 
     void drawRotarySlider (juce::Graphics& g, int x, int y, int w, int h, float position, float start, float end, juce::Slider& s) override
