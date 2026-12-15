@@ -1,0 +1,127 @@
+#pragma once
+#include "Loudness.h"
+#include <complex>
+#include <vector>
+
+namespace vernis
+{
+/** Extrait stéréo à analyser. */
+struct Excerpt
+{
+    std::vector<float> left, right;
+    double rate = 48000;
+    size_t size() const { return left.size(); }
+};
+
+/** Zones de l'égaliseur, plus les médiums qui servent de repère. */
+enum Zone { lows, mud, mids, presence, air, numZones };
+inline constexpr std::array<std::array<double, 2>, numZones> zoneHz {{ { 50, 120 }, { 200, 450 }, { 600, 2000 }, { 2500, 6000 }, { 8000, 14000 } }};
+
+/** Ce que l'analyse retient d'un morceau. */
+struct Portrait
+{
+    std::array<float, numZones> tone {};            // niveau moyen de chaque zone, en dB
+    float rumble = -60;                             // 20-32 Hz par rapport aux graves
+    float sideLow = -60, sideMid = -60, sideHigh = -60; // côtés par rapport au centre, en dB
+    float lufs = silence, peakToLoudness = 12;
+    bool valid = false;
+};
+
+/** Transformée de Fourier en place, taille puissance de deux. */
+inline void fourier (std::vector<std::complex<float>>& a)
+{
+    const auto n = a.size();
+    for (size_t i = 1, j = 0; i < n; ++i)
+    {
+        auto bit = n >> 1;
+        for (; j & bit; bit >>= 1) j ^= bit;
+        j ^= bit;
+        if (i < j) std::swap (a[i], a[j]);
+    }
+    for (size_t len = 2; len <= n; len <<= 1)
+    {
+        std::vector<std::complex<float>> turn (len / 2);
+        for (size_t k = 0; k < turn.size(); ++k) turn[k] = std::polar (1.0f, (float) (-2 * pi * (double) k / (double) len));
+        for (size_t i = 0; i < n; i += len)
+            for (size_t k = 0; k < len / 2; ++k)
+            {
+                const auto u = a[i + k], v = a[i + k + len / 2] * turn[k];
+                a[i + k] = u + v; a[i + k + len / 2] = u - v;
+            }
+    }
+}
+
+inline Portrait paint (const Excerpt& x)
+{
+    Portrait p;
+    const size_t size = x.rate > 70000 ? 8192 : 4096;
+    if (x.size() < size * 8) return p;
+
+    LoudnessMeter meter; meter.prepare (x.rate);
+    TruePeak truePeak;
+    float peak = 0;
+    for (size_t i = 0; i < x.size(); ++i)
+    {
+        meter.process (x.left[i], x.right[i]);
+        const float f[2] { x.left[i], x.right[i] };
+        peak = std::max (peak, truePeak.process (f));
+    }
+    p.lufs = meter.integrated();
+    if (p.lufs <= -60) return p;
+    p.peakToLoudness = toDb (peak) - p.lufs;
+
+    // Centre et côtés passent dans la même transformée : parties réelle et imaginaire.
+    std::vector<std::complex<float>> work (size);
+    std::vector<double> centre (size / 2), centrePower (size / 2), sidePower (size / 2);
+    for (size_t start = 0; start + size <= x.size(); start += size / 2)
+    {
+        for (size_t i = 0; i < size; ++i)
+        {
+            const auto w = (float) (0.5 - 0.5 * std::cos (2 * pi * (double) i / (double) size));
+            const auto l = x.left[start + i], r = x.right[start + i];
+            work[i] = { w * 0.5f * (l + r), w * 0.5f * (l - r) };
+        }
+        fourier (work);
+        for (size_t k = 1; k < size / 2; ++k)
+        {
+            const auto a = work[k], b = std::conj (work[size - k]);
+            const auto m = std::norm (0.5f * (a + b)), s = std::norm (0.5f * (a - b));
+            centre[k] += std::sqrt (m + s); centrePower[k] += m; sidePower[k] += s;
+        }
+    }
+
+    const auto bin = [&] (double hz) { return std::clamp ((size_t) std::lround (hz * (double) size / x.rate), (size_t) 1, size / 2 - 1); };
+    // Moyenne en dB sur une échelle de fréquences logarithmique, comme l'oreille répartit les zones.
+    const auto level = [&] (double from, double to)
+    {
+        double sum = 0; constexpr int points = 24;
+        for (int i = 0; i < points; ++i)
+        {
+            const auto low = from * std::pow (to / from, (double) i / points), high = from * std::pow (to / from, (i + 1.0) / points);
+            double v = 0; const auto a = bin (low), b = std::max (a, bin (high));
+            for (auto k = a; k <= b; ++k) v += centre[k];
+            sum += 20 * std::log10 (v / (double) (b - a + 1) + 1.0e-9);
+        }
+        return (float) (sum / points);
+    };
+    const auto side = [&] (double from, double to)
+    {
+        double m = 1.0e-12, s = 1.0e-12;
+        for (auto k = bin (from); k <= bin (to); ++k) { m += centrePower[k]; s += sidePower[k]; }
+        return std::max (-60.0f, (float) (10 * std::log10 (s / m)));
+    };
+    for (size_t z = 0; z < numZones; ++z) p.tone[z] = level (zoneHz[z][0], zoneHz[z][1]);
+    p.rumble = level (20, 32) - p.tone[lows];
+    p.sideLow = side (30, 120); p.sideMid = side (250, 2500); p.sideHigh = side (3000, 12000);
+    p.valid = true;
+    return p;
+}
+
+/** Repère des écarts de timbre : surtout les médiums. */
+inline float anchorOf (const std::array<float, numZones>& tone) { return (tone[mud] + 2 * tone[mids] + tone[presence]) / 4; }
+
+/** Équilibre de 450 titres du commerce (électro, pop, rap, variété), mesuré par `paint` sur leur passage le plus fort,
+    par rapport à `anchorOf`. Entre `low` et `high` se trouvent 70 % des titres : rien à corriger dans cette plage. */
+struct ToneRange { float low, usual, high; };
+inline constexpr std::array<ToneRange, numZones> commercialTone {{ { 11.9f, 17.4f, 21.9f }, { 3.5f, 6.5f, 9.6f }, { -0.5f, 0.6f, 1.7f }, { -10.1f, -7.5f, -5.4f }, { -19.8f, -14.9f, -11.7f } }};
+}
