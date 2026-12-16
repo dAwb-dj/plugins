@@ -4,10 +4,10 @@ Free, open-source audio plugins for music production, made in Logic Pro for peop
 
 | Plugin | Version | What it does | Color |
 |---|---|---|---|
-| [Ressac](Dynamics/Sidechain/Ressac) | 0.2.0 | Rhythmic sidechain ducking, tempo-synced, from a kick or from MIDI | blue |
-| [Laminoir](Dynamics/Multiband/Laminoir) | 0.3.0 | Three-band upward/downward compressor in the spirit of OTT | amber |
-| [Vernis](Mastering/Chain/Vernis) | 0.4.0 | Mastering chain with Auto Mode, LUFS target and reference matching | emerald |
-| [Luette](Vocal/Chain/Luette) | 0.3.0 | Vocal chain: cleanup, de-ess, compression, tone, color, Auto Mode | pink |
+| [Ressac](Dynamics/Sidechain/Ressac) | 0.2.3 | Rhythmic sidechain ducking, tempo-synced, from a kick or from MIDI | blue |
+| [Laminoir](Dynamics/Multiband/Laminoir) | 0.4.0 | Three-band upward/downward compressor in the spirit of OTT | amber |
+| [Vernis](Mastering/Chain/Vernis) | 0.8.1 | Mastering chain with Auto Mode, LUFS target and reference matching | emerald |
+| [Luette](Vocal/Chain/Luette) | 0.5.0 | Vocal chain: cleanup, de-ess, compression, tone, color, Auto Mode | pink |
 
 Formats: AU and VST3, macOS 12 or later. Every plugin ships with factory presets grouped by use. The plugins are still pre-1.0: settings may change between versions.
 
