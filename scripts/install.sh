@@ -32,6 +32,7 @@ for n in $names; do
         rm -rf "$old.new"; ditto "$ready" "$old.new"
         if [[ -e $old ]]; then mkdir -p "$kept/$parts[1]"; mv "$old" "$kept/$parts[1]/"; fi
         mv "$old.new" "$old"
+        touch "$old" # macOS notices a new version by its date
         echo "Installed $old"
     done
 done
