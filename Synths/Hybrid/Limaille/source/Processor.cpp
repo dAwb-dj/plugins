@@ -72,6 +72,7 @@ juce::String Processor::family (int param) const
     if (param < sendAt) return "Global";
     if (param < srcAt) return "Sends";
     if (param < fxAt) return juce::String ("Osc ") + juce::String::charToString ((juce::juce_wchar) ('A' + (param - srcAt) / src::count)) + " sound";
+    if (param >= playAt) return "Play";
     if (param >= busAt) return "Buses";
     const auto u = (param - fxAt) / fx::count, r = rackOf (u); static constexpr const char* racks[] { "Main ", "Bus A ", "Bus B " };
     return racks[r] + juce::String (u - rackStart[r] + 1) + " " + juce::String (kindOf (kind (u)).name);
@@ -135,7 +136,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout Processor::createLayout()
     for (int i = 0; i < paramCount; ++i)
     {
         const auto& s = specs()[(size_t) i];
-        const ParameterID id { s.id, i >= srcAt && i < fxAt ? 3 : i >= sendAt && i < slotAt ? 2 : 1 }; // version du synthé où le réglage est arrivé : 0.1, 0.2, 0.3
+        const ParameterID id { s.id, i >= playAt && i < slotAt ? 4 : i >= srcAt && i < fxAt ? 3 : i >= sendAt && i < slotAt ? 2 : 1 }; // version du synthé où le réglage est arrivé : 0.1, 0.2, 0.3, 0.4
         // Le câblage de la matrice est sauvegardé mais ne s'automatise pas ; ses quantités, si.
         const auto automatable = i < slotAt || (i - slotAt) % slot::count == slot::amount;
         if (s.law == Spec::Law::toggle) layout.add (std::make_unique<AudioParameterBool> (id, s.name, s.def > 0.5f, AudioParameterBoolAttributes().withAutomatable (automatable)));
@@ -197,6 +198,7 @@ void Processor::valueTreePropertyChanged (juce::ValueTree& tree, const juce::Ide
     if (tree != state.state) return;
     for (int l = 0; l < lfoCount; ++l) if (name == key ("lfo", l) || name == key ("path", l)) bake (l);
     for (int o = 0; o < oscCount; ++o) if (name == key ("sieve", o)) bakeSieve (o);
+    for (int s = 0; s < slotsPerBank; ++s) if (name == key ("arp", s)) readScore (s); else if (name == key ("clip", s)) readScore (slotsPerBank + s);
     readWishes();
     ++drawings;
 }
@@ -212,6 +214,37 @@ void Processor::bakeSieve (int o)
 {
     std::array<float, 257> t; const auto s = sieve (o); for (int i = 0; i <= 256; ++i) t[(size_t) i] = s.at ((float) i / 256);
     { const juce::SpinLock::ScopedLockType lock (drawingLock); pendingSieves[(size_t) o] = t; } sieved[(size_t) o] = true;
+}
+
+/** Relit la banque de motifs et de clips, ou un seul emplacement, et la passe au thread audio. */
+void Processor::readScore (int only)
+{
+    const auto before = scores.hold(); auto next = before != nullptr && only >= 0 ? std::make_shared<Score> (*before) : std::make_shared<Score>();
+    for (int s = 0; s < slotsPerBank; ++s)
+    {
+        const auto i = (size_t) s;
+        if (only < 0 || only == s) next->arps[i] = std::make_shared<Arp> (Arp::parse (state.state.getProperty (key ("arp", s)).toString().toStdString()));
+        if (only < 0 || only == slotsPerBank + s) { const auto t = state.state.getProperty (key ("clip", s)).toString(); next->clips[i] = t.isEmpty() ? nullptr : std::make_shared<Phrase> (Phrase::parse (t.toStdString())); }
+    }
+    scores.publish (std::move (next));
+}
+
+void Processor::record (bool on)
+{
+    collect(); if (on == player.recording.load()) return;
+    if (on) { recordingSlot = slotNow (true); if (! hasPhrase (recordingSlot)) setPhrase (recordingSlot, Phrase()); change (playAt + play::mode, (float) (int) PlayMode::clip); for (auto& o : open) o.on = false; }
+    player.recording = on;
+}
+
+void Processor::collect()
+{
+    Player::Take t; if (! player.pull (t)) return; auto c = phrase (recordingSlot); auto changed = false;
+    do
+    {
+        auto& o = open[(size_t) t.note]; if (o.on) { auto length = t.at - o.at; if (length <= 0) length = c.loop ? length + c.length : 0.05f; c.notes.push_back ({ o.at, juce::jmax (0.05f, length), t.note, o.velocity }); changed = true; }
+        o = t;
+    } while (player.pull (t));
+    if (changed) { c.tidy(); setPhrase (recordingSlot, c); }
 }
 
 void Processor::readWishes()
@@ -236,7 +269,7 @@ void Processor::loadTables (bool now)
     engine.build (all.data());
 }
 
-void Processor::timerCallback() { loadTables(); sources.sweep (false); adopt(); }
+void Processor::timerCallback() { loadTables(); sources.sweep (false); scores.sweep (false); adopt(); collect(); }
 
 void Processor::adopt()
 {
@@ -278,24 +311,25 @@ juce::String Processor::nameOfSound (int o) const
 
 void Processor::prepareToPlay (double rate, int block)
 {
-    engine.prepare (rate); sources.sweep (true);
+    engine.prepare (rate); player.prepare (rate); sources.sweep (true); scores.sweep (true);
     loadTables (true);
     spare.assign ((size_t) juce::jmax (block, 1), 0.0f);
 }
 
 void Processor::handle (const juce::MidiMessage& m)
 {
-    if (m.isNoteOn()) engine.noteOn (m.getNoteNumber(), m.getFloatVelocity());
-    else if (m.isNoteOff()) engine.noteOff (m.getNoteNumber());
+    const auto out = [this] (bool on, int note, float velocity) { if (on) engine.noteOn (note, velocity); else engine.noteOff (note); };
+    if (m.isNoteOn()) player.keyDown (m.getNoteNumber(), m.getFloatVelocity(), out);
+    else if (m.isNoteOff()) player.keyUp (m.getNoteNumber(), out);
     else if (m.isPitchWheel()) engine.setBend (juce::jlimit (-1.0f, 1.0f, (float) (m.getPitchWheelValue() - 8192) / 8191.0f));
     else if (m.isChannelPressure()) engine.setPressure ((float) m.getChannelPressureValue() / 127.0f);
     else if (m.isAftertouch()) engine.setPressure ((float) m.getAfterTouchValue() / 127.0f);
-    else if (m.isAllNotesOff()) engine.releaseAll();
-    else if (m.isAllSoundOff()) engine.killAll();
+    else if (m.isAllNotesOff()) { player.releaseAll (out); engine.releaseAll(); pedal = false; }
+    else if (m.isAllSoundOff()) { player.releaseAll (out); engine.killAll(); pedal = false; }
     else if (m.isController())
     {
         if (m.getControllerNumber() == 1) engine.setWheel ((float) m.getControllerValue() / 127.0f);
-        if (m.getControllerNumber() == 64) engine.setPedal (m.getControllerValue() >= 64);
+        if (m.getControllerNumber() == 64) { pedal = m.getControllerValue() >= 64; player.setPedal (pedal, out); engine.setPedal (pedal && player.straight()); }
     }
 }
 
@@ -326,25 +360,38 @@ void Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer
     engine.setSubTable (store.subTable());
     if (auto* head = getPlayHead())
         if (const auto position = head->getPosition()) engine.setTransport (position->getBpm().orFallback (120.0), position->getPpqPosition().orFallback (0.0), position->getIsPlaying());
+    {
+        // L'arpégiateur et les clips se calent sur la position du morceau, si l'hôte en donne une.
+        auto bpm = 120.0, ppq = 0.0; auto runs = false;
+        if (auto* head = getPlayHead()) if (const auto position = head->getPosition()) { bpm = position->getBpm().orFallback (120.0); runs = position->getIsPlaying() && position->getPpqPosition().hasValue(); ppq = position->getPpqPosition().orFallback (0.0); }
+        const auto now = [&] (int k) { return (int) values[(size_t) (playAt + k)]; }; const auto before = player.straight();
+        player.follow ({ (PlayMode) now (play::mode), now (play::arp), now (play::clip), now (play::transpose), now (play::root), now (play::scale) }, scores.read(), bpm, ppq, runs, [this] (bool on, int note, float v) { if (on) engine.noteOn (note, v); else engine.noteOff (note); });
+        if (before != player.straight()) engine.setPedal (pedal && player.straight()); // la pédale tient les touches de l'arpège, pas ses notes
+    }
+    const auto automated = player.automates(); const auto lead = [&] (auto&& use) { for (int m = 0; m < macroCount; ++m) if (const auto v = player.macro (m); v >= 0) use (m, v); };
+    if (automated) lead ([&] (int m, float v) { values[(size_t) (macroAt + m)] = v; });
     engine.setParameters (values.data());
 
     // Le son avance d'un événement MIDI au suivant : chaque note tombe à l'échantillon près.
     auto at = 0;
+    const auto send = [this] (bool on, int note, float v) { if (on) engine.noteOn (note, v); else engine.noteOff (note); };
     const auto advance = [&] (int until)
     {
         while (at < until)
         {
-            const auto n = channels > 1 ? until - at : juce::jmin (until - at, (int) spare.size());
+            // Un morceau s'arrête au prochain départ ou à la prochaine fin de note de l'arpège ou du clip.
+            auto most = channels > 1 ? until - at : juce::jmin (until - at, (int) spare.size()); if (automated) { most = juce::jmin (most, 128); lead ([this] (int m, float v) { engine.setMacro (m, v); }); }
+            const auto n = player.until (most); if (n == 0) { player.fire (send); continue; }
             auto* left = buffer.getWritePointer (0, at); auto* right = channels > 1 ? buffer.getWritePointer (1, at) : spare.data();
             engine.render (left, right, n);
             if (channels == 1) for (int s = 0; s < n; ++s) left[s] = 0.5f * (left[s] + right[s]);
-            at += n;
+            at += n; player.advance (n);
         }
     };
     for (const auto item : midi) { advance (juce::jlimit (0, total, item.samplePosition)); handle (item.getMessage()); }
     advance (total);
     for (int c = channels; c < buffer.getNumChannels(); ++c) buffer.clear (c, 0, total);
-    sources.passed();
+    sources.passed(); scores.passed(); player.show();
     peakLeft.push (buffer.getMagnitude (0, 0, total)); peakRight.push (buffer.getMagnitude (channels > 1 ? 1 : 0, 0, total));
 }
 

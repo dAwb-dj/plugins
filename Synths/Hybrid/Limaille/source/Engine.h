@@ -4,6 +4,7 @@
 #include "Effects.h"
 #include "Modulators.h"
 #include "Oscillator.h"
+#include "Player.h"
 #include "Sampled.h"
 
 /** Moteur de Limaille, sans dépendance à JUCE.
@@ -32,6 +33,7 @@ struct Context
     Target after[slotCount] {}; int afterCount = 0;                                  // et dans les effets
     float wheel = 0, bend = 0, pressure = 0;
     int order[oscCount] { 0, 1, 2 }; bool heard[oscCount] {}; bool subHeard = false, noiseHeard = false;
+    int zones[oscCount][4] { { 0, 127, 1, 127 }, { 0, 127, 1, 127 }, { 0, 127, 1, 127 } }; // touches et vélocités de chaque oscillateur
 };
 
 inline float lfoHz (const Context& c, const float* p)
@@ -47,7 +49,7 @@ public:
         random.s = seed | 1u;
         note = midiNote; pitch = glideFrom; order = when; active = held = true; sustained = dying = false; fade = 1; gain = 0;
         strike = velocity; chance = random.unit(); swing = alternate ? 1.0f : 0.0f; drift = 0; driftGoal = 2 * random.unit() - 1; driftAt = 0;
-        std::memcpy (value, c.base, sizeof value);
+        std::memcpy (value, c.base, sizeof value); aim (c, velocity);
         for (auto& e : envs) e.start (true);
         for (auto& l : lfos) l.start (random);
         modulate (c, 0); // les positions de départ peuvent elles-mêmes être modulées
@@ -58,9 +60,9 @@ public:
         std::memset (mono, 0, sizeof mono); for (auto& p : sent) for (auto& v : p) v = -1;
     }
     /** Change de note sans couper le son. */
-    void move (int midiNote, float velocity, bool retrigger)
+    void move (const Context& c, int midiNote, float velocity, bool retrigger)
     {
-        note = midiNote; held = true; sustained = false;
+        note = midiNote; aim (c, velocity); held = true; sustained = false;
         if (retrigger) { strike = velocity; again = true; for (auto& e : envs) e.start (false); for (auto& l : lfos) l.start (random); }
     }
     void release() { held = sustained = false; for (auto& e : envs) e.release(); }
@@ -124,6 +126,8 @@ public:
     int note = 60; uint64_t order = 0; float pitch = 60;
 
 private:
+    void aim (const Context& c, float velocity)
+    { const auto v = std::max (1, (int) std::lround (velocity * 127)); for (int o = 0; o < oscCount; ++o) { const auto* z = c.zones[o]; inZone[o] = note >= z[0] && note <= z[1] && v >= z[2] && v <= z[3]; } }
     void sources (const Context& c, float tuned, int n, float (&in)[5][2][chunk])
     {
         for (auto& f : feeds) f = false;
@@ -144,7 +148,7 @@ private:
         for (const auto o : c.order)
         {
             const auto kind = c.kinds[o]; const auto wave = kind == Kind::wavetable;
-            if (! c.heard[o] || (wave ? c.tables[o] == nullptr : c.materials[o] == nullptr || (kind == Kind::spectral && c.materials[o]->spectrum() == nullptr))) continue;
+            if (! c.heard[o] || ! inZone[o] || (wave ? c.tables[o] == nullptr : c.materials[o] == nullptr || (kind == Kind::spectral && c.materials[o]->spectrum() == nullptr))) continue;
             const auto* p = value + oscParam (o, 0);
             if (! wave)
             {
@@ -216,7 +220,7 @@ private:
     float value[soundCount] {}, mono[5][chunk] {};
     WavetableOscillator oscs[oscCount]; SampledOscillator sampled[oscCount]; bool again = false; uint32_t turns = 0; SubOscillator subOsc; NoiseSource noiseGen;
     VoiceFilter filters[filterCount]; Envelope envs[envCount]; LfoState lfos[lfoCount];
-    Random random; bool feeds[5] {}; float sent[pathCount][send::count] {};
+    Random random; bool feeds[5] {}, inZone[oscCount] { true, true, true }; float sent[pathCount][send::count] {};
     float strike = 1, chance = 0, swing = 0, gain = 0, fade = 1, glideLeft = 0, drift = 0, driftGoal = 0, driftAt = 0;
 };
 
@@ -264,6 +268,8 @@ public:
             else moving = true;
         }
         settled = true;
+
+        for (int o = 0; o < oscCount; ++o) for (int k = 0; k < 4; ++k) context.zones[o][k] = (int) plain[playAt + play::lowKey + k * oscCount + o];
 
         // Matrice : seules les liaisons actives, regroupées par réglage visé. Une source qui ne sert à rien n'est pas calculée.
         auto& c = context;
@@ -338,7 +344,7 @@ public:
                 {
                     if (! v.held && ! v.sustained) break; // en train de s'éteindre : une nouvelle voix, l'ancienne s'efface
                     if (glide) v.glideOver (c.base[globalAt + global::glide]); else v.pitch = (float) note;
-                    v.move (note, velocity, mode == Play::mono); lastNote = note;
+                    v.move (c, note, velocity, mode == Play::mono); lastNote = note;
                     return;
                 }
         begin (note, velocity, glide);
@@ -357,13 +363,15 @@ public:
                 {
                     const auto glide = context.base[globalAt + global::glide];
                     if (glide > 0.0005f) v.glideOver (glide); else v.pitch = (float) back.note;
-                    v.move (back.note, back.velocity, mode == Play::mono); lastNote = back.note;
+                    v.move (context, back.note, back.velocity, mode == Play::mono); lastNote = back.note;
                 }
             return;
         }
         for (auto& v : voices) if (v.active && v.held && v.note == note) { if (pedal) { v.held = false; v.sustained = true; } else v.release(); }
     }
     void setPedal (bool down) { pedal = down; if (! down) for (auto& v : voices) if (v.active && v.sustained) v.release(); }
+    /** Une macro menée par un clip, entre deux blocs de réglages. */
+    void setMacro (int m, float v) { const auto i = macroAt + m; if (wanted[i] != v) { wanted[i] = goal[i] = v; moving = true; } }
     void setBend (float v) { context.bend = v; }
     void setWheel (float v) { context.wheel = v; }
     void setPressure (float v) { context.pressure = v; }

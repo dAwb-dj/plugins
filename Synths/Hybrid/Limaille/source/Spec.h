@@ -25,6 +25,8 @@ namespace global { enum { volume, series, voices, mode, glide, glideAlways, bend
 namespace send { enum { main, busA, busB, count }; }
 namespace fx { enum { type, on, mode, lane, mix, level, knob, count = knob + knobCount }; }
 namespace bus { enum { levelA, levelB, insertA, insertB, count }; }
+/** Jeu : lus une fois par bloc, ni lissés ni modulés. */
+namespace play { enum { mode, arp, clip, transpose, root, scale, lowKey, highKey = lowKey + oscCount, lowVelocity = highKey + oscCount, highVelocity = lowVelocity + oscCount, count = highVelocity + oscCount }; }
 namespace slot { enum { source, target, amount, via, bipolar, curve, on, count }; }
 
 // Position de chaque bloc dans la liste. Les voix copient le début (jusqu'à soundCount) ; effets et bus existent une fois pour toutes ;
@@ -32,7 +34,7 @@ namespace slot { enum { source, target, amount, via, bipolar, curve, on, count }
 constexpr int oscAt = 0, subAt = oscAt + oscCount * osc::count, noiseAt = subAt + sub::count, filterAt = noiseAt + noise::count,
               envAt = filterAt + filterCount * filter::count, lfoAt = envAt + envCount * env::count, macroAt = lfoAt + lfoCount * lfo::count,
               globalAt = macroAt + macroCount, sendAt = globalAt + global::count, srcAt = sendAt + pathCount * send::count, soundCount = srcAt + oscCount * src::count,
-              fxAt = soundCount, busAt = fxAt + fxCount * fx::count, liveCount = busAt + bus::count, slotAt = liveCount, paramCount = slotAt + slotCount * slot::count;
+              fxAt = soundCount, busAt = fxAt + fxCount * fx::count, liveCount = busAt + bus::count, playAt = liveCount, slotAt = playAt + play::count, paramCount = slotAt + slotCount * slot::count;
 
 constexpr int oscParam (int o, int k) { return oscAt + o * osc::count + k; }
 constexpr int srcParam (int o, int k) { return srcAt + o * src::count + k; }
@@ -111,6 +113,7 @@ constexpr int targetCount = 1024;
 #include "FxSpec.h"
 namespace limaille
 {
+std::vector<std::string> scaleNames(); // définie dans Score.h, avec les gammes
 inline std::vector<Spec> buildSpecs()
 {
     using Law = Spec::Law;
@@ -280,6 +283,21 @@ inline std::vector<Spec> buildSpecs()
     toggle (busAt + bus::insertA, "bus_a_main", "Bus A into main effects", false);
     toggle (busAt + bus::insertB, "bus_b_main", "Bus B into main effects", false);
 
+    std::vector<std::string> twelve; for (int i = 1; i <= 12; ++i) twelve.push_back (std::to_string (i));
+    pick (playAt + play::mode, "play_mode", "Play mode", { "Keys", "Arp", "Clip" }, 0);
+    pick (playAt + play::arp, "arp_slot", "Arp pattern", twelve, 0);
+    pick (playAt + play::clip, "clip_slot", "Clip", twelve, 0);
+    put (playAt + play::transpose, "transpose", "Transpose", -24, 24, 0, Law::linear, "", 1, 0);
+    pick (playAt + play::root, "key_root", "Key", { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" }, 0);
+    pick (playAt + play::scale, "key_scale", "Scale", scaleNames(), 0);
+    for (int o = 0; o < oscCount; ++o)
+    {
+        const std::string p { (char) ('a' + o), '_' }, n = std::string ("Osc ") + (char) ('A' + o) + " ";
+        put (playAt + play::lowKey + o, p + "key_low", n + "lowest key", 0, 127, 0, Law::linear, "note", 1, 0);
+        put (playAt + play::highKey + o, p + "key_high", n + "highest key", 0, 127, 127, Law::linear, "note", 1, 0);
+        put (playAt + play::lowVelocity + o, p + "vel_low", n + "lowest velocity", 1, 127, 1, Law::linear, "", 1, 0);
+        put (playAt + play::highVelocity + o, p + "vel_high", n + "highest velocity", 1, 127, 127, Law::linear, "", 1, 0);
+    }
     for (int s = 0; s < slotCount; ++s)
     {
         const auto num = std::to_string (s + 1), p = "m" + num + "_", n = "Mod " + num + " ";

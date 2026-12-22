@@ -2,6 +2,7 @@
 #include <juce_audio_utils/juce_audio_utils.h>
 #include <ui/Style.h>
 #include "Engine.h"
+#include "Handoff.h"
 #include "Import.h"
 
 namespace limaille
@@ -14,7 +15,7 @@ public:
 
     void prepareToPlay (double, int) override;
     void releaseResources() override {}
-    void reset() override { engine.reset(); }
+    void reset() override { engine.reset(); player.clear(); }
     bool isBusesLayoutSupported (const BusesLayout&) const override;
     using AudioProcessor::processBlock;
     void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
@@ -77,6 +78,21 @@ public:
     juce::String nameOfSound (int o) const;
     Shape sieve (int o) const { const auto t = state.state.getProperty (key ("sieve", o)).toString(); return Shape::parse (t.isEmpty() ? "0,1,0;1,1,0" : t.toStdString()); }
     void setSieve (int o, const Shape& s) { state.state.setProperty (key ("sieve", o), juce::String (s.text()), nullptr); }
+    // Arpégiateur et clips
+    PlayMode playMode() const { return (PlayMode) (int) plain (playAt + play::mode); }
+    int slotNow (bool clip) const { return (int) plain (playAt + (clip ? play::clip : play::arp)); }
+    std::shared_ptr<const Score> score() const { return scores.hold(); }
+    Arp arp (int slot) const { return *score()->arps[(size_t) slot]; }
+    /** Un emplacement vide rend un clip vierge. */
+    Phrase phrase (int slot) const { const auto c = score()->clips[(size_t) slot]; return c != nullptr ? *c : Phrase(); }
+    bool hasPhrase (int slot) const { return score()->clips[(size_t) slot] != nullptr; }
+    void setArp (int slot, const Arp& a) { state.state.setProperty (key ("arp", slot), juce::String (a.text()), nullptr); }
+    void setPhrase (int slot, const Phrase& c) { state.state.setProperty (key ("clip", slot), juce::String (c.text()), nullptr); }
+    void clearPhrase (int slot) { state.state.removeProperty (key ("clip", slot), nullptr); }
+    void record (bool);
+    /** Range dans le clip les notes enregistrées depuis le dernier passage. */
+    void collect();
+    Player player;
     Sources sources;
     const Engine::Display& display() const { return engine.display; }
 
@@ -91,12 +107,12 @@ private:
     void timerCallback() override;
     void valueTreePropertyChanged (juce::ValueTree&, const juce::Identifier&) override;
     void valueTreeRedirected (juce::ValueTree&) override { bakeAll(); }
-    void readWishes(); void bakeSieve (int osc);
+    void readWishes(); void bakeSieve (int osc); void readScore (int only = -1);
     void bake (int lfo);
-    void bakeAll() { for (int l = 0; l < lfoCount; ++l) bake (l); for (int o = 0; o < oscCount; ++o) bakeSieve (o); readWishes(); }
+    void bakeAll() { for (int l = 0; l < lfoCount; ++l) bake (l); for (int o = 0; o < oscCount; ++o) bakeSieve (o); readWishes(); readScore(); }
     void handle (const juce::MidiMessage&);
 
-    Engine engine;
+    Engine engine; Handoff<Score> scores; bool pedal = false; std::array<Player::Take, 128> open {}; int recordingSlot = 0; // notes enregistrées encore tenues
     std::vector<juce::RangedAudioParameter*> parameters;
     std::vector<std::atomic<float>*> raw;
     std::array<float, paramCount> values {};
