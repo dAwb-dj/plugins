@@ -14,6 +14,8 @@ constexpr int oscCount = 3, filterCount = 2, envCount = 4, lfoCount = 10, macroC
 constexpr int fxCount = 16, busCount = 2, pathCount = 3, knobCount = 8; constexpr int rackStart[] { 0, 8, 12, 16 };
 
 namespace osc { enum { on, table, pos, oct, semi, fine, coarse, level, pan, phase, random, unison, detune, blend, width, warp1, amount1, warp2, amount2, from, route, spread, stack, posSpread, warpSpread, count }; }
+/** Moteurs qui lisent un son enregistré : mêmes réglages pour tous, chacun utilise ceux qui le concernent. */
+namespace src { enum { kind, start, end, loopStart, loopEnd, loop, fade, speed, slices, track, root, grains, size, spray, pitchSpray, panSpray, reverse, window, timbre, sieve, sieveShift, count }; }
 namespace sub { enum { on, shape, oct, level, pan, route, count }; }
 namespace noise { enum { on, type, colour, level, width, route, count }; }
 namespace filter { enum { on, type, cut, res, drive, shape, mix, key, level, split, count }; }
@@ -29,10 +31,11 @@ namespace slot { enum { source, target, amount, via, bipolar, curve, on, count }
 // la matrice, à la fin, ne se lisse pas.
 constexpr int oscAt = 0, subAt = oscAt + oscCount * osc::count, noiseAt = subAt + sub::count, filterAt = noiseAt + noise::count,
               envAt = filterAt + filterCount * filter::count, lfoAt = envAt + envCount * env::count, macroAt = lfoAt + lfoCount * lfo::count,
-              globalAt = macroAt + macroCount, sendAt = globalAt + global::count, soundCount = sendAt + pathCount * send::count,
+              globalAt = macroAt + macroCount, sendAt = globalAt + global::count, srcAt = sendAt + pathCount * send::count, soundCount = srcAt + oscCount * src::count,
               fxAt = soundCount, busAt = fxAt + fxCount * fx::count, liveCount = busAt + bus::count, slotAt = liveCount, paramCount = slotAt + slotCount * slot::count;
 
 constexpr int oscParam (int o, int k) { return oscAt + o * osc::count + k; }
+constexpr int srcParam (int o, int k) { return srcAt + o * src::count + k; }
 constexpr int filterParam (int f, int k) { return filterAt + f * filter::count + k; }
 constexpr int envParam (int e, int k) { return envAt + e * env::count + k; }
 constexpr int lfoParam (int l, int k) { return lfoAt + l * lfo::count + k; }
@@ -46,6 +49,9 @@ namespace source
 enum { none, env1, lfo1 = env1 + envCount, macro1 = lfo1 + lfoCount, velocity = macro1 + macroCount, note, wheel, bend, pressure, random, alternate, lfoY1, count = lfoY1 + lfoCount };
 }
 enum class Warp { off, sync, softSync, bendIn, bendOut, squeeze, skew, mirror, stairs, fold, fm, pd, am, rm };
+enum class Kind { wavetable, sample, multisample, granular, spectral, count };
+enum class Loop { off, forward, pingPong };
+enum class Slices { off, four, eight, sixteen, thirtyTwo, hits };
 enum class FilterType { low12, low24, ladder, high12, high24, band12, band24, notch, peak, comb, vowel };
 enum class Route { filter1, filter2, both, direct, busA, busB };
 enum class Play { poly, mono, legato };
@@ -226,6 +232,34 @@ inline std::vector<Spec> buildSpecs()
     const char* paths[] { "Filter 1", "Filter 2", "Direct" }; const char* pathIds[] { "f1", "f2", "direct" }; const char* ends[] { "main", "bus A", "bus B" }; const char* endIds[] { "main", "a", "b" };
     for (int i = 0; i < pathCount; ++i) for (int k = 0; k < send::count; ++k)
         put (sendParam (i, k), std::string ("send_") + pathIds[i] + "_" + endIds[k], std::string (paths[i]) + " to " + ends[k], 0, 1, k == send::main ? 1.0f : 0.0f, Law::linear, "%", 0, 368 + i * send::count + k);
+    for (int o = 0; o < oscCount; ++o)
+    {
+        const std::string p { (char) ('a' + o), '_' }, n = std::string ("Osc ") + (char) ('A' + o) + " ";
+        const auto at = [&] (int k) { return srcParam (o, k); };
+        const auto to = [&] (int k) { return 800 + o * 32 + k; };
+        const auto plain = [&] (int k, const char* id, const char* name, float lo, float hi, float def, Law law, const char* unit, float step = 0) { put (at (k), p + id, n + name, lo, hi, def, law, unit, step, step > 0 ? 0 : to (k)); };
+        pick (at (src::kind), p + "kind", n + "engine", { "Wavetable", "Sample", "Multisample", "Granular", "Spectral" }, 0);
+        plain (src::start, "start", "start", 0, 1, 0, Law::linear, "%");
+        plain (src::end, "end", "end", 0, 1, 1, Law::linear, "%");
+        plain (src::loopStart, "loop_in", "loop start", 0, 1, 0, Law::linear, "%");
+        plain (src::loopEnd, "loop_out", "loop end", 0, 1, 1, Law::linear, "%");
+        pick (at (src::loop), p + "loop", n + "loop", { "No Loop", "Loop", "Ping-Pong" }, 0);
+        plain (src::fade, "fade", "loop fade", 0, 1, 0.1f, Law::linear, "%");
+        plain (src::speed, "speed", "speed", -2, 2, 1, Law::linear, "%");
+        pick (at (src::slices), p + "slices", n + "slices", { "No Slices", "4 Slices", "8 Slices", "16 Slices", "32 Slices", "At Hits" }, 0);
+        toggle (at (src::track), p + "track", n + "key tracking", true);
+        plain (src::root, "root", "root note", 0, 127, 60, Law::linear, "note", 1);
+        plain (src::grains, "grains", "grains", 1, 256, 24, Law::log, "count");
+        plain (src::size, "size", "grain size", 0.005f, 1, 0.09f, Law::log, "s");
+        plain (src::spray, "spray", "position spray", 0, 2, 0.04f, Law::square, "s");
+        plain (src::pitchSpray, "pitch_spray", "pitch spray", 0, 1200, 0, Law::square, "ct");
+        plain (src::panSpray, "pan_spray", "pan spray", 0, 1, 0.4f, Law::linear, "%");
+        plain (src::reverse, "reverse", "reverse chance", 0, 1, 0, Law::linear, "%");
+        pick (at (src::window), p + "window", n + "grain window", { "Round", "Flat", "Struck", "Swell", "Needle" }, 0);
+        plain (src::timbre, "timbre", "timbre shift", -24, 24, 0, Law::linear, "st");
+        plain (src::sieve, "sieve", "sieve", 0, 1, 0, Law::linear, "%");
+        plain (src::sieveShift, "sieve_shift", "sieve shift", -48, 48, 0, Law::linear, "st");
+    }
     std::vector<std::string> kinds; for (const auto& k : fxKinds()) kinds.push_back (k.name);
     for (int u = 0; u < fxCount; ++u)
     {

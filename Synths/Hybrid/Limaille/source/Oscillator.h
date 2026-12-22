@@ -10,6 +10,51 @@ constexpr int chunk = 32; // le moteur avance par morceaux de 32 échantillons a
 
 inline void panGains (float pan, float& l, float& r) { l = std::sqrt (0.5f * (1 - pan)) * 1.41421356f; r = std::sqrt (0.5f * (1 + pan)) * 1.41421356f; }
 
+/** Répartition des voix d'unison : désaccord, poids centre/côtés, panoramique alterné. Puissance constante quel que soit leur nombre.
+    La même pour tous les moteurs. */
+struct Fan
+{
+    alignas (16) float ratio[16] {}, gl[16] {}, gr[16] {}, spreads[16] {};
+    float power = 0;
+
+    Fan (const float* p, int count, const float* scatter)
+    {
+        const auto stack = (int) p[osc::stack];
+        const auto law = (Spread) (int) p[osc::spread];
+        for (int v = 0; v < count; ++v)
+        {
+            const auto spread = count == 1 ? 0.0f : 2.0f * (float) v / (float) (count - 1) - 1.0f;
+            const auto central = count == 1 || std::abs (spread) <= 1.01f / (float) (count - 1);
+            const auto g = central ? 1.0f : p[osc::blend];
+            power += g * g;
+            // Loi de désaccord : où chaque voix se place entre le centre et les bords.
+            const auto far = std::abs (spread);
+            auto bent = far;
+            switch (law)
+            {
+                case Spread::super: bent = far * (0.45f + 0.55f * far * far); break;
+                case Spread::exponential: bent = far * far * far; break;
+                case Spread::inverse: bent = far > 0 ? std::sqrt (far) : 0.0f; break;
+                case Spread::random: bent = far > 0 ? std::abs (scatter[v]) : 0.0f; break;
+                default: break;
+            }
+            const auto x = (spread < 0 ? -bent : bent) * p[osc::detune] * (0.69314718f / 1200.0f);
+            ratio[v] = 1 + x * (1 + x * (0.5f + x * 0.1666667f));
+            // Empilement : une voix sur deux ou sur trois monte d'une octave ou d'une quinte.
+            if (count > 1 && stack > 0)
+            {
+                if (stack == 1) ratio[v] *= v % 2 ? 2.0f : 1.0f;
+                else if (stack == 2) ratio[v] *= v % 2 ? 1.5f : 1.0f;
+                else ratio[v] *= v % 3 == 1 ? 2.0f : v % 3 == 2 ? 1.5f : 1.0f;
+            }
+            spreads[v] = spread;
+            const auto side = count == 1 ? 0.0f : (v % 2 ? -1.0f : 1.0f) * std::abs (spread) * (spread < 0 && count % 2 ? -1.0f : 1.0f);
+            panGains (std::clamp (p[osc::pan] + side * p[osc::width], -1.0f, 1.0f), gl[v], gr[v]);
+            gl[v] *= g; gr[v] *= g;
+        }
+    }
+};
+
 /** Oscillateur à table d'ondes, jusqu'à 16 voix d'unison par groupes de 4.
     Chaque étape (phase, déformations, lecture, amplitude) est une passe courte sur le morceau : le choix de la
     déformation se fait une fois par passe, jamais par échantillon. */
@@ -45,41 +90,7 @@ public:
         const auto* a = table.frame (level, first); const auto* b = table.frame (level, first + 1);
         const auto morph = where - (float) first;
 
-        // Répartition des voix : désaccord, poids centre/côtés, panoramique alterné. Puissance constante quel que soit leur nombre.
-        alignas (16) float ratio[16] {}, gl[16] {}, gr[16] {}, spreads[16] {};
-        const auto law = (Spread) (int) p[osc::spread];
-        auto power = 0.0f;
-        for (int v = 0; v < count; ++v)
-        {
-            const auto spread = count == 1 ? 0.0f : 2.0f * (float) v / (float) (count - 1) - 1.0f;
-            const auto central = count == 1 || std::abs (spread) <= 1.01f / (float) (count - 1);
-            const auto g = central ? 1.0f : p[osc::blend];
-            power += g * g;
-            // Loi de désaccord : où chaque voix se place entre le centre et les bords.
-            const auto far = std::abs (spread);
-            auto bent = far;
-            switch (law)
-            {
-                case Spread::super: bent = far * (0.45f + 0.55f * far * far); break;
-                case Spread::exponential: bent = far * far * far; break;
-                case Spread::inverse: bent = far > 0 ? std::sqrt (far) : 0.0f; break;
-                case Spread::random: bent = far > 0 ? std::abs (scatter[v]) : 0.0f; break;
-                default: break;
-            }
-            const auto x = (spread < 0 ? -bent : bent) * p[osc::detune] * (0.69314718f / 1200.0f);
-            ratio[v] = 1 + x * (1 + x * (0.5f + x * 0.1666667f));
-            // Empilement : une voix sur deux ou sur trois monte d'une octave ou d'une quinte.
-            if (count > 1 && stack > 0)
-            {
-                if (stack == 1) ratio[v] *= v % 2 ? 2.0f : 1.0f;
-                else if (stack == 2) ratio[v] *= v % 2 ? 1.5f : 1.0f;
-                else ratio[v] *= v % 3 == 1 ? 2.0f : v % 3 == 2 ? 1.5f : 1.0f;
-            }
-            spreads[v] = spread;
-            const auto side = count == 1 ? 0.0f : (v % 2 ? -1.0f : 1.0f) * std::abs (spread) * (spread < 0 && count % 2 ? -1.0f : 1.0f);
-            panGains (std::clamp (p[osc::pan] + side * p[osc::width], -1.0f, 1.0f), gl[v], gr[v]);
-            gl[v] *= g; gr[v] *= g;
-        }
+        const Fan fan16 (p, count, scatter); const auto& ratio = fan16.ratio; const auto& gl = fan16.gl; const auto& gr = fan16.gr; const auto& spreads = fan16.spreads; const auto power = fan16.power;
         const auto scale = p[osc::level] * p[osc::level] / std::sqrt (power), bare = 1 / std::sqrt (power * (float) std::max (1, count));
         for (int s = 0; s < n; ++s) mono[s] = 0;
 
@@ -182,6 +193,7 @@ private:
         }
     }
 
+public:
     static void bendLevel (Warp w, f4 a, const float* m, f4* y, int n)
     {
         switch (w)
@@ -198,6 +210,7 @@ private:
         }
     }
 
+private:
     static f4 read (const float* t, f4 at)
     {
         const auto i = toInt (at); const auto f = at - toFloat (i);

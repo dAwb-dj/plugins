@@ -4,13 +4,13 @@
 #include "Effects.h"
 #include "Modulators.h"
 #include "Oscillator.h"
+#include "Sampled.h"
 
 /** Moteur de Limaille, sans dépendance à JUCE.
 
     Chemin d'une voix : sources (oscillateurs, sub, bruit) -> chemins « filtre 1 », « filtre 2 », « direct » -> filtres -> enveloppe 1
     -> départs vers le rack principal et les bus A et B. Les effets passent après la somme des voix (Effects.h).
-    Pour la suite : un autre genre de source (échantillon, granulaire, spectral) se branche dans Voice::sources, à côté de
-    WavetableOscillator. */
+    Un oscillateur lit une table d'ondes (Oscillator.h) ou un son enregistré (Sampled.h) selon son réglage « engine ». */
 namespace limaille
 {
 struct Link { int source, via; float amount, curve; bool bipolar; };
@@ -23,6 +23,8 @@ struct Context
     float rate = 48000, bpm = 120;
     float base[liveCount] {}, norm[liveCount] {};       // réglages lissés, en clair et de 0 à 1
     const Wavetable* tables[oscCount] {}; const Wavetable* subTable = nullptr;
+    const Material* materials[oscCount] {}; Kind kinds[oscCount] {}; Cloud* clouds[oscCount] {}; Weave* weaves[oscCount] {}; // une place par voix, créées à la demande
+    float sieves[oscCount][257] {};
     LfoTables lfoTables[lfoCount];
     float lfoX[lfoCount] {}, lfoY[lfoCount] {};           // LFO communs (libres ou mono)
     bool lfoUsed[lfoCount] {}, lfoShared[lfoCount] {}, envUsed[envCount] {};
@@ -51,6 +53,7 @@ public:
         modulate (c, 0); // les positions de départ peuvent elles-mêmes être modulées
         for (int o = 0; o < oscCount; ++o) oscs[o].start (value + oscParam (o, 0), random);
         subOsc.start(); noiseGen.start (random);
+        for (int o = 0; o < oscCount; ++o) sampled[o].start ({ midiNote, velocity, (uint32_t) when, seed ^ (0x51f15eu * (uint32_t) (o + 1)) }, false);
         for (auto& f : filters) f.reset();
         std::memset (mono, 0, sizeof mono); for (auto& p : sent) for (auto& v : p) v = -1;
     }
@@ -58,7 +61,7 @@ public:
     void move (int midiNote, float velocity, bool retrigger)
     {
         note = midiNote; held = true; sustained = false;
-        if (retrigger) { strike = velocity; for (auto& e : envs) e.start (false); for (auto& l : lfos) l.start (random); }
+        if (retrigger) { strike = velocity; again = true; for (auto& e : envs) e.start (false); for (auto& l : lfos) l.start (random); }
     }
     void release() { held = sustained = false; for (auto& e : envs) e.release(); }
     void kill() { dying = true; }
@@ -112,6 +115,8 @@ public:
 
     void glideOver (float seconds) { glideLeft = seconds; }
     const float* values() const { return value; }
+    const Trace& trace (int o) const { return sampled[o].seen(); }
+    int place = 0; // rang dans le moteur : désigne sa mémoire de travail
     const LfoState& lfoState (int l) const { return lfos[l]; }
     float envLevel (int e) const { return envs[e].level(); }
 
@@ -138,12 +143,22 @@ private:
         { const auto* p = value + subAt; send ((int) p[sub::route], [&] (float* l, float* r) { subOsc.render (*c.subTable, p, cycles (tuned + 12 * p[sub::oct]), n, l, r, mono[3]); }); }
         for (const auto o : c.order)
         {
-            if (! c.heard[o] || c.tables[o] == nullptr) continue;
+            const auto kind = c.kinds[o]; const auto wave = kind == Kind::wavetable;
+            if (! c.heard[o] || (wave ? c.tables[o] == nullptr : c.materials[o] == nullptr || (kind == Kind::spectral && c.materials[o]->spectrum() == nullptr))) continue;
             const auto* p = value + oscParam (o, 0);
+            if (! wave)
+            {
+                if (again) sampled[o].start ({ note, strike, (uint32_t) order + ++turns, random.bits() }, true);
+                float from[chunk]; std::memcpy (from, mono[(int) p[osc::from]], sizeof from); const auto detuned = 12 * p[osc::oct] + p[osc::semi] + p[osc::coarse] + 0.01f * p[osc::fine];
+                send ((int) p[osc::route], [&] (float* l, float* r)
+                { sampled[o].render (*c.materials[o], kind, p, value + srcParam (o, 0), tuned, detuned, c.rate, from, n, l, r, mono[o], c.clouds[o] != nullptr ? c.clouds[o] + place : nullptr, c.weaves[o] != nullptr ? c.weaves[o] + place : nullptr, c.sieves[o]); });
+                continue;
+            }
             const auto inc = cycles (tuned + 12 * p[osc::oct] + p[osc::semi] + p[osc::coarse] + 0.01f * p[osc::fine]);
             float from[chunk]; std::memcpy (from, mono[(int) p[osc::from]], sizeof from); // copie : un oscillateur peut se moduler lui-même
             send ((int) p[osc::route], [&] (float* l, float* r) { oscs[o].render (*c.tables[o], p, inc, from, n, l, r, mono[o]); });
         }
+        again = false;
     }
 
 public:
@@ -199,7 +214,7 @@ private:
     }
 
     float value[soundCount] {}, mono[5][chunk] {};
-    WavetableOscillator oscs[oscCount]; SubOscillator subOsc; NoiseSource noiseGen;
+    WavetableOscillator oscs[oscCount]; SampledOscillator sampled[oscCount]; bool again = false; uint32_t turns = 0; SubOscillator subOsc; NoiseSource noiseGen;
     VoiceFilter filters[filterCount]; Envelope envs[envCount]; LfoState lfos[lfoCount];
     Random random; bool feeds[5] {}; float sent[pathCount][send::count] {};
     float strike = 1, chance = 0, swing = 0, gain = 0, fade = 1, glideLeft = 0, drift = 0, driftGoal = 0, driftAt = 0;
@@ -215,11 +230,22 @@ public:
     {
         std::atomic<float> pos[oscCount] {}, cut[filterCount] {}, lfoPhase[lfoCount] {}, lfoX[lfoCount] {}, lfoY[lfoCount] {}, env[envCount] {};
         std::atomic<int> voices { 0 };
+        std::atomic<float> head[oscCount] {}, grain[oscCount][Trace::most] {}; std::atomic<int> grains[oscCount] {};
     };
 
+    Engine() { for (int i = 0; i < voiceCount; ++i) voices[i].place = i; }
     void prepare (double sampleRate) { context.rate = (float) sampleRate; for (auto& v : voices) v.prepare (context.rate); racks.prepare (context.rate); settled = false; reset(); }
     /** Hors du thread audio : crée les effets demandés et calcule leurs réponses. */
-    void build (const float* plain) { racks.build (plain); }
+    void build (const float* plain)
+    {
+        racks.build (plain); const std::lock_guard<std::mutex> lock (making);
+        for (int o = 0; o < oscCount; ++o)
+        {
+            const auto kind = (Kind) (int) plain[srcParam (o, src::kind)];
+            if (kind == Kind::granular && ownClouds[o] == nullptr) { ownClouds[o] = std::make_unique<Cloud[]> (voiceCount); clouds[o].store (ownClouds[o].get(), std::memory_order_release); }
+            if (kind == Kind::spectral && ownWeaves[o] == nullptr) { Spectrum::fft(); Spectrum::window(); ownWeaves[o] = std::make_unique<Weave[]> (voiceCount); weaves[o].store (ownWeaves[o].get(), std::memory_order_release); }
+        }
+    }
     void reset() { for (auto& v : voices) v.silence(); keyCount = 0; pedal = false; context.bend = context.wheel = context.pressure = 0; for (auto& l : shared) l.start (random); racks.reset(); }
 
     void setLfo (int l, const LfoTables& t) { context.lfoTables[l] = t; }
@@ -270,6 +296,7 @@ public:
                     ++t.count; slotTarget[k] = -1;
                 }
         }
+        for (int o = 0; o < oscCount; ++o) { c.kinds[o] = (Kind) (int) c.base[srcParam (o, src::kind)]; c.clouds[o] = clouds[o].load (std::memory_order_acquire); c.weaves[o] = weaves[o].load (std::memory_order_acquire); }
         for (int l = 0; l < lfoCount; ++l) { const auto* p = c.base + lfoParam (l, 0); c.lfoShared[l] = p[lfo::mono] > 0.5f || (int) p[lfo::mode] == (int) LfoMode::free; }
 
         // Oscillateurs utiles : allumés, et entendus ou modulateurs d'un autre. Les modulateurs passent d'abord.
@@ -291,6 +318,8 @@ public:
 
     /** Tables nécessaires au son en cours ; une table pas encore prête est simplement muette. */
     void setTable (int o, const Wavetable* t) { context.tables[o] = t; }
+    void setMaterial (int o, const Material* m) { context.materials[o] = m; }
+    void setSieve (int o, const float* curve) { std::memcpy (context.sieves[o], curve, sizeof context.sieves[o]); }
     void setSubTable (const Wavetable* t) { context.subTable = t; }
 
     //==============================================================================
@@ -432,7 +461,11 @@ private:
         for (auto& v : voices) if (v.active) { ++count; if (last == nullptr || v.order > last->order) last = &v; }
         const auto set = [] (std::atomic<float>& a, float v) { a.store (v, std::memory_order_relaxed); };
         const auto* p = last != nullptr ? last->values() : context.base;
-        for (int o = 0; o < oscCount; ++o) set (display.pos[o], p[oscParam (o, osc::pos)]);
+        for (int o = 0; o < oscCount; ++o) 
+        {
+            set (display.pos[o], p[oscParam (o, osc::pos)]); if (context.kinds[o] == Kind::wavetable) continue;
+            const auto seen = last != nullptr ? last->trace (o) : Trace {}; set (display.head[o], seen.head); for (int k = 0; k < seen.count; ++k) set (display.grain[o][k], seen.grain[k]); display.grains[o].store (seen.count, std::memory_order_relaxed);
+        }
         for (int f = 0; f < filterCount; ++f) set (display.cut[f], p[filterParam (f, filter::cut)]);
         for (int e = 0; e < envCount; ++e) set (display.env[e], last != nullptr ? last->envLevel (e) : 0.0f);
         for (int l = 0; l < lfoCount; ++l)
@@ -446,6 +479,7 @@ private:
 
     Context context;
     Voice voices[voiceCount]; LfoState shared[lfoCount]; Random random;
+    std::unique_ptr<Cloud[]> ownClouds[oscCount]; std::unique_ptr<Weave[]> ownWeaves[oscCount]; std::atomic<Cloud*> clouds[oscCount] {}; std::atomic<Weave*> weaves[oscCount] {}; std::mutex making;
     Racks racks; const Voice* leader = voices; float live[liveCount] {}, returned[busCount] {};
     float wanted[liveCount] {}, goal[liveCount] {}, volume = 0;
     Key keys[128] {}; int keyCount = 0, lastNote = -1; uint64_t clock = 0, newest = 0;
