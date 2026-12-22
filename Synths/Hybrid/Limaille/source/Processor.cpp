@@ -37,6 +37,94 @@ static float understand (const Spec& s, const juce::String& t)
     return v;
 }
 
+//==============================================================================
+juce::String Processor::fxText (int unit, int knob, float n) const
+{
+    const auto& knobs = kindOf (kind (unit)).knobs; if (knob >= (int) knobs.size()) return {};
+    const auto& s = knobs[(size_t) knob]; const auto at = kindOf (kind (unit)).find ("Sync"); const auto synced = at >= 0 && plain (fxParam (unit, fx::knob + at)) > 0.5f;
+    if (s.unit == "sync") return n > 0.5f ? "On" : "Off";
+    if (s.unit == "time" || s.unit == "rate") return synced ? juce::String (divisions[divisionAt (n)].name) : describe (Spec { "", "", 0, 1, 0, Spec::Law::linear, s.unit == "time" ? "s" : "Hz", 0, 0, {} }, s.unit == "time" ? freeTime (n) : freeRate (n));
+    if (s.unit == "q") return juce::String (s.toPlain (n), 2);
+    if (s.unit == ":1") return juce::String (s.toPlain (n), 1) + ":1";
+    if (s.unit == "Hz" && s.lo < 0) return juce::String (s.toPlain (n), 1) + " Hz";
+    return describe (s, s.toPlain (n));
+}
+float Processor::fxValue (int unit, int knob, const juce::String& t) const
+{
+    const auto& knobs = kindOf (kind (unit)).knobs; if (knob >= (int) knobs.size()) return 0;
+    const auto& s = knobs[(size_t) knob]; if (s.unit == "sync") return t.containsIgnoreCase ("on") || t.getIntValue() > 0 ? 1.0f : 0.0f;
+    for (int i = 0; i < 16; ++i) if ((s.unit == "time" || s.unit == "rate") && t.trim().equalsIgnoreCase (divisions[i].name)) return (float) i / 15;
+    if (s.unit == "time") return juce::jlimit (0.0f, 1.0f, std::log2 (juce::jmax (0.001f, understand (Spec { "", "", 0, 1, 0, Spec::Law::linear, "s", 0, 0, {} }, t)) / 0.001f) / 10.965784f);
+    if (s.unit == "rate") return juce::jlimit (0.0f, 1.0f, std::log2 (juce::jmax (0.02f, t.getFloatValue()) / 0.02f) / 9.965784f);
+    return s.toNorm (understand (s, t));
+}
+
+juce::String Processor::family (int param) const
+{
+    if (param < subAt) return juce::String ("Osc ") + juce::String::charToString ((juce::juce_wchar) ('A' + param / osc::count));
+    if (param < noiseAt) return "Sub";
+    if (param < filterAt) return "Noise";
+    if (param < envAt) return "Filter " + juce::String (1 + (param - filterAt) / filter::count);
+    if (param < lfoAt) return "Env " + juce::String (1 + (param - envAt) / env::count);
+    if (param < macroAt) return "LFO " + juce::String (1 + (param - lfoAt) / lfo::count);
+    if (param < sendAt) return "Global";
+    if (param < fxAt) return "Sends";
+    if (param >= busAt) return "Buses";
+    const auto u = (param - fxAt) / fx::count, r = rackOf (u); static constexpr const char* racks[] { "Main ", "Bus A ", "Bus B " };
+    return racks[r] + juce::String (u - rackStart[r] + 1) + " " + juce::String (kindOf (kind (u)).name);
+}
+juce::String Processor::title (int param) const
+{
+    if (param < fxAt || param >= busAt) return specs()[(size_t) param].name;
+    const auto k = (param - fxAt) % fx::count - fx::knob; const auto& knobs = kindOf (kind ((param - fxAt) / fx::count)).knobs;
+    return k < 0 ? (k + fx::knob == fx::mix ? "Mix" : "Level") : k < (int) knobs.size() ? juce::String (knobs[(size_t) k].name) : juce::String ("Unused");
+}
+
+std::array<float, fx::count> Processor::unitValues (int u) const { std::array<float, fx::count> v {}; for (int k = 0; k < fx::count; ++k) v[(size_t) k] = plain (fxParam (u, k)); return v; }
+void Processor::setAll (int u, const std::array<float, fx::count>& v) { for (int k = 0; k < fx::count; ++k) change (fxParam (u, k), v[(size_t) k]); }
+
+void Processor::setUnit (int u, Fx f)
+{
+    if (kind (u) == f) return;
+    // Les boutons changent de sens : leurs liaisons n'en ont plus.
+    for (int s = 0; s < slotCount; ++s) if (const auto p = paramAt ((int) plain (slotParam (s, slot::target))); p >= fxParam (u, f == Fx::none ? 0 : (int) fx::knob) && p < fxParam (u + 1, 0)) disconnect (s);
+    std::array<float, fx::count> v {}; const auto& k = kindOf (f);
+    v[fx::type] = (float) (int) f; v[fx::on] = 1; v[fx::mode] = (float) k.mode; v[fx::lane] = f == Fx::none ? 0 : plain (fxParam (u, fx::lane)); v[fx::mix] = k.mix;
+    for (size_t i = 0; i < knobCount; ++i) v[fx::knob + i] = i < k.knobs.size() ? k.knobs[i].toNorm (k.knobs[i].def) : 0.5f;
+    setAll (u, v);
+}
+
+void Processor::moveUnit (int from, int to)
+{
+    if (from == to) return;
+    std::array<int, fxCount> goes; for (int i = 0; i < fxCount; ++i) goes[(size_t) i] = i; // où va chaque place
+    const auto target = kind (to) == Fx::none;
+    if (target || rackOf (from) != rackOf (to)) std::swap (goes[(size_t) from], goes[(size_t) to]); // vers une place vide ou un autre rack : échange
+    else { const auto step = from < to ? 1 : -1; for (int i = from; i != to; i += step) goes[(size_t) (i + step)] = i; goes[(size_t) from] = to; }
+    std::array<std::array<float, fx::count>, fxCount> all; for (int i = 0; i < fxCount; ++i) all[(size_t) i] = unitValues (i);
+    std::array<int, slotCount> aims; for (int s = 0; s < slotCount; ++s) aims[(size_t) s] = paramAt ((int) plain (slotParam (s, slot::target)));
+    for (int i = 0; i < fxCount; ++i) if (goes[(size_t) i] != i) setAll (goes[(size_t) i], all[(size_t) i]);
+    for (int s = 0; s < slotCount; ++s)
+        if (const auto p = aims[(size_t) s]; p >= fxAt && p < busAt) { const auto u = (p - fxAt) / fx::count; if (const auto g = goes[(size_t) u]; g != u) change (slotParam (s, slot::target), (float) specs()[(size_t) fxParam (g, (p - fxAt) % fx::count)].target); }
+}
+
+void Processor::copyUnit (int u)
+{
+    const auto r = rackOf (u); auto place = -1;
+    for (int i = u + 1; i < rackStart[r + 1] && place < 0; ++i) if (kind (i) == Fx::none) place = i;
+    for (int i = u - 1; i >= rackStart[r] && place < 0; --i) if (kind (i) == Fx::none) place = i;
+    if (place < 0) return;
+    setAll (place, unitValues (u)); if (place > u + 1) moveUnit (place, u + 1);
+}
+
+Fx Processor::splitBefore (int u) const
+{
+    auto found = Fx::none;
+    for (int i = rackStart[rackOf (u)]; i < u; ++i)
+        if (plain (fxParam (i, fx::on)) > 0.5f && kind (i) != Fx::none) { if (isSplit (kind (i))) found = kind (i); else if (plain (fxParam (i, fx::lane)) < 0.5f) found = Fx::none; } // un effet sur « All » réunit les bandes
+    return found;
+}
+
 juce::AudioProcessorValueTreeState::ParameterLayout Processor::createLayout()
 {
     using namespace juce;
@@ -44,7 +132,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout Processor::createLayout()
     for (int i = 0; i < paramCount; ++i)
     {
         const auto& s = specs()[(size_t) i];
-        const ParameterID id { s.id, 1 };
+        const ParameterID id { s.id, i >= sendAt && i < slotAt ? 2 : 1 }; // 2 : arrivés avec la version 0.2
         // Le câblage de la matrice est sauvegardé mais ne s'automatise pas ; ses quantités, si.
         const auto automatable = i < slotAt || (i - slotAt) % slot::count == slot::amount;
         if (s.law == Spec::Law::toggle) layout.add (std::make_unique<AudioParameterBool> (id, s.name, s.def > 0.5f, AudioParameterBoolAttributes().withAutomatable (automatable)));
@@ -59,6 +147,14 @@ juce::AudioProcessorValueTreeState::ParameterLayout Processor::createLayout()
             NormalisableRange<float> range (s.lo, s.hi, [spec] (float, float, float n) { return spec->toPlain (n); }, [spec] (float, float, float v) { return spec->toNorm (v); },
                                             [spec] (float lo, float hi, float v) { return jlimit (lo, hi, spec->step > 0 ? std::round (v / spec->step) * spec->step : v); });
             range.interval = s.step;
+            if (s.unit == "fx")
+            {
+                // Le texte dépend de l'effet posé à cette place.
+                const auto unit = (i - fxAt) / fx::count, knob = (i - fxAt) % fx::count - fx::knob;
+                layout.add (std::make_unique<AudioParameterFloat> (id, s.name, range, s.def, AudioParameterFloatAttributes().withStringFromValueFunction ([this, unit, knob] (float v, int) { return fxText (unit, knob, v); })
+                                .withValueFromStringFunction ([this, unit, knob] (const String& t) { return fxValue (unit, knob, t); })));
+                continue;
+            }
             layout.add (std::make_unique<AudioParameterFloat> (id, s.name, range, s.def, AudioParameterFloatAttributes().withAutomatable (automatable)
                             .withStringFromValueFunction ([spec] (float v, int) { return describe (*spec, v); })
                             .withValueFromStringFunction ([spec] (const String& t) { return understand (*spec, t); })));
@@ -113,12 +209,14 @@ void Processor::loadTables()
     store.loadSub();
     for (int o = 0; o < oscCount; ++o)
         if (const auto t = (int) plain (oscParam (o, osc::table)); plain (oscParam (o, osc::on)) > 0.5f && store.ready (t) == nullptr) store.load (t);
+    std::array<float, paramCount> now; for (size_t i = 0; i < now.size(); ++i) now[i] = plain ((int) i);
+    engine.build (now.data());
 }
 
 void Processor::prepareToPlay (double rate, int block)
 {
-    loadTables();
     engine.prepare (rate);
+    loadTables();
     spare.assign ((size_t) juce::jmax (block, 1), 0.0f);
 }
 

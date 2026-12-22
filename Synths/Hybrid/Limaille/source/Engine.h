@@ -253,8 +253,8 @@ public:
         for (int s = 0; s < slotCount; ++s)
         {
             const auto* p = plain + slotParam (s, 0);
-            const auto live = p[slot::on] > 0.5f && p[slot::source] > 0.5f && p[slot::amount] != 0;
-            slotTarget[s] = live ? paramAt ((int) p[slot::target]) : -1;
+            const auto linked = p[slot::on] > 0.5f && p[slot::source] > 0.5f && p[slot::amount] != 0;
+            slotTarget[s] = linked ? paramAt ((int) p[slot::target]) : -1;
         }
         for (int s = 0; s < slotCount; ++s)
         {

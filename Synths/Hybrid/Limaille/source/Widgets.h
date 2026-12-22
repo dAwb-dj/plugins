@@ -71,6 +71,7 @@ public:
     void paint (juce::Graphics&) override;
     void paintOverChildren (juce::Graphics&) override;
     void refresh (bool matrixChanged);
+    void retext() { dial.updateText(); }
 
     bool isInterestedInDragSource (const SourceDetails& d) override { return target() > 0 && d.description.isInt(); }
     void itemDragEnter (const SourceDetails&) override { aimed = true; repaint(); }
@@ -103,6 +104,7 @@ class Menu final : public juce::ComboBox
 public:
     enum class Content { choices, sources, targets };
     Menu (Processor& p, int index, Content c = Content::choices);
+    void fillTargets (Processor&);
 private:
     juce::ParameterAttachment attachment;
 };

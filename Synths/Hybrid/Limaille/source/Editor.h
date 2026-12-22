@@ -2,6 +2,8 @@
 #include "Presets.h"
 #include "Views.h"
 #include <ui/Choice.h>
+#include "FxView.h"
+#include "Library.h"
 
 namespace limaille
 {
@@ -37,8 +39,9 @@ class OscCard final : public Card { public: OscCard (Processor&, int); void resi
 class SubCard final : public Card { public: explicit SubCard (Processor&); void resized() override; private: std::vector<juce::Component*> at; };
 class NoiseCard final : public Card { public: explicit NoiseCard (Processor&); void resized() override; private: std::vector<juce::Component*> at; };
 class FilterCard final : public Card { public: FilterCard (Processor&, int); void resized() override; private: std::vector<juce::Component*> at; };
+class BusCard final : public Card { public: BusCard (Processor&, int); void resized() override; private: std::vector<juce::Component*> at; };
 class StripCard final : public Card { public: StripCard (Processor&, const char*, int on, int route, std::vector<std::pair<int, const char*>>); void resized() override; private: juce::Component *power = nullptr, *way = nullptr; std::vector<juce::Component*> at; };
-class MatrixCard final : public Card { public: MatrixCard (Processor&, int from, int to); void resized() override; void paint (juce::Graphics&) override; private: std::vector<std::array<juce::Component*, 7>> rows; };
+class MatrixCard final : public Card { public: MatrixCard (Processor&, int from, int to); void resized() override; void paint (juce::Graphics&) override; void tick (bool) override; private: juce::int64 effects = -1; std::vector<std::array<juce::Component*, 7>> rows; };
 class VoiceCard final : public Card { public: explicit VoiceCard (Processor&); void resized() override; private: std::vector<juce::Component*> at; std::unique_ptr<shared::style::Choice> mode; };
 class PitchCard final : public Card { public: explicit PitchCard (Processor&); void resized() override; private: std::vector<juce::Component*> at; };
 
@@ -67,6 +70,55 @@ private:
 };
 class PlayCard final : public Card { public: explicit PlayCard (Processor&); void resized() override; void tick (bool) override; private: std::vector<Chip*> chips; };
 
+/** Une place de rack : l'effet, son dessin et ses boutons. Le contenu se reconstruit quand le type change. */
+class FxCard final : public Card, public juce::DragAndDropTarget
+{
+public:
+    FxCard (Processor&, int unit); void resized() override; void tick (bool) override; void paint (juce::Graphics&) override; void paintOverChildren (juce::Graphics&) override;
+    bool isInterestedInDragSource (const SourceDetails& d) override { return d.description.isString() && d.description.toString().startsWith ("unit "); }
+    void itemDragEnter (const SourceDetails&) override { aimed = true; repaint(); }
+    void itemDragExit (const SourceDetails&) override { aimed = false; repaint(); }
+    void itemDropped (const SourceDetails& d) override { aimed = false; repaint(); plugin.moveUnit (d.description.toString().getTrailingIntValue(), unit); }
+private:
+    struct Grip final : juce::Component, juce::SettableTooltipClient
+    {
+        explicit Grip (FxCard& c) : card (c) { setTooltip ("Drag onto another slot to move, click for more"); setTitle ("Move or duplicate"); setMouseCursor (juce::MouseCursor::DraggingHandCursor); }
+        void paint (juce::Graphics&) override;
+        void mouseDrag (const juce::MouseEvent& e) override
+        { if (auto* c = juce::DragAndDropContainer::findParentDragContainerFor (this); c != nullptr && e.getDistanceFromDragStart() > 4 && ! c->isDragAndDropActive()) c->startDragging ("unit " + juce::String (card.unit), this); }
+        void mouseUp (const juce::MouseEvent& e) override { if (! e.mouseWasDraggedSinceMouseDown()) card.showMenu(); }
+        FxCard& card;
+    };
+    void build(); void fillLanes(); void showMenu();
+    const int unit; Fx kind = Fx::count; Fx split = Fx::count; bool aimed = false, synced = false;
+    juce::ComboBox types, modes, lanes; std::unique_ptr<juce::ParameterAttachment> typeLink, modeLink, laneLink; Grip grip { *this }; Toggle* power = nullptr; FxView* view = nullptr;
+};
+
+/** Barre de presets : ceux d'usine et ceux de l'utilisateur dans un même menu. */
+class Browser final : public juce::Component, private juce::AudioProcessorParameter::Listener
+{
+public:
+    Browser (Processor&); ~Browser() override;
+    void resized() override; void tick(); void refresh();
+    std::function<void()> onSave;
+    void load (const juce::File&);
+    Library library;
+private:
+    void parameterValueChanged (int, float) override { moved = true; } void parameterGestureChanged (int, bool) override {}
+    void choose (int factory); void step (int); void showMenu();
+    Processor& plugin; shared::PresetBank bank; juce::TextButton previous { "<" }, name, next { ">" }, save { "Save" }; std::atomic<bool> moved { true }; int wait = 0, drawings = -1; std::unique_ptr<juce::FileChooser> chooser;
+};
+
+/** Panneau « Save » : dessiné dans la fenêtre du plugin, sans fenêtre à part. */
+class SavePanel final : public juce::Component
+{
+public:
+    SavePanel (Processor&, Browser&); void open(); void paint (juce::Graphics&) override; void resized() override; void mouseDown (const juce::MouseEvent& e) override { if (! box().contains (e.getPosition())) setVisible (false); }
+private:
+    juce::Rectangle<int> box() const { return getLocalBounds().withSizeKeepingCentre (380, 210); } void write(); void warn();
+    Processor& plugin; Browser& browser; juce::TextEditor name; juce::ComboBox category; juce::TextButton cancel { "Cancel" }, save { "Save" }; juce::Label message;
+};
+
 class Editor final : public juce::AudioProcessorEditor, public juce::DragAndDropContainer, private juce::Timer
 {
 public:
@@ -77,17 +129,20 @@ public:
     void show (int page);
     void tick();
     void refreshPreset() { presets.refresh(); }
+    void openSave() { saving.open(); }
+    void showBuses (bool);
 
     static constexpr int rate = 24; // images par seconde, au plus
-    static constexpr int pageCount = 4;
-    static constexpr const char* pageNames[pageCount] { "Osc", "Mix", "Matrix", "Global" }; // « FX » s'ajoutera ici avec ses effets
+    static constexpr int pageCount = 5;
+    static constexpr const char* pageNames[pageCount] { "Osc", "Mix", "FX", "Matrix", "Global" };
 
 private:
     void timerCallback() override { tick(); }
     Processor& plugin; Look look; juce::TooltipWindow tooltips { this, 700 };
-    shared::PresetBar presets; std::array<juce::TextButton, pageCount> tabs; Control volume; LevelView meters; juce::Label voices;
+    Browser presets; std::array<juce::TextButton, pageCount> tabs; Control volume; LevelView meters; juce::Label voices;
     std::array<std::vector<std::unique_ptr<Card>>, pageCount> pages; std::vector<std::unique_ptr<Card>> common;
     juce::MidiKeyboardComponent keys; shared::style::Layer background; int page = -1, shownVoices = -1; juce::int64 matrix = -1;
+    juce::TextButton racks[2]; bool buses = false; SavePanel saving;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (Editor)
 };

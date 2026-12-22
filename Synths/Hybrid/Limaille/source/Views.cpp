@@ -9,7 +9,7 @@ Control::Control (Processor& p, int index, juce::String name, Kind k) : plugin (
 {
     const auto& spec = specs()[(size_t) index];
     dial.setLookAndFeel (&look.getObject());
-    dial.setName (title); dial.setTitle (p.parameter (index).getName (64));
+    dial.setName (title); dial.setTitle (p.title (index));
     dial.setSliderStyle (kind == Kind::knob ? juce::Slider::RotaryHorizontalVerticalDrag : juce::Slider::LinearBar);
     dial.setTextBoxStyle (kind == Kind::knob ? juce::Slider::TextBoxBelow : juce::Slider::NoTextBox, false, 60, 14);
     if (kind == Kind::bar) dial.setSliderSnapsToMousePosition (false);
@@ -17,7 +17,7 @@ Control::Control (Processor& p, int index, juce::String name, Kind k) : plugin (
     addAndMakeVisible (dial);
     attachment = std::make_unique<juce::SliderParameterAttachment> (p.parameter (index), dial);
     dial.setDoubleClickReturnValue (true, spec.def);
-    dial.setTooltip (spec.target > 0 ? p.parameter (index).getName (64) + ". Right-click for modulations, Alt-drag for their depth" : p.parameter (index).getName (64));
+    const auto full = index >= fxAt && index < busAt ? p.family (index) + ": " + p.title (index) : p.title (index); dial.setTooltip (spec.target > 0 ? full + ". Right-click for modulations, Alt-drag for their depth" : full);
     setBufferedToImage (true);
     refresh (true);
 }
@@ -90,7 +90,7 @@ void Control::refresh (bool matrixChanged)
 
 void Control::showMenu()
 {
-    juce::PopupMenu menu; menu.addSectionHeader (plugin.parameter (param).getName (64));
+    juce::PopupMenu menu; menu.addSectionHeader (param >= fxAt && param < busAt ? plugin.family (param) + ": " + plugin.title (param) : plugin.title (param));
     menu.addItem ("Reset", [this] { plugin.change (param, specs()[(size_t) param].def); });
     for (const auto s : slots)
     {
@@ -133,23 +133,13 @@ void Control::Dial::mouseUp (const juce::MouseEvent& e)
 }
 
 //==============================================================================
-static juce::String familyOf (int param)
-{
-    if (param < subAt) return juce::String ("Osc ") + juce::String::charToString ((juce::juce_wchar) ('A' + param / osc::count));
-    if (param < noiseAt) return "Sub";
-    if (param < filterAt) return "Noise";
-    if (param < envAt) return "Filter " + juce::String (1 + (param - filterAt) / filter::count);
-    if (param < lfoAt) return "Env " + juce::String (1 + (param - envAt) / env::count);
-    if (param < macroAt) return "LFO " + juce::String (1 + (param - lfoAt) / lfo::count);
-    return "Global";
-}
-
 Menu::Menu (Processor& p, int index, Content content)
     : attachment (p.parameter (index), [this] (float v) { setSelectedId (juce::roundToInt (v) + 1, juce::dontSendNotification); })
 {
     auto& root = *getRootMenu();
     const auto& spec = specs()[(size_t) index];
-    if (content == Content::choices) for (size_t i = 0; i < spec.choices.size(); ++i) root.addItem ((int) i + 1, spec.choices[i]);
+    if (content == Content::targets) fillTargets (p);
+    else if (content == Content::choices) for (size_t i = 0; i < spec.choices.size(); ++i) root.addItem ((int) i + 1, spec.choices[i]);
     else if (content == Content::sources)
     {
         root.addItem (1, "None");
@@ -157,18 +147,25 @@ Menu::Menu (Processor& p, int index, Content content)
         group ("Envelopes", source::env1, source::lfo1); group ("LFOs", source::lfo1, source::macro1); group ("LFOs, second output", source::lfoY1, source::count);
         group ("Macros", source::macro1, source::velocity); group ("Playing", source::velocity, source::lfoY1);
     }
-    else
-    {
-        root.addItem (1, "None");
-        juce::PopupMenu family; juce::String name;
-        const auto flush = [&] { if (name.isNotEmpty()) root.addSubMenu (name, family); family.clear(); };
-        for (int i = 0; i < soundCount; ++i)
-            if (const auto& s = specs()[(size_t) i]; s.target > 0) { const auto f = familyOf (i); if (f != name) { flush(); name = f; } family.addItem (s.target + 1, s.name); }
-        flush();
-    }
     setTitle (p.parameter (index).getName (64));
     onChange = [this] { if (const auto id = getSelectedId(); id > 0) attachment.setValueAsCompleteGesture ((float) (id - 1)); };
     attachment.sendInitialUpdate();
+}
+
+/** Les réglages modulables, par famille. Les effets y figurent sous leur nom du moment ; une place vide n'y est pas. */
+void Menu::fillTargets (Processor& p)
+{
+    clear (juce::dontSendNotification); auto& root = *getRootMenu(); root.addItem (1, "None");
+    juce::PopupMenu family; juce::String name;
+    const auto flush = [&] { if (name.isNotEmpty() && family.getNumItems() > 0) root.addSubMenu (name, family); family.clear(); };
+    for (int i = 0; i < liveCount; ++i)
+    {
+        const auto& s = specs()[(size_t) i]; if (s.target == 0) continue;
+        const auto effect = i >= fxAt && i < busAt; if (effect && (p.kind ((i - fxAt) / fx::count) == Fx::none || p.title (i) == "Unused")) continue;
+        const auto f = p.family (i); if (f != name) { flush(); name = f; }
+        family.addItem (s.target + 1, effect ? f + ": " + p.title (i) : p.title (i));
+    }
+    flush(); attachment.sendInitialUpdate();
 }
 
 void Chip::paint (juce::Graphics& g)
@@ -245,17 +242,21 @@ juce::int64 FilterView::state() const
     return keyOf (k, juce::roundToInt (std::log2 (cut) * 24));
 }
 
-/** Module de la réponse du modèle analogique de chaque type, en dB. */
 float FilterView::response (float hz) const
 {
-    using C = std::complex<float>;
     const auto get = [this] (int k) { return plugin.plain (filterParam (index, k)); };
     const auto cut = plugin.display().voices.load() > 0 ? plugin.display().cut[index].load() : get (filter::cut);
-    const auto res = get (filter::res), shape = get (filter::shape), k = 2 * (1 - res) * (1 - res) + 0.04f, wide = 1.6f - 0.6f * res;
+    return filterResponse ((FilterType) (int) get (filter::type), cut, get (filter::res), get (filter::shape), get (filter::mix), get (filter::level), hz);
+}
+
+float filterResponse (FilterType type, float cut, float res, float shape, float mix, float level, float hz)
+{
+    using C = std::complex<float>;
+    const auto k = 2 * (1 - res) * (1 - res) + 0.04f, wide = 1.6f - 0.6f * res;
     const C s { 0, hz / cut }; const auto one = C (1.0f), up = C (0, hz / (cut * (1 + 3 * shape))), down = C (0, hz * (1 + 3 * shape) / cut);
     const auto low = [&] (C x, float d) { return one / (x * x + d * x + one); }; const auto high = [&] (C x, float d) { return x * x * low (x, d); }; const auto band = [&] (C x, float d) { return std::sqrt (2 * d) * x * low (x, d); };
     C h = one;
-    switch ((FilterType) (int) get (filter::type))
+    switch (type)
     {
         case FilterType::low12: h = low (s, k); break;
         case FilterType::low24: h = low (s, wide) * low (up, k); break;
@@ -275,8 +276,7 @@ float FilterView::response (float hz) const
             break;
         }
     }
-    const auto mix = get (filter::mix);
-    return 20 * std::log10 (std::abs (mix * h + (1 - mix)) * get (filter::level) + 1.0e-5f);
+    return 20 * std::log10 (std::abs (mix * h + (1 - mix)) * level + 1.0e-5f);
 }
 
 void FilterView::paint (juce::Graphics& g)

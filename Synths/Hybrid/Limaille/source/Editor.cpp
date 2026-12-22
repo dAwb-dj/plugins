@@ -49,6 +49,10 @@ void FilterCard::resized()
     r = a.removeFromBottom (60); spread (r, { at[3], at[4], at[5], at[6], at[7], at[8], at[9], at[10] }, 0); a.removeFromBottom (5); at[2]->setBounds (a);
 }
 
+BusCard::BusCard (Processor& p, int b) : Card (p)
+{ heading = b == 0 ? "Bus A" : "Bus B"; at = { &knob (busAt + bus::levelA + b, "Return"), &toggle (busAt + bus::insertA + b, "Into main") }; static_cast<Toggle*> (at[1])->setTooltip ("On: the bus goes through the main effects. Off: it is added after them"); }
+void BusCard::resized() { auto a = getLocalBounds().reduced (10); a.removeFromTop (30); at[1]->setBounds (a.removeFromTop (22)); a.removeFromTop (14); at[0]->setBounds (a.removeFromTop (94)); }
+
 StripCard::StripCard (Processor& p, const char* title, int on, int route, std::vector<std::pair<int, const char*>> knobs) : Card (p)
 {
     if (on >= 0) power = &toggle (on, title, true); else heading = title;
@@ -59,7 +63,7 @@ void StripCard::resized()
 {
     auto a = getLocalBounds().reduced (10); auto r = a.removeFromTop (22); if (power != nullptr) power->setBounds (r); a.removeFromTop (8);
     r = a.removeFromTop (22); if (way != nullptr) way->setBounds (r); a.removeFromTop (14);
-    auto first = true; for (auto* c : at) { c->setBounds (a.removeFromTop (first ? 128 : 84)); a.removeFromTop (12); first = false; }
+    const auto rows = juce::jmax (4, (int) at.size()), h = (a.getHeight() - 6 * (rows - 1)) / rows; for (auto* c : at) { c->setBounds (a.removeFromTop (h)); a.removeFromTop (6); }
 }
 
 MatrixCard::MatrixCard (Processor& p, int from, int to) : Card (p)
@@ -78,6 +82,13 @@ void MatrixCard::paint (juce::Graphics& g)
 {
     Card::paint (g); g.setColour (palette.soft); g.setFont (font (11.0f)); auto x = 10; const int widths[] { 30, 100, 112, 166, 100, 70, 40 }; const char* names[] { "On", "Source", "Amount", "Target", "Via", "Curve", "+/-" };
     for (int i = 0; i < 7; ++i) { g.drawText (names[i], x + 2, 6, widths[i], 18, juce::Justification::centredLeft); x += widths[i] + 4; }
+}
+
+void MatrixCard::tick (bool changed)
+{
+    juce::int64 now = 0; for (int u = 0; u < fxCount; ++u) now = now * 31 + (int) plugin.kind (u);
+    if (now != effects) { effects = now; for (auto& row : rows) static_cast<Menu*> (row[3])->fillTargets (plugin); }
+    Card::tick (changed);
 }
 
 VoiceCard::VoiceCard (Processor& p) : Card (p)
@@ -199,6 +210,157 @@ void PlayCard::resized() { auto a = getLocalBounds().reduced (7); const auto h =
 void PlayCard::tick (bool changed) { if (changed) for (auto* c : chips) c->setUses (usesOf (plugin, { c->source })); }
 
 //==============================================================================
+FxCard::FxCard (Processor& p, int u) : Card (p), unit (u)
+{
+    auto& root = *types.getRootMenu(); root.addItem (1, "Empty");
+    const std::pair<const char*, std::vector<Fx>> families[] { { "Space", { Fx::reverb, Fx::convolver, Fx::delay } }, { "Dirt", { Fx::distortion } }, { "Motion", { Fx::chorus, Fx::flanger, Fx::phaser, Fx::shifter, Fx::widener } },
+                                                              { "Level and tone", { Fx::compressor, Fx::eq, Fx::filter, Fx::utility } }, { "Splitters", { Fx::splitTwo, Fx::splitThree, Fx::splitSides } } };
+    for (const auto& [name, list] : families) { root.addSectionHeader (name); for (const auto f : list) root.addItem ((int) f + 1, kindOf (f).name); }
+    types.setTitle ("Effect"); modes.setTitle ("Mode"); lanes.setTitle ("Band"); lanes.setTooltip ("Which band of the splitter this effect works on. All puts the bands back together first");
+    const auto tie = [this] (std::unique_ptr<juce::ParameterAttachment>& link, juce::ComboBox& box, int k)
+    { link = std::make_unique<juce::ParameterAttachment> (plugin.parameter (fxParam (unit, k)), [&box] (float v) { box.setSelectedId (juce::roundToInt (v) + 1, juce::dontSendNotification); }); link->sendInitialUpdate(); };
+    tie (typeLink, types, fx::type); tie (modeLink, modes, fx::mode); tie (laneLink, lanes, fx::lane);
+    types.onChange = [this] { if (const auto id = types.getSelectedId(); id > 0) plugin.setUnit (unit, (Fx) (id - 1)); };
+    modes.onChange = [this] { if (const auto id = modes.getSelectedId(); id > 0) modeLink->setValueAsCompleteGesture ((float) (id - 1)); };
+    lanes.onChange = [this] { if (const auto id = lanes.getSelectedId(); id > 0) laneLink->setValueAsCompleteGesture ((float) (id - 1)); };
+    for (juce::Component* c : std::initializer_list<juce::Component*> { &types, &grip }) addAndMakeVisible (c);
+    addChildComponent (modes); addChildComponent (lanes); build();
+}
+
+void FxCard::build()
+{
+    kind = plugin.kind (unit); controls.clear(); views.clear(); parts.clear(); power = nullptr; view = nullptr; grip.setVisible (kind != Fx::none); modes.clear (juce::dontSendNotification);
+    if (kind != Fx::none)
+    {
+        const auto& k = kindOf (kind); power = &toggle (fxParam (unit, fx::on), ""); view = &add (new FxView (plugin, unit));
+        for (size_t i = 0; i < k.knobs.size(); ++i) knob (fxParam (unit, fx::knob + (int) i), k.knobs[i].name.c_str());
+        if (! isSplit (kind)) { knob (fxParam (unit, fx::mix), "Mix"); knob (fxParam (unit, fx::level), "Level"); }
+        for (size_t i = 0; i < k.modes.size(); ++i) modes.addItem (k.modes[i], (int) i + 1);
+        modeLink->sendInitialUpdate();
+    }
+    modes.setVisible (modes.getNumItems() > 0); split = Fx::count; fillLanes(); resized(); repaint();
+}
+
+void FxCard::fillLanes()
+{
+    const auto now = kind == Fx::none || isSplit (kind) ? Fx::none : plugin.splitBefore (unit); if (now == split) return;
+    split = now; const auto& names = lanesOf (now); lanes.clear (juce::dontSendNotification); for (size_t i = 0; i < names.size(); ++i) lanes.addItem ("Band: " + juce::String (names[i]), (int) i + 1);
+    lanes.setSelectedId (juce::jlimit (1, (int) names.size(), (int) plugin.plain (fxParam (unit, fx::lane)) + 1), juce::dontSendNotification); lanes.setVisible (names.size() > 1); resized();
+}
+
+void FxCard::resized()
+{
+    auto a = getLocalBounds().reduced (8); auto r = a.removeFromTop (22); if (power != nullptr) power->setBounds (r.removeFromLeft (30)); grip.setBounds (r.removeFromRight (26)); r.removeFromRight (4); types.setBounds (r); if (kind == Fx::none) return;
+    a.removeFromTop (5); auto strip = a.removeFromTop (46);
+    if (modes.isVisible() || lanes.isVisible()) { auto side = strip.removeFromLeft (112); strip.removeFromLeft (6); if (modes.isVisible()) modes.setBounds (side.removeFromTop (21)); side.removeFromTop (4); lanes.setBounds (side.removeFromTop (21)); }
+    if (view != nullptr) view->setBounds (strip);
+    a.removeFromTop (5); const auto h = (a.getHeight() - 2) / 2, w = a.getWidth() / 5; for (size_t i = 0; i < controls.size(); ++i) controls[i]->setBounds (a.getX() + (int) (i % 5) * w, a.getY() + (int) (i / 5) * (h + 2), w, h);
+}
+
+void FxCard::tick (bool changed)
+{
+    if (plugin.kind (unit) != kind) { build(); changed = true; }
+    fillLanes();
+    if (const auto s = kindOf (kind).find ("Sync"); s >= 0) if (const auto now = plugin.plain (fxParam (unit, fx::knob + s)) > 0.5f; now != synced) { synced = now; for (auto* c : controls) c->retext(); }
+    if (kind == Fx::compressor) for (size_t i = 6; i < 8; ++i) controls[i]->setEnabled (plugin.plain (fxParam (unit, fx::mode)) > 0.5f); // les gains de bande n'existent qu'en trois bandes
+    if (kind == Fx::distortion) controls[4]->setEnabled (plugin.plain (fxParam (unit, fx::mode)) > 6.5f);
+    Card::tick (changed);
+}
+
+void FxCard::paint (juce::Graphics& g)
+{
+    Card::paint (g); if (kind != Fx::none) return;
+    g.setColour (palette.edge); g.setFont (font (12.0f)); g.drawText ("Slot " + juce::String (unit - rackStart[rackOf (unit)] + 1) + " is empty", getLocalBounds().withTrimmedTop (30), juce::Justification::centred);
+}
+void FxCard::paintOverChildren (juce::Graphics& g) { if (aimed) { g.setColour (spark); g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (1), 8, 2); } }
+void FxCard::Grip::paint (juce::Graphics& g)
+{ g.setColour (isMouseOver() ? palette.text : palette.soft); const auto c = getLocalBounds().toFloat().getCentre(); for (int x = -1; x <= 1; ++x) for (int y = -1; y <= 1; y += 2) g.fillEllipse (juce::Rectangle<float> (3, 3).withCentre (c.translated ((float) x * 6, (float) y * 3))); }
+
+void FxCard::showMenu()
+{
+    juce::PopupMenu m, places; static constexpr const char* names[] { "Main", "Bus A", "Bus B" };
+    for (int r = 0; r < 3; ++r) if (r != rackOf (unit)) { auto free = -1; for (int u = rackStart[r]; u < rackStart[r + 1] && free < 0; ++u) if (plugin.kind (u) == Fx::none) free = u; places.addItem (names[r], free >= 0, false, [this, free] { plugin.moveUnit (unit, free); }); }
+    m.addItem ("Duplicate", [this] { plugin.copyUnit (unit); }); m.addSubMenu ("Move to", places); m.addItem ("Remove", [this] { plugin.setUnit (unit, Fx::none); });
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&grip).withParentComponent (getTopLevelComponent()));
+}
+
+//==============================================================================
+Browser::Browser (Processor& p) : plugin (p), bank (p.state, factoryPresets())
+{
+    previous.setTitle ("Previous preset"); next.setTitle ("Next preset"); name.setTitle ("Presets"); save.setTooltip ("Keep this sound as a preset of your own");
+    previous.onClick = [this] { step (-1); }; next.onClick = [this] { step (1); }; name.onClick = [this] { showMenu(); }; save.onClick = [this] { if (onSave) onSave(); };
+    for (juce::Component* c : std::initializer_list<juce::Component*> { &previous, &name, &next, &save }) addAndMakeVisible (c);
+    for (auto* q : p.getParameters()) q->addListener (this);
+    library.scan(); refresh();
+}
+Browser::~Browser() { for (auto* q : plugin.getParameters()) q->removeListener (this); }
+void Browser::resized() { auto a = getLocalBounds(); save.setBounds (a.removeFromRight (52)); a.removeFromRight (4); previous.setBounds (a.removeFromLeft (a.getHeight())); next.setBounds (a.removeFromRight (a.getHeight())); name.setBounds (a.reduced (4, 0)); }
+
+/** Quatre fois par seconde au plus, et seulement si quelque chose a bougé. */
+void Browser::tick() { if (--wait > 0) return; wait = 6; const auto d = plugin.drawings.load(); if (moved.exchange (false) || d != drawings) { drawings = d; refresh(); } }
+void Browser::refresh()
+{
+    const juce::File own (plugin.state.state.getProperty ("userPreset").toString()); juce::String text; auto same = false;
+    if (own.existsAsFile()) { text = own.getFileNameWithoutExtension(); same = library.matches (plugin, own); }
+    else if (const auto i = bank.current(); i >= 0) { text = shared::PresetBank::nameOf (bank.list()[(size_t) i]); same = bank.matches (i); }
+    else text = plugin.state.state.getProperty ("preset").toString();
+    name.setButtonText (text.isEmpty() ? juce::String ("Presets") : same ? text : text + juce::String::fromUTF8 (" \xe2\x80\xa2"));
+}
+void Browser::choose (int i) { plugin.state.state.removeProperty ("userPreset", nullptr); bank.apply (i); refresh(); }
+void Browser::load (const juce::File& f) { if (! Library::load (plugin, f)) { library.scan(); name.setButtonText ("Could not read " + f.getFileName()); return; } refresh(); }
+void Browser::step (int way)
+{
+    library.scan(); const auto factory = (int) bank.list().size(), count = factory + (int) library.items.size(); auto at = bank.current();
+    if (const auto own = plugin.state.state.getProperty ("userPreset").toString(); own.isNotEmpty()) for (size_t i = 0; i < library.items.size(); ++i) if (library.items[i].file.getFullPathName() == own) at = factory + (int) i;
+    at = at < 0 ? 0 : (at + way + count) % count; if (at < factory) choose (at); else load (library.items[(size_t) (at - factory)].file);
+}
+void Browser::showMenu()
+{
+    library.scan(); juce::PopupMenu m, family; const auto own = plugin.state.state.getProperty ("userPreset").toString(); const auto now = own.isEmpty() ? bank.current() : -1; const auto& list = bank.list();
+    for (size_t i = 0; i < list.size(); ++i) { family.addItem (shared::PresetBank::nameOf (list[i]), true, (int) i == now, [this, i] { choose ((int) i); }); if (i + 1 == list.size() || juce::String (list[i + 1].category) != list[i].category) { m.addSubMenu (list[i].category, family); family.clear(); } }
+    m.addSectionHeader ("Yours");
+    for (size_t i = 0; i < library.items.size(); ++i) { const auto& it = library.items[i]; family.addItem (it.name, true, it.file.getFullPathName() == own, [this, f = it.file] { load (f); }); if (i + 1 == library.items.size() || library.items[i + 1].category != it.category) { m.addSubMenu (it.category, family); family.clear(); } }
+    m.addItem ("Save as...", [this] { if (onSave) onSave(); });
+    m.addItem ("Open a file...", [this] { chooser = std::make_unique<juce::FileChooser> ("Open a preset", Library::folder(), "*" + Library::extension()); chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles, [this] (const juce::FileChooser& c) { if (c.getResult().existsAsFile()) load (c.getResult()); }); });
+    m.addItem ("Show in Finder", Library::folder().isDirectory(), false, [] { Library::folder().startAsProcess(); });
+    if (own.isNotEmpty()) m.addItem ("Move this preset to the Trash", [this, own] { juce::File (own).moveToTrash(); plugin.state.state.removeProperty ("userPreset", nullptr); library.scan(); refresh(); });
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&name).withParentComponent (getTopLevelComponent()).withMinimumWidth (name.getWidth()).withStandardItemHeight (26).withPreferredPopupDirection (juce::PopupMenu::Options::PopupDirection::downwards));
+}
+
+SavePanel::SavePanel (Processor& p, Browser& b) : plugin (p), browser (b)
+{
+    name.setTitle ("Name"); name.setFont (font (15.0f)); name.setIndents (8, 6); name.onReturnKey = [this] { write(); }; name.onEscapeKey = [this] { setVisible (false); }; name.onTextChange = [this] { warn(); }; name.setInputRestrictions (60);
+    category.setTitle ("Category"); category.setEditableText (true); category.onChange = [this] { warn(); }; message.setFont (font (12.0f)); message.setColour (juce::Label::textColourId, spark);
+    cancel.onClick = [this] { setVisible (false); }; save.onClick = [this] { write(); };
+    for (juce::Component* c : std::initializer_list<juce::Component*> { &name, &category, &cancel, &save, &message }) addAndMakeVisible (c);
+}
+void SavePanel::open()
+{
+    const juce::File own (plugin.state.state.getProperty ("userPreset").toString()); const auto current = plugin.state.state.getProperty ("preset").toString(); category.clear (juce::dontSendNotification);
+    juce::StringArray all { "User", "Bass", "Lead", "Pluck", "Keys", "Pad", "Rhythm", "FX" }; for (const auto& i : browser.library.items) all.addIfNotAlreadyThere (i.category); category.addItemList (all, 1);
+    category.setText (own.existsAsFile() ? own.getParentDirectory().getFileName() : juce::String ("User"), juce::dontSendNotification); name.setText (own.existsAsFile() || current.isEmpty() ? current : current + " 2", false); warn();
+    setVisible (true); toFront (false); name.grabKeyboardFocus(); name.selectAll();
+}
+void SavePanel::warn() { const auto empty = name.getText().trim().isEmpty(); save.setEnabled (! empty); message.setText (! empty && Library::fileFor (category.getText(), name.getText()).existsAsFile() ? "A preset has this name: saving replaces it" : "", juce::dontSendNotification); }
+void SavePanel::write()
+{
+    if (name.getText().trim().isEmpty()) return;
+    if (! Library::save (plugin, Library::fileFor (category.getText(), name.getText()))) { message.setText ("Could not write the file", juce::dontSendNotification); return; }
+    browser.library.scan(); browser.refresh(); setVisible (false);
+}
+void SavePanel::paint (juce::Graphics& g)
+{
+    g.fillAll (palette.night.withAlpha (0.6f)); const auto b = box(); shared::style::drawCard (g, b.toFloat(), palette);
+    g.setColour (palette.text); g.setFont (font (15.0f, true)); g.drawText ("Save preset", b.reduced (18, 14).removeFromTop (20), juce::Justification::centredLeft);
+    g.setColour (palette.soft); g.setFont (font (12.0f)); g.drawText ("Name", b.getX() + 18, name.getY(), 70, name.getHeight(), juce::Justification::centredLeft); g.drawText ("Category", b.getX() + 18, category.getY(), 70, category.getHeight(), juce::Justification::centredLeft);
+}
+void SavePanel::resized()
+{
+    auto a = box().reduced (18, 14); a.removeFromTop (30); name.setBounds (a.removeFromTop (30).withTrimmedLeft (72)); a.removeFromTop (8); category.setBounds (a.removeFromTop (28).withTrimmedLeft (72)); a.removeFromTop (6); message.setBounds (a.removeFromTop (22));
+    auto r = a.removeFromBottom (30); save.setBounds (r.removeFromRight (100)); r.removeFromRight (8); cancel.setBounds (r.removeFromRight (100));
+}
+
+//==============================================================================
 /** L'emblème : un aimant en U et des grains de limaille en éventail au-dessus de ses pôles. */
 static juce::Path emblem()
 {
@@ -207,7 +369,7 @@ static juce::Path emblem()
     return p;
 }
 
-Editor::Editor (Processor& p) : AudioProcessorEditor (p), plugin (p), presets (p.state, factoryPresets()), volume (p, globalAt + global::volume, "Volume", Control::Kind::bar), meters (p.peakLeft, p.peakRight), keys (p.keyboard, juce::MidiKeyboardComponent::horizontalKeyboard)
+Editor::Editor (Processor& p) : AudioProcessorEditor (p), plugin (p), presets (p), volume (p, globalAt + global::volume, "Volume", Control::Kind::bar), meters (p.peakLeft, p.peakRight), keys (p.keyboard, juce::MidiKeyboardComponent::horizontalKeyboard), saving (p, presets)
 {
     setLookAndFeel (&look); setWantsKeyboardFocus (false);
     addAndMakeVisible (presets); addAndMakeVisible (volume); addAndMakeVisible (meters); addAndMakeVisible (voices);
@@ -220,6 +382,8 @@ Editor::Editor (Processor& p) : AudioProcessorEditor (p), plugin (p), presets (p
     for (auto [id, c] : std::initializer_list<std::pair<int, juce::Colour>> { { K::whiteNoteColourId, juce::Colour (0xffc9d1d9) }, { K::blackNoteColourId, juce::Colour (0xff1b2026) }, { K::keySeparatorLineColourId, palette.edge }, { K::mouseOverKeyOverlayColourId, palette.accent.withAlpha (0.4f) },
                                                                                  { K::keyDownOverlayColourId, palette.accent }, { K::textLabelColourId, palette.panel }, { K::shadowColourId, juce::Colours::transparentBlack }, { K::upDownButtonBackgroundColourId, palette.panel }, { K::upDownButtonArrowColourId, palette.soft } }) keys.setColour (id, c);
     keys.setAvailableRange (24, 108); keys.setScrollButtonsVisible (false); keys.setOctaveForMiddleC (3); addAndMakeVisible (keys);
+    presets.onSave = [this] { saving.open(); }; addChildComponent (saving);
+    for (int i = 0; i < 2; ++i) { auto& t = racks[i]; t.setButtonText (i == 0 ? "Main rack" : "Bus racks"); t.setConnectedEdges (i == 0 ? juce::Button::ConnectedOnBottom : juce::Button::ConnectedOnTop); t.onClick = [this, i] { showBuses (i == 1); }; addChildComponent (t); }
     setSize (1320, 848); show (0); startTimerHz (rate);
 }
 Editor::~Editor() { setLookAndFeel (nullptr); }
@@ -237,22 +401,33 @@ void Editor::show (int wanted)
                 for (int o = 0; o < oscCount; ++o) { static constexpr const char* n[] { "Osc A", "Osc B", "Osc C" }; put (new StripCard (plugin, n[o], oscParam (o, osc::on), oscParam (o, osc::route), { { oscParam (o, osc::level), "Level" }, { oscParam (o, osc::pan), "Pan" }, { oscParam (o, osc::width), "Width" } })); }
                 put (new StripCard (plugin, "Sub", subAt + sub::on, subAt + sub::route, { { subAt + sub::level, "Level" }, { subAt + sub::pan, "Pan" } }));
                 put (new StripCard (plugin, "Noise", noiseAt + noise::on, noiseAt + noise::route, { { noiseAt + noise::level, "Level" }, { noiseAt + noise::width, "Width" }, { noiseAt + noise::colour, "Color" } }));
-                for (int f = 0; f < filterCount; ++f) put (new StripCard (plugin, f == 0 ? "Filter 1" : "Filter 2", filterParam (f, filter::on), filterParam (f, filter::type), { { filterParam (f, filter::level), "Level" }, { filterParam (f, filter::mix), "Mix" }, { filterParam (f, filter::drive), "Drive" } }));
+                for (int f = 0; f < filterCount; ++f) put (new StripCard (plugin, f == 0 ? "Filter 1" : "Filter 2", filterParam (f, filter::on), filterParam (f, filter::type), { { filterParam (f, filter::level), "Level" }, { sendParam (f, send::main), "To Main" }, { sendParam (f, send::busA), "To Bus A" }, { sendParam (f, send::busB), "To Bus B" } }));
+                put (new StripCard (plugin, "Direct", -1, -1, { { sendParam (2, send::main), "To Main" }, { sendParam (2, send::busA), "To Bus A" }, { sendParam (2, send::busB), "To Bus B" } }));
+                for (int b = 0; b < busCount; ++b) put (new BusCard (plugin, b));
                 break;
-            case 2: put (new MatrixCard (plugin, 0, slotCount / 2)); put (new MatrixCard (plugin, slotCount / 2, slotCount)); break;
+            case 2: for (int u = 0; u < fxCount; ++u) put (new FxCard (plugin, u)); for (int b = 0; b < busCount; ++b) put (new BusCard (plugin, b)); break;
+            case 3: put (new MatrixCard (plugin, 0, slotCount / 2)); put (new MatrixCard (plugin, slotCount / 2, slotCount)); break;
             default: put (new VoiceCard (plugin)); put (new PitchCard (plugin)); break;
         }
     page = wanted; for (int i = 0; i < pageCount; ++i) { for (auto& c : pages[(size_t) i]) c->setVisible (i == page); tabs[(size_t) i].setToggleState (i == page, juce::dontSendNotification); }
-    matrix = -1; resized();
+    for (auto& r : racks) r.setVisible (page == 2);
+    if (page == 2) showBuses (buses); else { matrix = -1; resized(); }
+}
+
+/** Page FX : le rack principal, ou les deux bus l'un au-dessus de l'autre. */
+void Editor::showBuses (bool b)
+{
+    buses = b; auto& c = pages[2]; for (int u = 0; u < fxCount; ++u) c[(size_t) u]->setVisible ((u >= rackStart[1]) == b);
+    for (int i = 0; i < 2; ++i) racks[i].setToggleState ((i == 1) == b, juce::dontSendNotification); matrix = -1; resized();
 }
 
 void Editor::tick()
 {
     juce::int64 now = 17; for (int s = 0; s < slotCount; ++s) for (const auto k : { slot::source, slot::target, slot::via }) now = now * 1000003 + (int) plugin.plain (slotParam (s, k));
     const auto changed = now != matrix; matrix = now;
-    if (page >= 0) for (auto& c : pages[(size_t) page]) c->tick (changed);
+    if (page >= 0) for (auto& c : pages[(size_t) page]) if (c->isVisible()) c->tick (changed);
     for (auto& c : common) c->tick (changed);
-    meters.tick();
+    meters.tick(); presets.tick();
     if (const auto n = plugin.display().voices.load(); n != shownVoices) { shownVoices = n; voices.setText (juce::String (n) + (n == 1 ? " voice" : " voices"), juce::dontSendNotification); }
 }
 
@@ -269,7 +444,7 @@ void Editor::resized()
 {
     if (page < 0) return;
     auto a = getLocalBounds().reduced (14, 12); auto head = a.removeFromTop (shared::style::headerHeight).reduced (12, 0); a.removeFromTop (8);
-    presets.setBounds (head.getX() + 300, head.getY() + 13, 330, 28); const auto x = head.getX() + 650; for (int i = 0; i < pageCount; ++i) tabs[(size_t) i].setBounds (x + i * 72, head.getY() + 13, 72, 28);
+    presets.setBounds (head.getX() + 300, head.getY() + 13, 330, 28); const auto x = head.getX() + 644; for (int i = 0; i < pageCount; ++i) tabs[(size_t) i].setBounds (x + i * 60, head.getY() + 13, 60, 28); saving.setBounds (getLocalBounds());
     auto side = head.removeFromRight (308).reduced (0, 6); auto line = side.removeFromBottom (18); volume.setBounds (line.removeFromRight (150)); voices.setBounds (line); voices.setJustificationType (juce::Justification::centredLeft); side.removeFromBottom (3); meters.setBounds (side);
     auto bottom = a.removeFromBottom (92); a.removeFromBottom (8); common[3]->setBounds (bottom.removeFromLeft (150)); bottom.removeFromLeft (8);
     keys.setBounds (bottom); keys.setKeyWidth ((float) bottom.getWidth() / 50.0f);
@@ -281,6 +456,13 @@ void Editor::resized()
         for (size_t o = 0; o < 3; ++o) { c[o]->setBounds (a.removeFromLeft (264)); a.removeFromLeft (8); }
         auto column = a.removeFromLeft (136); a.removeFromLeft (8); const auto half = (a.getHeight() - 8) / 2;
         c[3]->setBounds (column.removeFromTop (half)); column.removeFromTop (8); c[4]->setBounds (column); c[5]->setBounds (a.removeFromTop (half)); a.removeFromTop (8); c[6]->setBounds (a);
+    }
+    else if (page == 2)
+    {
+        // À gauche le choix du rack et les retours de bus, à droite deux rangées de quatre places, dans l'ordre du signal.
+        auto rail = a.removeFromLeft (112); a.removeFromLeft (8); const auto w = (a.getWidth() - 24) / 4, h = (a.getHeight() - 8) / 2;
+        for (auto& r : racks) r.setBounds (rail.removeFromTop (34)); rail.removeFromTop (8); const auto half = (rail.getHeight() - 8) / 2; c[fxCount]->setBounds (rail.removeFromTop (half)); rail.removeFromTop (8); c[fxCount + 1]->setBounds (rail);
+        for (int u = 0; u < fxCount; ++u) { const auto i = u % 8; c[(size_t) u]->setBounds (a.getX() + (i % 4) * (w + 8), a.getY() + (i / 4) * (h + 8), w, h); }
     }
     else even ((int) c.size());
 }

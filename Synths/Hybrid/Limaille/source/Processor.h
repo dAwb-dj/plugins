@@ -23,7 +23,7 @@ public:
     const juce::String getName() const override { return JucePlugin_Name; }
     bool acceptsMidi() const override { return true; }
     bool producesMidi() const override { return false; }
-    double getTailLengthSeconds() const override { return 5.0; }
+    double getTailLengthSeconds() const override { return 10.0; }
     int getNumPrograms() override { return 1; }
     int getCurrentProgram() override { return 0; }
     void setCurrentProgram (int) override {}
@@ -34,11 +34,21 @@ public:
 
     // Pour l'interface
     juce::RangedAudioParameter& parameter (int index) const { return *parameters[(size_t) index]; }
-    float plain (int index) const { return raw[(size_t) index]->load (std::memory_order_relaxed); }
+    float plain (int index) const { return (size_t) index < raw.size() ? raw[(size_t) index]->load (std::memory_order_relaxed) : specs()[(size_t) index].def; }
     void change (int index, float value);
     /** Relie une source à un réglage dans la première ligne libre de la matrice. Rend la ligne, ou -1 si tout est pris. */
     int connect (int source, int target, float amount);
     void disconnect (int slot);
+    /** Effets : une place reçoit un type avec ses réglages d'origine, se déplace (les autres se décalent) ou se copie. Les liaisons suivent. */
+    Fx kind (int unit) const { return (Fx) (int) plain (fxParam (unit, fx::type)); }
+    void setUnit (int unit, Fx kind);
+    void moveUnit (int from, int to);
+    void copyUnit (int unit);
+    /** Dernier séparateur allumé avant cette place, dans le même rack : il décide des bandes proposées. */
+    Fx splitBefore (int unit) const;
+    /** Nom d'un réglage tel qu'on le voit : « Main 2 Delay, Feedback » plutôt que « FX 2 control 4 ». */
+    juce::String family (int param) const; juce::String title (int param) const;
+    juce::String fxText (int unit, int knob, float norm) const; float fxValue (int unit, int knob, const juce::String&) const;
     Shape shape (int lfo) const { return Shape::parse (state.state.getProperty (key ("lfo", lfo)).toString().toStdString()); }
     Path path (int lfo) const { return Path::parse (state.state.getProperty (key ("path", lfo)).toString().toStdString()); }
     void setShape (int lfo, const Shape& s) { state.state.setProperty (key ("lfo", lfo), juce::String (s.text()), nullptr); }
@@ -56,7 +66,8 @@ public:
     std::atomic<int> drawings { 0 }; // augmente à chaque dessin ou nom changé
 
 private:
-    static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
+    juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
+    void setAll (int unit, const std::array<float, fx::count>&); std::array<float, fx::count> unitValues (int unit) const;
     void timerCallback() override { loadTables(); }
     void valueTreePropertyChanged (juce::ValueTree&, const juce::Identifier&) override;
     void valueTreeRedirected (juce::ValueTree&) override { bakeAll(); }

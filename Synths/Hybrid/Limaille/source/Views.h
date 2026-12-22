@@ -38,6 +38,9 @@ private:
     const int index; float start = 0;
 };
 
+/** Module de la réponse du modèle analogique d'un filtre, en dB. */
+float filterResponse (FilterType, float cut, float res, float shape, float mix, float level, float hz);
+
 /** Réponse d'un filtre, avec la coupure entendue en ce moment. */
 class FilterView final : public View
 {

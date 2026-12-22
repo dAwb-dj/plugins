@@ -172,7 +172,7 @@ inline void buildImpulse (int which, float length, float tilt, float rate, std::
             auto s = 0.0f; for (int i = 0; i < n; ++i)
             { const auto t = (float) i / rate, hz = dark + (bright - dark) * std::exp (-3 * t / fall), c = 1 - std::exp (-tau * std::min (hz, rate * 0.45f) / rate); s += c * (noise() - s); h[(size_t) i] += level * s / std::sqrt (c) * std::exp (-6.9f * t / fall) * (attack > 0 ? 1 - std::exp (-t / attack) : 1.0f); }
         };
-        const auto echoes = [&] (int count, float within, float fall) { for (int k = 0; k < count; ++k) { const auto t = within * (float) (k + r.unit()) / (float) count; if (const auto i = (int) (t * rate); i < n) h[(size_t) i] += (r.bits() & 1 ? 1.0f : -1.0f) * std::exp (-t / fall) * 1.6f; } };
+        const auto echoes = [&] (int count, float within, float fall) { for (int k = 0; k < count; ++k) { const auto t = within * ((float) k + r.unit()) / (float) count; if (const auto i = (int) (t * rate); i < n) h[(size_t) i] += (r.bits() & 1 ? 1.0f : -1.0f) * std::exp (-t / fall) * 1.6f; } };
         switch (which)
         {
             case 0: ring (90, 70, 6500, 0.8f, span * 0.9f, 1.3f); cloud (span * 0.5f, 7000, 900, 0, 0.12f); break;                          // Steel Tank
@@ -319,7 +319,6 @@ public:
         }
         push = goal;
     }
-private:
     static float soft (float v) { v = std::clamp (v, -3.0f, 3.0f); return v * (27 + v * v) / (27 + 9 * v * v); }
     static float shape (int mode, float v, float bias)
     {
@@ -332,9 +331,10 @@ private:
             case 3: { const auto t = 0.25f * v + 0.25f; return 1 - 4 * std::abs (t - std::floor (t) - 0.5f); }
             case 4: return std::sin (1.5707963f * std::clamp (v, -64.0f, 64.0f));
             case 5: return soft (std::abs (v)) * 1.6f - 0.5f;
-            default: { const auto a = std::abs (v); return (v > 0 ? 1.0f : -0.65f) * a * a / (0.12f + a * a) ; }   // Scorch : zone morte au centre, puis tout ou rien
+            default: { const auto a = std::abs (v); return (v > 0 ? 1.0f : -0.65f) * a * a / (0.12f + a * a); }   // Scorch : zone morte au centre, puis tout ou rien
         }
     }
+private:
     float rate = 48000, clock = 0, push = -1; shared::Upsampler up[2]; shared::Downsampler down[2]; Cross keep; Pole top; f2 mean, held, late[shared::taps] {}, wait[shared::taps] {}; int at = 0, spot = 0;
 };
 
