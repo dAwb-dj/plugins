@@ -100,7 +100,7 @@ struct Spec
 };
 
 inline const std::vector<std::string> tableNames { "Raw Bar", "Slow Rasp", "Bright Rib", "Open Mouth", "Struck Bell", "Folded Sheet", "Thin Blade", "Wire Comb",
-                                                   "Engine Room", "Stopped Pipe", "Coarse Grit", "Dust Cloud", "Gravel", "Hollow Reed", "Iron Core", "Torn Edge" };
+                                                   "Engine Room", "Stopped Pipe", "Coarse Grit", "Dust Cloud", "Gravel", "Hollow Reed", "Iron Core", "Torn Edge", "Pixel Stairs", "Pocket Circuit" };
 inline const std::vector<std::string> warpNames { "No Warp", "Sync", "Soft Sync", "Bend In", "Bend Out", "Squeeze", "Skew", "Mirror", "Stairs", "Fold", "FM", "Phase", "AM", "Ring" };
 inline const std::vector<std::string> sourceNames { "None", "Env 1", "Env 2", "Env 3", "Env 4", "LFO 1", "LFO 2", "LFO 3", "LFO 4", "LFO 5", "LFO 6", "LFO 7", "LFO 8", "LFO 9", "LFO 10",
                                                     "Macro 1", "Macro 2", "Macro 3", "Macro 4", "Macro 5", "Macro 6", "Macro 7", "Macro 8",

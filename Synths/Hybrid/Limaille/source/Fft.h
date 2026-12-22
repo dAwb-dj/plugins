@@ -18,7 +18,14 @@ public:
     void run (float* re, float* im, float sign) const
     {
         for (int i = 0; i < n; ++i) if (const auto j = order[(size_t) i]; i < j) { std::swap (re[i], re[j]); std::swap (im[i], im[j]); }
-        for (int half = 1; half < n; half *= 2)
+        // Les deux premiers étages ensemble : leurs facteurs valent 1 et i, aucune multiplication.
+        for (int at = 0; at + 4 <= n; at += 4)
+        {
+            auto* r = re + at; auto* i = im + at;
+            const auto r0 = r[0] + r[1], r1 = r[0] - r[1], r2 = r[2] + r[3], r3 = r[2] - r[3], i0 = i[0] + i[1], i1 = i[0] - i[1], i2 = i[2] + i[3], i3 = i[2] - i[3], x = -sign * i3, y = sign * r3;
+            r[0] = r0 + r2; i[0] = i0 + i2; r[2] = r0 - r2; i[2] = i0 - i2; r[1] = r1 + x; i[1] = i1 + y; r[3] = r1 - x; i[3] = i1 - y;
+        }
+        for (int half = n < 4 ? 1 : 4; half < n; half *= 2)
         {
             const auto* c = cosines.data() + half; const auto* s = sines.data() + half;
             for (int at = 0; at < n; at += 2 * half)

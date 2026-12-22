@@ -83,7 +83,7 @@ int main()
         auto ok = true; auto low = 100.0;
         for (int t = 0; t < (int) tableNames.size(); ++t) for (const auto pos : { 0.0f, 0.5f, 1.0f })
         { Rig x; x.set ("a_table", (float) t); x.set ("a_pos", pos); x.push(); x.e->noteOn (48, 1); x.play (0.2); if (peak (x.l) >= 1.2) { ok = false; std::printf ("      table %d pos %.1f crete %g\n", t, (double) pos, peak (x.l)); } low = std::min (low, rms (x.l, 0.05, 0.2)); }
-        check (ok && low > -32, "16 tables : bornees, la plus faible a " + num (low) + " dB");
+        check (ok && low > -32, std::to_string (tableNames.size()) + " tables : bornees, la plus faible a " + num (low) + " dB");
         ok = true; std::string silent;
         std::vector<float> plain; { Rig x; x.set ("a_pos", 0.6f); x.push(); x.e->noteOn (48, 1); plain = x.play (0.3).l; }
         for (int w = 1; w < (int) warpNames.size(); ++w)
@@ -206,6 +206,14 @@ int main()
         Rig x; x.l.reserve (1 << 20); x.r.reserve (1 << 20); for (int k = 1; k < (int) Fx::count; ++k) { place (x, 0, (Fx) k); x.push(); } x.e->noteOn (48, 1); x.play (0.1); const auto before = allocations.load();
         for (int k = 1; k < (int) Fx::count; ++k) { place (x, 0, (Fx) k); x.e->setParameters (x.p.data()); float l[256], r[256]; for (int i = 0; i < 20; ++i) x.e->render (l, r, 256); } check (allocations.load() == before + 0 || allocations.load() - before < 64, "Changement d'effet en jouant : " + std::to_string (allocations.load() - before) + " allocations (preparation du test comprise)");
         place (x, 0, Fx::reverb); place (x, 1, Fx::delay); place (x, 8, Fx::convolver); x.e->noteOff (48); x.play (12); std::printf ("CPU   effets poses, silence : %.3f %%\n", cost (x));
+        {
+            // La convolution en deux tailles de blocs : la même réponse quel que soit l'instant de l'impulsion, sans trou ni marche entre le début et la queue.
+            const auto& kind = kindOf (Fx::convolver); std::vector<float> plain, raw; for (const auto& q : kind.knobs) { plain.push_back (q.def); raw.push_back (q.toNorm (q.def)); } FxFrame f; f.v = plain.data(); f.raw = raw.data(); f.mode = 1;
+            const auto hit = [&] (int at) { auto c = std::make_unique<Convolver>(); c->prepare (48000); c->attend (plain.data(), 1, 120); std::vector<float> y; for (int b = 0; b < 3000; ++b) { f2 x[32] {}; if (at / 32 == b) x[at % 32] = f2 (1.0f); c->process (f, x, 32); for (const auto v : x) y.push_back (v.x); } return std::vector<float> (y.begin() + at, y.begin() + at + 90000); };
+            const auto a = hit (100), b = hit (1777), c = hit (3333); auto most = 0.0f, top = 0.0f; for (size_t i = 0; i < a.size(); ++i) { top = std::max (top, std::abs (a[i])); most = std::max ({ most, std::abs (a[i] - b[i]), std::abs (a[i] - c[i]) }); }
+            const auto part = [&] (int from) { auto e = 0.0f; for (int i = from; i < from + 512; ++i) e += a[(size_t) i] * a[(size_t) i]; return 10 * std::log10 (e); }; const auto step = std::abs (part (4352 - 560) - part (4352 + 48));
+            check (top > 1.0e-3f && most < 1.0e-5f * std::max (1.0f, top) && step < 4, "Convolution : reponse stable, ecart " + num (20 * std::log10 (most / top + 1.0e-12f)) + " dB, raccord a " + num (step) + " dB");
+        }
         const auto with = [] (int block) { Rig y; place (y, 0, Fx::chorus); place (y, 1, Fx::convolver); place (y, 2, Fx::reverb); y.push(); y.e->noteOn (50, 1); return y.play (0.4, block).l; }; const auto a = with (64), b = with (1024); auto d = 0.0; for (size_t i = 0; i < a.size(); ++i) d = std::max (d, (double) std::abs (a[i] - b[i])); check (d < 1.0e-6, "Effets : meme sortie par blocs de 64 ou 1024");
         // Allumer et éteindre en jouant : pas de saut.
         Rig c; place (c, 0, Fx::utility, {}, 1); c.push(); c.e->noteOn (45, 1); c.play (0.3); c.set ("x1_on", 0); c.play (0.2); c.set ("x1_on", 1); c.play (0.2); auto jump = 0.0; for (size_t i = 1; i < c.l.size(); ++i) jump = std::max (jump, (double) std::abs (c.l[i] - c.l[i - 1])); check (jump < 0.05, "Allumer et eteindre un effet : pas de clic, plus grand saut " + num (jump, 3));

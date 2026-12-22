@@ -218,6 +218,13 @@ private:
                 for (int s = a; s < b;)
                 {
                     const auto e = std::min (b, s + section); const auto w0 = shapeOf (window, (float) (g.age + s) * inverse), dw = (shapeOf (window, (float) (g.age + e) * inverse) - w0) / (float) (e - s); const auto s0 = s;
+                    if (safe) for (; s + 4 <= e; s += 4)
+                    {
+                        // Quatre échantillons à la fois : deux points voisins se lisent d'un coup, gauche et droite ensemble.
+                        const f4 lane { 0, 1, 2, 3 }; const auto t = f4 (rest) + f4 (speed) * (f4 ((float) (s - a)) + lane) + f4 (64.0f); const auto i = toInt (t); const auto z = t - toFloat (i), w = f4 (w0) + f4 (dw) * (f4 ((float) (s - s0)) + lane);
+                        const auto two = [&] (int j, f4 zz, f4 ww) { const auto p0 = here + (i[j] - 64), p1 = here + (i[j + 1] - 64); f4 u, v; std::memcpy (&u, p0, 16); std::memcpy (&v, p1, 16); const auto lo = f4 { u.x, u.y, v.x, v.y }, hi = f4 { u.z, u.w, v.z, v.w }; f4 o; std::memcpy (&o, y + s + j, 16); o += f4 { pan.x, pan.y, pan.x, pan.y } * ww * (lo + zz * (hi - lo)); std::memcpy (y + s + j, &o, 16); };
+                        two (0, z.xxyy, w.xxyy); two (2, z.zzww, w.zzww);
+                    }
                     if (safe) for (; s < e; ++s) { const auto t = rest + speed * (float) (s - a) + 64.0f; const auto i = (int) t; const auto lo = here[i - 64], hi = here[i - 63]; y[s] += pan * f2 (w0 + dw * (float) (s - s0)) * (lo + f2 (t - (float) i) * (hi - lo)); }
                     else for (; s < e; ++s) { const auto t = start + speed * (r.way[s] - r.way[a]) + r.push[s] * period * scale; if (t > -3 && t < many + 2) { const auto i = (int) (t + 4) - 4; const auto f = f2 ((float) (t - i)); y[s] += pan * f2 (w0 + dw * (float) (s - s0)) * (d[i] + f * (d[i + 1] - d[i])); } }
                 }

@@ -199,13 +199,15 @@ inline void buildImpulse (int which, float length, float tilt, float rate, std::
 /** Convolution par blocs de 256 dans le domaine des fréquences ; le son traité sort un bloc plus tard, comme un très court pré-délai. */
 class Convolver final : public Module
 {
-    static constexpr int block = 256, bins = block + 1;
-    struct Response { std::vector<float> re[2], im[2]; int parts = 0; int64_t key = -1; };
+    // Le début de la réponse, 4096 échantillons, se calcule par petits blocs. La queue suit par blocs huit fois plus grands,
+    // dont le calcul s'étale sur huit tours : le même son, pour cinq fois moins de multiplications et sans pointe de charge.
+    static constexpr int block = 256, bins = block + 1, near = 16, turns = 8, big = turns * block, wide = big + 1;
+    struct Response { std::vector<float> re[2], im[2], farRe[2], farIm[2]; int parts = 0, far = 0; int64_t key = -1; };
 public:
     void prepare (float r) override
     {
-        rate = r; pre.prepare (0.26f * rate); const auto most = (int) (2.0f * rate) / block + 2;
-        for (int c = 0; c < 2; ++c) { pastRe[c].assign ((size_t) (most * bins), 0); pastIm[c].assign ((size_t) (most * bins), 0); } room = most;
+        rate = r; pre.prepare (0.26f * rate); room = near; farRoom = std::max (1, ((int) (2.0f * rate) + big) / big);
+        for (int c = 0; c < 2; ++c) { pastRe[c].assign ((size_t) (room * bins), 0); pastIm[c].assign ((size_t) (room * bins), 0); farRe[c].assign ((size_t) (farRoom * wide), 0); farIm[c].assign ((size_t) (farRoom * wide), 0); }
         for (auto& s : responses) s.key = -1; wanted = nullptr; current = nullptr; reset();
     }
     void attend (const float* v, int mode, float) override
@@ -214,17 +216,29 @@ public:
         if (const auto* w = wanted.load(); w != nullptr && w->key == key) return;
         Response* spot = nullptr; for (auto& s : responses) if (&s != wanted.load() && &s != current.load()) spot = &s;
         std::vector<float> h[2]; buildImpulse (std::clamp (mode, 0, 7), std::round (v[0] * 50) / 50, std::round (v[5] * 20) / 20, rate, h[0], h[1]);
-        spot->parts = std::min (room, ((int) h[0].size() + block - 1) / block); spot->key = key;
-        float re[2 * block], im[2 * block]; const auto g = 1.0f / (2 * block);
-        for (int c = 0; c < 2; ++c) { spot->re[c].resize ((size_t) (spot->parts * bins)); spot->im[c].resize ((size_t) (spot->parts * bins)); }
-        for (int c = 0; c < 2; ++c) for (int p = 0; p < spot->parts; ++p)
+        const auto length = (int) h[0].size(); spot->key = key; spot->parts = std::min (near, (length + block - 1) / block); spot->far = std::clamp ((length - near * block + big - 1) / big, 0, farRoom);
+        const auto cut = [&] (const Fft& f, int size, int from, int count, std::vector<float>* toRe, std::vector<float>* toIm)
         {
-            for (int i = 0; i < 2 * block; ++i) { const auto k = (size_t) (p * block + i); re[i] = i < block && k < h[c].size() ? h[c][k] * g : 0; im[i] = 0; }
-            fft.run (re, im, -1); std::copy (re, re + bins, spot->re[c].begin() + p * bins); std::copy (im, im + bins, spot->im[c].begin() + p * bins);
-        }
+            std::vector<float> re ((size_t) (2 * size)), im ((size_t) (2 * size)); const auto g = 1.0f / (float) (2 * size); const auto n = size + 1;
+            for (int c = 0; c < 2; ++c)
+            {
+                toRe[c].resize ((size_t) (count * n)); toIm[c].resize ((size_t) (count * n));
+                for (int p = 0; p < count; ++p)
+                {
+                    for (int i = 0; i < 2 * size; ++i) { const auto k = (size_t) (from + p * size + i); re[(size_t) i] = i < size && k < h[c].size() ? h[c][k] * g : 0; im[(size_t) i] = 0; }
+                    f.run (re.data(), im.data(), -1); std::copy (re.begin(), re.begin() + n, toRe[c].begin() + p * n); std::copy (im.begin(), im.begin() + n, toIm[c].begin() + p * n);
+                }
+            }
+        };
+        cut (fft, block, 0, spot->parts, spot->re, spot->im); cut (large, big, near * block, spot->far, spot->farRe, spot->farIm);
         wanted.store (spot, std::memory_order_release);
     }
-    void reset() override { pre.reset(); low.reset(); high.reset(); for (int c = 0; c < 2; ++c) { std::fill (pastRe[c].begin(), pastRe[c].end(), 0.0f); std::fill (pastIm[c].begin(), pastIm[c].end(), 0.0f); } std::memset (in, 0, sizeof in); std::memset (out, 0, sizeof out); at = head = 0; gain = 1; }
+    void reset() override
+    {
+        pre.reset(); low.reset(); high.reset(); at = head = farHead = tick = 0; gain = 1; tail = 0; task = {}; ready = {}; clean = true;
+        for (int c = 0; c < 2; ++c) for (auto* v : { &pastRe[c], &pastIm[c], &farRe[c], &farIm[c] }) std::fill (v->begin(), v->end(), 0.0f);
+        std::memset (in, 0, sizeof in); std::memset (out, 0, sizeof out); std::memset (farIn, 0, sizeof farIn); std::memset (farOut, 0, sizeof farOut);
+    }
     bool adds() const override { return true; }
     void process (const FxFrame& f, f2* x, int n) override
     {
@@ -237,30 +251,64 @@ public:
         }
     }
 private:
+    /** Deux signaux réels passés ensemble dans une transformée : on les sépare, puis on les réunit. */
+    static void apart (const float* re, const float* im, int size, float* lr, float* li, float* rr, float* ri)
+    { for (int k = 0; k <= size; ++k) { const auto m = (2 * size - k) & (2 * size - 1); lr[k] = 0.5f * (re[k] + re[m]); li[k] = 0.5f * (im[k] - im[m]); rr[k] = 0.5f * (im[k] + im[m]); ri[k] = 0.5f * (re[m] - re[k]); } }
+    static void together (float* re, float* im, int size, const float* lr, const float* li, const float* rr, const float* ri)
+    { for (int k = 0; k <= size; ++k) { const auto m = (2 * size - k) & (2 * size - 1); re[k] = lr[k] - ri[k]; im[k] = li[k] + rr[k]; if (m != k) { re[m] = lr[k] + ri[k]; im[m] = rr[k] - li[k]; } } }
+    static void pile (const float* __restrict ar, const float* __restrict ai, const float* __restrict br, const float* __restrict bi, float* __restrict yr, float* __restrict yi, int n)
+    { for (int k = 0; k < n; ++k) { yr[k] += ar[k] * br[k] - ai[k] * bi[k]; yi[k] += ar[k] * bi[k] + ai[k] * br[k]; } }
+
     void turn()
     {
         auto* next = wanted.load (std::memory_order_acquire); auto* now = current.load();
-        const auto from = gain; if (now != next && (gain <= 0 || now == nullptr)) { current = now = next; gain = 1; } else gain = now == next ? 1.0f : 0.0f; // l'ancienne réponse s'efface avant la nouvelle
+        const auto from = gain; if (now != next && (gain <= 0 || now == nullptr)) { current = now = next; gain = 1; ++served; tail = 0; } else gain = now == next ? 1.0f : 0.0f; // l'ancienne réponse s'efface avant la nouvelle
         float re[2 * block], im[2 * block]; std::memcpy (re, in[0], sizeof re); std::memcpy (im, in[1], sizeof im);
+        for (int c = 0; c < 2; ++c) std::memcpy (farIn[c] + big + tick * block, in[c] + block, sizeof (float) * block);
         for (auto& c : in) std::memcpy (c, c + block, sizeof (float) * block);
-        fft.run (re, im, -1); head = head == 0 ? room - 1 : head - 1;
-        float *lr = &pastRe[0][(size_t) (head * bins)], *li = &pastIm[0][(size_t) (head * bins)], *rr = &pastRe[1][(size_t) (head * bins)], *ri = &pastIm[1][(size_t) (head * bins)];
-        for (int k = 0; k < bins; ++k)
-        { const auto m = (2 * block - k) & (2 * block - 1); lr[k] = 0.5f * (re[k] + re[m]); li[k] = 0.5f * (im[k] - im[m]); rr[k] = 0.5f * (im[k] + im[m]); ri[k] = 0.5f * (re[m] - re[k]); }
-        if (now == nullptr) { std::memset (out, 0, sizeof out); return; }
-        float sr[2][bins] {}, si[2][bins] {};
-        for (int c = 0; c < 2; ++c) for (int p = 0; p < now->parts; ++p)
-        {
-            const auto slot = (size_t) ((head + p) % room * bins); const float *__restrict ar = &pastRe[c][slot], *__restrict ai = &pastIm[c][slot], *__restrict br = &now->re[c][(size_t) (p * bins)], *__restrict bi = &now->im[c][(size_t) (p * bins)]; float *__restrict yr = sr[c], *__restrict yi = si[c];
-            for (int k = 0; k < bins; ++k) { yr[k] += ar[k] * br[k] - ai[k] * bi[k]; yi[k] += ar[k] * bi[k] + ai[k] * br[k]; }
-        }
-        for (int k = 0; k < bins; ++k)
-        { const auto m = (2 * block - k) & (2 * block - 1); re[k] = sr[0][k] - si[1][k]; im[k] = si[0][k] + sr[1][k]; if (m != k) { re[m] = sr[0][k] + si[1][k]; im[m] = sr[1][k] - si[0][k]; } }
-        fft.run (re, im, 1);
-        const auto step = (gain - from) / block; for (int i = 0; i < block; ++i) { const auto g = from + step * (float) i; out[0][i] = g * re[block + i]; out[1][i] = g * im[block + i]; }
+        fft.run (re, im, -1); head = head == 0 ? room - 1 : head - 1; const auto here = (size_t) (head * bins);
+        apart (re, im, block, &pastRe[0][here], &pastIm[0][here], &pastRe[1][here], &pastIm[1][here]);
+        if (++tick < turns) work (now);
+        if (now != nullptr) play (*now, from); else std::memset (out, 0, sizeof out);
+        if (tick == turns) { tick = 0; std::memcpy (farOut[0], farOut[1], sizeof farOut[0]); ready = task; begin (now); }
     }
-    Fft fft { 2 * block }; float rate = 48000, in[2][2 * block] {}, out[2][block] {}, gain = 1; int at = 0, head = 0, room = 1;
-    std::vector<float> pastRe[2], pastIm[2]; Response responses[3]; std::atomic<Response*> wanted { nullptr }, current { nullptr }; Line pre; Pole low, high;
+    /** « tick » va ici de 1 à 8 : la sortie a un petit bloc de retard, la queue le suit. */
+    void play (const Response& now, float from)
+    {
+        float re[2 * block], im[2 * block];
+        float sr[2][bins] {}, si[2][bins] {};
+        for (int c = 0; c < 2; ++c) for (int p = 0; p < now.parts; ++p) { const auto slot = (size_t) ((head + p) % room * bins), part = (size_t) (p * bins); pile (&pastRe[c][slot], &pastIm[c][slot], &now.re[c][part], &now.im[c][part], sr[c], si[c], bins); }
+        together (re, im, block, sr[0], si[0], sr[1], si[1]); fft.run (re, im, 1);
+        // La queue calculée pour une réponse déjà remplacée ne s'entend pas : la nouvelle entre dès qu'elle est prête.
+        auto tailFrom = tail; tail = ready.done && ready.serial == served ? 1.0f : 0.0f; if (ready.clean) tailFrom = tail; /* rien n'avait encore sonné : elle commence d'elle-même */ const auto* far0 = farOut[0][0] + (tick - 1) * block; const auto* far1 = farOut[0][1] + (tick - 1) * block;
+        const auto step = (gain - from) / block, rise = (tail - tailFrom) / block;
+        for (int i = 0; i < block; ++i) { const auto g = from + step * (float) i, t = tailFrom + rise * (float) i; out[0][i] = g * (re[block + i] + t * far0[i]); out[1][i] = g * (im[block + i] + t * far1[i]); }
+    }
+    /** Un grand bloc d'entrée est complet : sa transformée, puis la somme par tranches, puis le retour au dernier tour. */
+    void begin (const Response* now)
+    {
+        std::memcpy (farRe2, farIn[0], sizeof farRe2); std::memcpy (farIm2, farIn[1], sizeof farIm2); for (int i = 0; i < big && clean; ++i) clean = farIn[0][i] == 0 && farIn[1][i] == 0;
+        for (auto& c : farIn) std::memcpy (c, c + big, sizeof (float) * big);
+        large.run (farRe2, farIm2, -1); farHead = farHead == 0 ? farRoom - 1 : farHead - 1; const auto here = (size_t) (farHead * wide);
+        apart (farRe2, farIm2, big, &farRe[0][here], &farIm[0][here], &farRe[1][here], &farIm[1][here]);
+        std::memset (sum, 0, sizeof sum); task = { served, 0, now == nullptr || now->far == 0, clean }; if (task.done) std::memset (farOut[1], 0, sizeof farOut[1]);
+    }
+    void work (const Response* now)
+    {
+        if (task.done || now == nullptr || task.serial != served) return;
+        if (tick < turns - 1)
+        {
+            const auto to = now->far * tick / (turns - 2);
+            for (; task.part < to; ++task.part) for (int c = 0; c < 2; ++c) { const auto slot = (size_t) ((farHead + task.part) % farRoom * wide), part = (size_t) (task.part * wide); pile (&farRe[c][slot], &farIm[c][slot], &now->farRe[c][part], &now->farIm[c][part], sum[c][0], sum[c][1], wide); }
+            return;
+        }
+        together (farRe2, farIm2, big, sum[0][0], sum[0][1], sum[1][0], sum[1][1]); large.run (farRe2, farIm2, 1);
+        std::memcpy (farOut[1][0], farRe2 + big, sizeof farOut[1][0]); std::memcpy (farOut[1][1], farIm2 + big, sizeof farOut[1][1]); task.done = true;
+    }
+    struct Task { uint32_t serial = 0; int part = 0; bool done = false, clean = false; }; bool clean = true;
+    Fft fft { 2 * block }, large { 2 * big }; float rate = 48000, in[2][2 * block] {}, out[2][block] {}, gain = 1, tail = 0; int at = 0, head = 0, room = near, tick = 0, farHead = 0, farRoom = 1; uint32_t served = 0; Task task, ready;
+    float farIn[2][2 * big] {}, farRe2[2 * big] {}, farIm2[2 * big] {}, sum[2][2][wide] {}, farOut[2][2][big] {};
+    std::vector<float> pastRe[2], pastIm[2], farRe[2], farIm[2]; Response responses[3]; std::atomic<Response*> wanted { nullptr }, current { nullptr }; Line pre; Pole low, high;
 };
 
 //==============================================================================

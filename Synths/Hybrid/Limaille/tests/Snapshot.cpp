@@ -24,21 +24,48 @@ static float loudness (const juce::AudioBuffer<float>& in)
     return (float) (-0.691 + 10 * std::log10 (most));
 }
 
+/** Le portrait d'un son : ce que l'oreille retient d'une note. Sert à comparer les attaques et à trouver les presets trop proches. */
+struct Portrait
+{
+    float attack = 0, fall = 0, bright = 0, later = 0, side = 0; std::vector<float> map; // map : 12 moments x 20 bandes, en dB
+    Portrait (const juce::AudioBuffer<float>& in)
+    {
+        constexpr int size = 2048; static const Fft fft (size); const auto n = in.getNumSamples(); std::vector<float> loud; auto top = 1.0e-9f; auto best = 0;
+        for (int at = 0; at + 96 <= n; at += 96) { auto e = 0.0f; for (int i = 0; i < 96; ++i) { const auto l = in.getSample (0, at + i), r = in.getSample (1, at + i); e += l * l + r * r; } loud.push_back (std::sqrt (e / 192)); }
+        std::vector<float> even (loud.size()); for (size_t i = 0; i < loud.size(); ++i) { auto e = 0.0f; auto k = 0; for (auto j = i; j < juce::jmin (loud.size(), i + 5); ++j, ++k) e += loud[j]; even[i] = e / (float) k; if (even[i] > top) { top = even[i]; best = (int) i; } }
+        for (int i = 0; i <= best; ++i) if (even[(size_t) i] > 0.7f * top) { attack = (float) i * 0.002f; break; }
+        fall = (float) even.size() * 0.002f; for (auto i = (size_t) best; i < even.size(); ++i) if (even[i] < 0.1f * top) { fall = (float) i * 0.002f; break; }
+        const auto look = [&] (int from, std::vector<float>* bands)
+        {
+            std::vector<float> re (size), im (size); for (int i = 0; i < size; ++i) { const auto w = 0.5f - 0.5f * std::cos (6.2831853f * (float) i / size); const auto k = from + i; re[(size_t) i] = k < n ? w * in.getSample (0, k) : 0; im[(size_t) i] = k < n ? w * in.getSample (1, k) : 0; }
+            fft.run (re.data(), im.data(), -1); auto sum = 1.0e-12, weighed = 0.0; std::vector<double> e (20, 1.0e-10);
+            for (int k = 2; k < size / 2; ++k) { const double p = re[(size_t) k] * re[(size_t) k] + im[(size_t) k] * im[(size_t) k] + re[(size_t) (size - k)] * re[(size_t) (size - k)] + im[(size_t) (size - k)] * im[(size_t) (size - k)], hz = k * sr / size; sum += p; weighed += p * hz; e[(size_t) juce::jlimit (0, 19, (int) (2.2 * std::log2 (hz / 40)))] += p; }
+            if (bands != nullptr) for (auto x : e) bands->push_back ((float) (10 * std::log10 (x))); return (float) (weighed / sum);
+        };
+        bright = look (best * 96, nullptr); later = look (best * 96 + 9600, nullptr); for (int m = 0; m < 12; ++m) look ((int) (std::pow (m / 11.0, 1.7) * juce::jmin (n - size, 81600)), &map);
+        auto a = 1.0e-9f, b = 1.0e-9f; for (int i = 0; i < n; ++i) { const auto l = in.getSample (0, i), r = in.getSample (1, i); a += (l + r) * (l + r); b += (l - r) * (l - r); } side = b / (a + b);
+        const auto high = *std::max_element (map.begin(), map.end()); for (auto& x : map) x = juce::jmax (-48.0f, x - high);
+    }
+    float distance (const Portrait& o) const { auto d = 0.0f; for (size_t i = 0; i < map.size(); ++i) d += (map[i] - o.map[i]) * (map[i] - o.map[i]); return std::sqrt (d / (float) map.size()); }
+};
+
 int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI gui; auto failures = 0;
     const auto check = [&] (bool ok, const juce::String& what) { std::cout << (ok ? "OK     " : "ECHEC  ") << what << std::endl; failures += ! ok; };
     Processor p; shared::PresetBank bank (p.state, factoryPresets()); p.setPlayConfigDetails (0, 2, sr, block);
-    const auto play = [&] (std::initializer_list<int> notes, double held, double after, juce::AudioBuffer<float>* keep = nullptr, std::function<void()> each = {})
+    auto force = 100; const auto play = [&] (std::initializer_list<int> notes, double held, double after, juce::AudioBuffer<float>* keep = nullptr, std::function<void()> each = {})
     {
         juce::AudioBuffer<float> io (2, block); const auto total = (int) ((held + after) * sr / block), up = (int) (held * sr / block); if (keep != nullptr) keep->setSize (2, total * block);
         for (int b = 0; b < total; ++b)
         {
-            juce::MidiBuffer midi; if (b == 0) for (const auto n : notes) midi.addEvent (juce::MidiMessage::noteOn (1, n, (juce::uint8) 100), 0); if (b == up) for (const auto n : notes) midi.addEvent (juce::MidiMessage::noteOff (1, n), 17);
+            juce::MidiBuffer midi; if (b == 0) for (const auto n : notes) midi.addEvent (juce::MidiMessage::noteOn (1, n, (juce::uint8) force), 0); if (b == up) for (const auto n : notes) midi.addEvent (juce::MidiMessage::noteOff (1, n), 17);
             p.processBlock (io, midi); if (keep != nullptr) for (int c = 0; c < 2; ++c) keep->copyFrom (c, b * block, io, c, 0, block); if (each) each();
         }
     };
+    const auto named = [] (const char* n) { for (size_t i = 0; i < factoryPresets().size(); ++i) if (juce::String (factoryPresets()[i].name) == n) return (int) i; return 0; }; const auto growl = named ("Grinding Wheel");
     for (const auto& e : bank.errors()) check (false, e);
+    { std::map<juce::String, int> n; for (const auto& x : factoryPresets()) ++n[x.category]; juce::String t; for (const auto& [k, v] : n) t << " " << k << " " << v; check (factoryPresets().size() >= 160 && n["Pluck"] >= 24 && n["Retro"] >= 14, juce::String ((int) factoryPresets().size()) + " presets :" + t); }
     for (const auto& preset : factoryPresets())
     {
         std::map<juce::String, float> v; for (const auto& [id, x] : preset.values) v[id] = x;
@@ -49,9 +76,41 @@ int main (int argc, char** argv)
     {
         const auto& preset = factoryPresets()[(size_t) i]; bank.apply (i); p.prepareToPlay (sr, block); juce::AudioBuffer<float> out;
         const juce::String kind (preset.category); if (kind == "Bass") play ({ 48 }, 1.5, 0.5, &out); else if (kind == "FX") play ({ 60, 64, 67 }, 4, 0.5, &out); else if (kind == "Sequence") play ({ 60 }, 3.8, 0.5, &out); else if (kind == "Arp") play ({ 48, 55, 60, 63 }, 3.5, 0.5, &out); else if (kind == "Drums") play ({ 48, 50 }, 1.5, 0.5, &out); // une montée se juge entière
-        else play ({ 60, 64, 67 }, 1.5, 0.5, &out);
+        else if (kind == "Layers") play ({ 60 }, 1.5, 0.5, &out); else play ({ 60, 64, 67 }, 1.5, 0.5, &out);
         const auto peak = juce::Decibels::gainToDecibels (out.getMagnitude (0, out.getNumSamples())); const auto lufs = loudness (out);
-        check (bank.matches (i) && peak < -0.5f && (i == 0 || std::abs (lufs + 18) < (kind == "Drums" ? 4.0f : kind == "FX" || kind == "Texture" || kind == "Arp" || kind == "Sequence" ? 2.2f : 1.6f)), juce::String (preset.name).paddedRight (' ', 20) + " crete " + juce::String (peak, 1) + " dB, sonie " + juce::String (lufs, 1) + " LUFS");
+        // Les ensembles se jouent à plusieurs : chaque rôle a son niveau, pour que leur somme retrouve celui d'un preset seul.
+        const juce::String title (preset.name); auto goal = -18.0f; if (kind == "Layers") { goal = title.endsWith ("Pixel") ? -26.0f : title.endsWith ("Attack") ? -25.0f : title.endsWith ("Body") || title.endsWith ("Piano") ? -20.0f : -22.5f; }
+        const auto slack = kind == "Drums" ? 4.0f : kind == "FX" || kind == "Texture" || kind == "Arp" || kind == "Sequence" || kind == "Retro" || kind == "Rhythm" ? 2.2f : 1.6f;
+        check (bank.matches (i) && peak < -0.5f && (i == 0 || std::abs (lufs - goal) < slack), title.paddedRight (' ', 20) + " crete " + juce::String (peak, 1) + " dB, sonie " + juce::String (lufs, 1) + " LUFS, visee " + juce::String (goal, 1));
+    }
+    {
+        // Presets trop proches : une même note, un même accent, et des portraits comparés deux à deux dans chaque famille.
+        std::vector<Portrait> faces; const auto& list = factoryPresets(); juce::StringArray twins; const auto wordy = std::getenv ("SNAP_PORTRAIT") != nullptr;
+        for (int i = 0; i < (int) list.size(); ++i)
+        {
+            juce::AudioBuffer<float> out, soft; bank.apply (i); p.prepareToPlay (sr, block); const auto key = juce::String (list[(size_t) i].category) == "Bass" ? 36 : 60; play ({ key }, 0.9, 1.1, &out); faces.emplace_back (out); if (! wordy) continue;
+            force = 45; p.prepareToPlay (sr, block); play ({ key }, 0.9, 1.1, &soft); force = 100; const Portrait q (soft); const auto& f = faces.back(); const auto db = juce::Decibels::gainToDecibels (soft.getRMSLevel (0, 0, 24000) / juce::jmax (1.0e-9f, out.getRMSLevel (0, 0, 24000)));
+            std::cout << "PORTRAIT " << juce::String (list[(size_t) i].category).paddedRight (' ', 9) << juce::String (list[(size_t) i].name).paddedRight (' ', 20) << " attaque " << juce::String (1000 * f.attack, 0).paddedLeft (' ', 4) << " ms, chute 20 dB " << juce::String (f.fall, 2) << " s, eclat " << juce::String (f.bright, 0).paddedLeft (' ', 5) << " puis " << juce::String (f.later, 0).paddedLeft (' ', 5) << " Hz, doux " << juce::String (db, 1) << " dB " << juce::String (q.bright, 0) << " Hz, cotes " << juce::String (100 * f.side, 0) << " %" << std::endl;
+        }
+        for (size_t i = 0; i < faces.size(); ++i) for (size_t j = i + 1; j < faces.size(); ++j) if (const auto d = faces[i].distance (faces[j]); d < 3.5f && list[i].category == list[j].category && ! juce::String (list[i].name).endsWith (" Sub")) twins.add (juce::String (list[i].name) + " / " + list[j].name + " " + juce::String (d, 1));
+        check (twins.isEmpty(), "Aucun preset trop proche d'un autre " + twins.joinIntoString (", "));
+    }
+    {
+        // Les ensembles : joués ensemble, à l'unisson puis la couche 8 bits une octave plus haut. Rien ne sature, le grave ne s'annule pas, le sub reste au centre.
+        std::map<juce::String, std::vector<int>> sets; for (int i = 0; i < (int) factoryPresets().size(); ++i) if (juce::String (factoryPresets()[(size_t) i].category) == "Layers") sets[juce::String (factoryPresets()[(size_t) i].name).upToFirstOccurrenceOf (" ", false, false)].push_back (i);
+        auto pixels = 0; const auto deep = [] (const juce::AudioBuffer<float>& b, bool sides) { auto e = 1.0e-12, x = 0.0, y = 0.0; for (int i = 0; i < b.getNumSamples(); ++i) { const double v = sides ? b.getSample (0, i) - b.getSample (1, i) : b.getSample (0, i) + b.getSample (1, i); x += 0.02 * (v - x); y += 0.02 * (x - y); e += y * y; } return e; };
+        for (const auto& [word, members] : sets) for (const auto up : { 0, 12 })
+        {
+            juce::AudioBuffer<float> all; auto apart = 0.0; juce::String roles; auto centred = true;
+            for (const auto i : members)
+            {
+                const juce::String role (juce::String (factoryPresets()[(size_t) i].name).fromFirstOccurrenceOf (" ", false, false)); juce::AudioBuffer<float> one; bank.apply (i); p.prepareToPlay (sr, block); play ({ (word == "Ignite" ? 48 : 60) + (role == "Pixel" ? up : 0) }, 1.5, 0.5, &one); if (up == 0) { roles << " " << role; pixels += role == "Pixel"; }
+                if (role == "Sub") centred = deep (one, true) < 1.0e-4 * deep (one, false); apart += deep (one, false); if (all.getNumSamples() == 0) all.makeCopyOf (one); else for (int c = 0; c < 2; ++c) all.addFrom (c, 0, one, c, 0, one.getNumSamples());
+            }
+            const auto peak = juce::Decibels::gainToDecibels (all.getMagnitude (0, all.getNumSamples())), lufs = loudness (all); const auto kept = 10 * std::log10 (deep (all, false) / apart);
+            check (members.size() >= 3 && peak < -0.5f && std::abs (lufs + 16.5f) < 2.5f && kept > -1.5 && centred, "Ensemble " + word + (up ? ", couche 8 bits a l'octave" : roles) + " : crete " + juce::String (peak, 1) + " dB, sonie " + juce::String (lufs, 1) + " LUFS, grave garde " + juce::String (kept, 1) + " dB");
+        }
+        check (sets.size() >= 6 && pixels >= 4, "Six ensembles au moins, dont quatre avec une couche 8 bits");
     }
     {
         // Tous les presets, morceau en route : notes lâchées, puis arrêt. Plus aucune voix ne doit tenir.
@@ -65,10 +124,19 @@ int main (int argc, char** argv)
         check (hung.isEmpty(), "Aucun preset ne garde de note apres l'arret " + hung.joinIntoString (", ")); p.setPlayHead (nullptr);
     }
     {
-        bank.apply (5); juce::MemoryBlock m; p.getStateInformation (m); Processor q; q.setStateInformation (m.getData(), (int) m.getSize()); shared::PresetBank other (q.state, factoryPresets());
-        check (other.current() == 5 && other.matches (5) && q.shape (0).text() == p.shape (0).text(), "Sauvegarde : reglages, matrice et dessins retrouves");
+        bank.apply (growl); juce::MemoryBlock m; p.getStateInformation (m); Processor q; q.setStateInformation (m.getData(), (int) m.getSize()); shared::PresetBank other (q.state, factoryPresets());
+        check (other.current() == growl && other.matches (growl) && q.shape (0).text() == p.shape (0).text(), "Sauvegarde : reglages, matrice et dessins retrouves");
         bank.apply (0); check (p.shape (0).points.size() == 3 && p.macroName (0) == "Macro 1", "Un preset sans dessin efface celui du precedent");
         const auto target = specs()[(size_t) indexOf ("f1_cut")].target; const auto s = p.connect (source::lfo1, target, 0.3f); check (s == 0 && (int) p.plain (slotParam (0, slot::target)) == target, "Liaison creee"); p.disconnect (s); check (bank.matches (0), "Liaison retiree sans trace");
+    }
+    {
+        // Un pluck retiré de la banque en 0.6 : le projet qui s'en sert garde ses réglages, son nom et son son, à l'échantillon près.
+        const shared::PresetList gone { Sound ("Pluck", "Dotted Spark").set ({ { "a_pos", 0.667f }, { "a_uni", 3 }, { "a_detune", 9 }, { "b_on", 1 }, { "b_pos", 1 }, { "b_level", 0.35f }, { "b_oct", 1 }, { "e1_decay", 0.3f }, { "e1_sustain", 0 }, { "e1_release", 0.2f }, { "e2_decay", 0.13f }, { "f1_on", 1 }, { "f1_cut", 420 }, { "volume", 3.5f } }).link (source::env1 + 1, "f1_cut", 0.48f).link (source::macro1, "e2_decay", 0.2f).macro (1, "Longer").fx (Fx::delay, { { "Feedback", 0.45f } }, 0.24f, 1) };
+        shared::PresetBank past (p.state, gone); past.apply (0); juce::MemoryBlock m; p.getStateInformation (m); juce::AudioBuffer<float> before (2, 0), after; p.prepareToPlay (sr, block); p.setStateInformation (m.getData(), (int) m.getSize());
+        const auto sound = [&] (Processor& x) { x.setPlayConfigDetails (0, 2, sr, block); x.prepareToPlay (sr, block); juce::AudioBuffer<float> all (2, 60 * block), io (2, block); for (int b = 0; b < 60; ++b) { juce::MidiBuffer n; if (b == 0) n.addEvent (juce::MidiMessage::noteOn (1, 60, (juce::uint8) 100), 0); x.processBlock (io, n); for (int c = 0; c < 2; ++c) all.copyFrom (c, b * block, io, c, 0, block); } return all; };
+        Processor q, r; q.setStateInformation (m.getData(), (int) m.getSize()); shared::PresetBank now (q.state, factoryPresets()); r.setStateInformation (m.getData(), (int) m.getSize()); auto same = true; for (int i = 0; i < (int) specs().size(); ++i) same &= juce::exactlyEqual (p.parameter (i).getValue(), q.parameter (i).getValue());
+        before = sound (r); after = sound (q); auto apart = 0.0f; for (int c = 0; c < 2; ++c) for (int i = 0; i < before.getNumSamples(); ++i) apart = juce::jmax (apart, std::abs (before.getSample (c, i) - after.getSample (c, i)));
+        check (same && now.current() == -1 && q.state.state.getProperty ("preset").toString() == "Dotted Spark" && q.macroName (0) == "Longer" && juce::exactlyEqual (apart, 0.0f) && before.getMagnitude (0, before.getNumSamples()) > 0.05f, "Un projet garde le son d'un preset retire de la banque"); bank.apply (0);
     }
     {
         // Effets posés, déplacés, copiés : réglages et liaisons suivent.
@@ -135,15 +203,15 @@ int main (int argc, char** argv)
         check (p.nameOfSound (0) == "Voice" && ! bank.matches (0), "Table importee : nom affiche"); bank.apply (0); check (p.waveOf (0).isEmpty() && bank.matches (0), "Un preset d'usine remplace la table importee");
 
         // Vieux projet : la 0.2 ne connaissait pas ces réglages.
-        bank.apply (5); auto old = p.state.copyState(); juce::StringArray fresh; for (int i = srcAt; i < fxAt; ++i) fresh.add (specs()[(size_t) i].id); for (int i = old.getNumChildren(); --i >= 0;) if (fresh.contains (old.getChild (i)["id"].toString())) old.removeChild (i, nullptr);
-        p.setEngine (1, Kind::spectral); p.state.replaceState (old); auto plain = true; for (int i = srcAt; i < fxAt; ++i) plain &= std::abs (p.plain (i) - specs()[(size_t) i].def) < 1.0e-4f; check (plain && bank.matches (5), "Un projet de la version 0.2 s'ouvre avec ses tables d'ondes");
+        bank.apply (growl); auto old = p.state.copyState(); juce::StringArray fresh; for (int i = srcAt; i < fxAt; ++i) fresh.add (specs()[(size_t) i].id); for (int i = old.getNumChildren(); --i >= 0;) if (fresh.contains (old.getChild (i)["id"].toString())) old.removeChild (i, nullptr);
+        p.setEngine (1, Kind::spectral); p.state.replaceState (old); auto plain = true; for (int i = srcAt; i < fxAt; ++i) plain &= std::abs (p.plain (i) - specs()[(size_t) i].def) < 1.0e-4f; check (plain && bank.matches (growl), "Un projet de la version 0.2 s'ouvre avec ses tables d'ondes");
 
         // La 0.3 ne connaissait ni la page Play ni ses zones : on part d'un preset d'arpège pour voir les valeurs neutres revenir.
         { auto arp = -1; for (int i = 0; i < (int) factoryPresets().size(); ++i) if (juce::String (factoryPresets()[(size_t) i].name) == "Sparks Flying") arp = i;
-          bank.apply (5); auto past = p.state.copyState(); juce::StringArray added; for (int i = playAt; i < slotAt; ++i) added.add (specs()[(size_t) i].id); auto removed = 0; for (int i = past.getNumChildren(); --i >= 0;) if (added.contains (past.getChild (i)["id"].toString())) { past.removeChild (i, nullptr); ++removed; }
+          bank.apply (growl); auto past = p.state.copyState(); juce::StringArray added; for (int i = playAt; i < slotAt; ++i) added.add (specs()[(size_t) i].id); auto removed = 0; for (int i = past.getNumChildren(); --i >= 0;) if (added.contains (past.getChild (i)["id"].toString())) { past.removeChild (i, nullptr); ++removed; }
           for (int n = 1; n <= 12; ++n) { past.removeProperty ("arp" + juce::String (n), nullptr); past.removeProperty ("clip" + juce::String (n), nullptr); } for (int n = 1; n <= 3; ++n) past.removeProperty ("drawn" + juce::String (n), nullptr);
           bank.apply (arp); const auto wasArp = p.playMode() == PlayMode::arp; juce::MemoryBlock data; if (const auto xml = past.createXml()) juce::AudioProcessor::copyXmlToBinary (*xml, data); p.setStateInformation (data.getData(), (int) data.getSize());
-          auto neutral = true; for (int i = playAt; i < slotAt; ++i) neutral &= std::abs (p.plain (i) - specs()[(size_t) i].def) < 1.0e-4f; check (wasArp && removed == slotAt - playAt && neutral && p.playMode() == PlayMode::keys && p.arp (0).text() == Arp().text() && p.phrase (0).notes.empty() && bank.matches (5), "Un projet de la version 0.3 s'ouvre en jeu direct, sans motif ni zone"); }
+          auto neutral = true; for (int i = playAt; i < slotAt; ++i) neutral &= std::abs (p.plain (i) - specs()[(size_t) i].def) < 1.0e-4f; check (wasArp && removed == slotAt - playAt && neutral && p.playMode() == PlayMode::keys && p.arp (0).text() == Arp().text() && p.phrase (0).notes.empty() && bank.matches (growl), "Un projet de la version 0.3 s'ouvre en jeu direct, sans motif ni zone"); }
         dir.deleteRecursively();
     }
     {
@@ -153,12 +221,12 @@ int main (int argc, char** argv)
         send ({ juce::MidiMessage::noteOff (2, 60) }, 200); const auto one = p.display().voices.load(); send ({ juce::MidiMessage::controllerEvent (1, 64, 127), juce::MidiMessage::noteOff (3, 60) }, 200); const auto pedalled = p.display().voices.load(); send ({ juce::MidiMessage::controllerEvent (1, 64, 0) }, 200);
         check (two == 2 && one == 1 && pedalled == 1 && p.display().voices.load() == 0, "MPE : deux doigts sur la meme touche, pedale du canal principal, tout s'eteint " + juce::String (two) + juce::String (one) + juce::String (pedalled) + juce::String (p.display().voices.load()));
         for (const auto mode : { 1, 2 }) { p.change (playAt + play::mode, (float) mode); send ({ juce::MidiMessage::noteOn (2, 60, (juce::uint8) 100), juce::MidiMessage::noteOn (3, 64, (juce::uint8) 100) }, 40); send ({ juce::MidiMessage::noteOff (2, 60), juce::MidiMessage::noteOff (3, 64) }, 400); check (p.display().voices.load() == 0, "MPE avec l'arpegiateur ou un clip : aucune note coincee"); }
-        shared::PresetBank gentle (p.state, factoryPresets(), { deviceSettings[0], deviceSettings[1], deviceSettings[2] }); p.change (indexOf ("quality"), 2); gentle.apply (5); check (p.plain (indexOf ("mpe")) == 1.0f && p.plain (indexOf ("quality")) == 2.0f && gentle.matches (5), "Changer de preset garde MPE et le surechantillonnage");
+        shared::PresetBank gentle (p.state, factoryPresets(), { deviceSettings[0], deviceSettings[1], deviceSettings[2] }); p.change (indexOf ("quality"), 2); gentle.apply (growl); check (p.plain (indexOf ("mpe")) == 1.0f && p.plain (indexOf ("quality")) == 2.0f && gentle.matches (growl), "Changer de preset garde MPE et le surechantillonnage");
         Library::root = juce::File::createTempFile ("limaille-kept"); const auto file = Library::fileFor ("Lead", "Kept"); Library::save (p, file); p.change (indexOf ("mpe"), 0); p.change (indexOf ("quality"), 0); const auto fine = Library::load (p, file); Library l; check (fine && p.plain (indexOf ("mpe")) == 0.0f && p.plain (indexOf ("quality")) == 0.0f && l.matches (p, file), "Un preset de l'utilisateur ne change pas ces reglages non plus");
         // Un projet de la 0.4 ne connaissait pas ces réglages.
-        bank.apply (5); auto past = p.state.copyState(); for (int i = past.getNumChildren(); --i >= 0;) for (const auto* id : deviceSettings) if (past.getChild (i)["id"].toString() == id) { past.removeChild (i, nullptr); break; }
+        bank.apply (growl); auto past = p.state.copyState(); for (int i = past.getNumChildren(); --i >= 0;) for (const auto* id : deviceSettings) if (past.getChild (i)["id"].toString() == id) { past.removeChild (i, nullptr); break; }
         p.change (indexOf ("mpe"), 2); p.change (indexOf ("quality"), 1); juce::MemoryBlock data; if (const auto xml = past.createXml()) juce::AudioProcessor::copyXmlToBinary (*xml, data); p.setStateInformation (data.getData(), (int) data.getSize());
-        check (p.plain (indexOf ("mpe")) == 0.0f && p.plain (indexOf ("quality")) == 0.0f && p.plain (indexOf ("note_bend")) == 48.0f && bank.matches (5), "Un projet de la version 0.4 s'ouvre sans MPE ni surechantillonnage");
+        check (p.plain (indexOf ("mpe")) == 0.0f && p.plain (indexOf ("quality")) == 0.0f && p.plain (indexOf ("note_bend")) == 48.0f && bank.matches (growl), "Un projet de la version 0.4 s'ouvre sans MPE ni surechantillonnage");
     }
     {
         // Annuler et rétablir.
@@ -188,10 +256,9 @@ int main (int argc, char** argv)
         editor.show (page); editor.tick(); editor.refreshPreset(); const auto image = e->createComponentSnapshot (e->getLocalBounds(), true, 2.0f);
         const auto file = juce::File::getCurrentWorkingDirectory().getChildFile (juce::String (argv[1]) + name + ".png"); file.deleteFile(); juce::FileOutputStream stream (file); juce::PNGImageFormat().writeImageToStream (image, stream);
     };
-    const auto named = [] (const char* n) { for (size_t i = 0; i < factoryPresets().size(); ++i) if (juce::String (factoryPresets()[i].name) == n) return (int) i; return 0; };
-    for (const auto& [preset, page, name] : { std::tuple { 7, 0, "-osc" }, { 7, 1, "-mix" }, { 7, 2, "-fx" }, { 7, 3, "-matrix" }, { 1, 5, "-global" }, { 5, 0, "-growl" }, { named ("Ember Field"), 0, "-ember" }, { named ("Ember Field"), 1, "-ember-mix" }, { named ("Ember Field"), 2, "-ember-fx" } })
-    { bank.apply (preset); p.prepareToPlay (sr, block); play ({ 48, 55, 64 }, 5, 0, nullptr); juce::AudioBuffer<float> io (2, block); juce::MidiBuffer m; p.processBlock (io, m); shot (page, name); p.reset(); p.keyboard.reset(); }
-    bank.apply (5); p.setUnit (8, Fx::convolver); p.setUnit (9, Fx::eq); p.setUnit (12, Fx::splitThree); p.setUnit (13, Fx::phaser); p.setUnit (14, Fx::widener); editor.show (2); editor.showBuses (true); shot (2, "-bus");
+    for (const auto& [preset, page, name] : { std::tuple { named ("Low Quarry"), 0, "-osc" }, { named ("Low Quarry"), 1, "-mix" }, { named ("Low Quarry"), 2, "-fx" }, { named ("Low Quarry"), 3, "-matrix" }, { 1, 5, "-global" }, { growl, 0, "-growl" }, { named ("Festival Twine"), 0, "-pluck" }, { named ("Ember Field"), 0, "-ember" }, { named ("Ember Field"), 1, "-ember-mix" }, { named ("Ember Field"), 2, "-ember-fx" } })
+    { p.state.state.removeProperty ("userPreset", nullptr); bank.apply (preset); p.prepareToPlay (sr, block); play ({ 48, 55, 64 }, 5, 0, nullptr); juce::AudioBuffer<float> io (2, block); juce::MidiBuffer m; p.processBlock (io, m); shot (page, name); p.reset(); p.keyboard.reset(); }
+    bank.apply (growl); p.setUnit (8, Fx::convolver); p.setUnit (9, Fx::eq); p.setUnit (12, Fx::splitThree); p.setUnit (13, Fx::phaser); p.setUnit (14, Fx::widener); editor.show (2); editor.showBuses (true); shot (2, "-bus");
     {
         // Les gestes de l'interface, appelés comme le ferait JUCE au bout d'un clic ou d'un dépôt. Le trajet réel de la souris n'est pas couvert ici.
         std::vector<FxCard*> cards; std::vector<Control*> controls; juce::Component* panel = nullptr;
@@ -269,6 +336,6 @@ int main (int argc, char** argv)
         b.stars.onPick (5); b.heart.onClick(); b.remark.setText ("Loud", false); b.remark.onFocusLost(); Catalog c; c.scan(); const auto* seen = b.chosen() == nullptr ? nullptr : c.find (b.chosen()->id); check (seen != nullptr && seen->stars == 5 && seen->favourite && seen->remark == "Loud", "Note, favori et remarque gardes depuis le navigateur"); shot (0, "-browser-search");
         b.keyPressed (juce::KeyPress (juce::KeyPress::escapeKey)); const auto cleared = b.isVisible() && b.search.getText().isEmpty(); b.keyPressed (juce::KeyPress (juce::KeyPress::escapeKey)); check (cleared && ! b.isVisible(), "Echap vide la recherche, puis ferme"); Library::root.deleteRecursively(); Library::root = juce::File();
     }
-    bank.apply (5); editor.show (0); editor.openSave(); shot (0, "-save");
+    bank.apply (growl); editor.show (0); editor.openSave(); shot (0, "-save");
     return failures != 0;
 }

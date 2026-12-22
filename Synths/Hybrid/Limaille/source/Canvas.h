@@ -41,11 +41,11 @@ public:
         const auto inverse = 1 / juce::jmax (1.0e-4f, dx * dx + dy * dy); const Ink ink (c);
         for (int py = juce::jmax (0, (int) (y - reachY)), y1 = juce::jmin (height - 1, (int) (y + reachY)); py <= y1; ++py)
         {
-            auto* p = row (py); const auto ry = (float) py + 0.5f - y;
+            auto* __restrict p = reinterpret_cast<juce::uint32*> (row (py)); const auto ry = (float) py + 0.5f - y;
             for (int px = juce::jmax (0, (int) (x - reachX)), x1 = juce::jmin (width - 1, (int) (x + reachX)); px <= x1; ++px)
             {
                 const auto rx = (float) px + 0.5f - x, t = juce::jlimit (-1.0f, 1.0f, (rx * dx + ry * dy) * inverse), ex = rx - t * dx, ey = ry - t * dy, d2 = ex * ex + ey * ey;
-                if (d2 < half * half) ink.on (p + 4 * px, juce::jmin (1.0f, half - std::sqrt (d2)));
+                const auto cover = juce::jlimit (0.0f, 1.0f, half - std::sqrt (d2)); p[px] = ink.blend (p[px], (juce::uint32) (int) (ink.a * cover));
             }
         }
     }
@@ -72,7 +72,7 @@ public:
     {
         const Ink ink (c); const auto count = juce::jmin (width, (int) heights.size()); shade.resize ((size_t) height);
         for (int y = 0; y < height; ++y) shade[(size_t) y] = from + (to - from) * (float) y / (float) height;
-        for (int y = 0; y < height; ++y) { auto* p = row (y); const auto at = ((float) y + 0.5f) / scale; for (int x = 0; x < count; ++x) if (at > heights[(size_t) x]) ink.on (p + 4 * x, shade[(size_t) y]); }
+        for (int y = 0; y < height; ++y) { auto* __restrict p = reinterpret_cast<juce::uint32*> (row (y)); const auto* __restrict tops = heights.data(); const auto at = ((float) y + 0.5f) / scale; const auto k = (juce::uint32) (int) (ink.a * shade[(size_t) y]); if (k > 0) for (int x = 0; x < count; ++x) p[x] = at > tops[x] ? ink.blend (p[x], k) : p[x]; }
     }
 
     void rect (juce::Rectangle<float> r, juce::Colour c)
@@ -84,14 +84,16 @@ public:
 private:
     struct Ink
     {
-        explicit Ink (juce::Colour c) : a (c.getFloatAlpha() * 256), r (c.getRed()), g (c.getGreen()), b (c.getBlue()) {}
+        explicit Ink (juce::Colour c) : a (c.getFloatAlpha() * 256), even (packed (c) & 0xff00ff), odd ((packed (c) >> 8) & 0xff00ff) {}
         void on (juce::uint8* p, float cover) const
         {
-            const auto k = (int) (a * cover); auto& q = *reinterpret_cast<juce::PixelARGB*> (p);
-            const auto mix = [k] (int from, int to) { return (juce::uint8) (from + (((to - from) * k) >> 8)); };
-            q.setARGB (mix (q.getAlpha(), 255), mix (q.getRed(), r), mix (q.getGreen(), g), mix (q.getBlue(), b));
+            juce::uint32 q; std::memcpy (&q, p, 4); q = blend (q, (juce::uint32) (int) (a * cover)); std::memcpy (p, &q, 4);
         }
-        float a; int r, g, b;
+        /** k de 0 à 256. Deux couleurs à la fois dans un mot. */
+        juce::uint32 blend (juce::uint32 q, juce::uint32 k) const
+        { return ((((q & 0xff00ff) * (256 - k) + even * k) >> 8) & 0xff00ff) | ((((q >> 8) & 0xff00ff) * (256 - k) + odd * k) & 0xff00ff00); }
+        static juce::uint32 packed (juce::Colour c) { juce::PixelARGB p; p.setARGB (255, c.getRed(), c.getGreen(), c.getBlue()); juce::uint32 v; std::memcpy (&v, &p, 4); return v; }
+        float a; juce::uint32 even, odd;
     };
     juce::uint8* row (int y) const { return pixels + y * stride; }
 

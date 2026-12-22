@@ -1,6 +1,42 @@
 # Limaille
 
-A hybrid synthesizer: each oscillator reads a wavetable, a sample, a multisampled instrument, a cloud of grains or a spectral analysis. Every wavetable, factory sound and impulse response is computed by formula, and the 69 presets were made for this plugin.
+Limaille is an original hybrid synthesizer for macOS, with its own engine, interface, wavetables and sounds. Each oscillator reads a wavetable, a sample, a multisampled instrument, a cloud of grains or a spectral analysis. Every wavetable, factory sound and impulse response is computed by formula: the plugin contains no recording. The 165 presets were made for it.
+
+![Limaille, oscillator page](../../../docs/screenshots/limaille.png)
+
+Audio Unit and VST3. Early version: the presets were balanced with measurements, so trust your ears for the last touch.
+
+## Install
+
+There is no binary download. You need Xcode command line tools and CMake. From the root of the repository:
+
+```bash
+./scripts/install.sh Limaille
+```
+
+The script builds, signs and installs the plugin for your user, then runs Apple's `auval` check. Restart your host if it does not show up.
+
+## Presets
+
+| Family | What is there |
+|---|---|
+| Pluck, Lead, Chords, Bass, Arp | festival and progressive house sounds: stacked saws, snapping filters, delays in time with the song, pumping basses |
+| Keys | electric pianos, organs, and five presets built on Club Grand, a computed piano for house chords |
+| Retro | pulses, stepped triangle, coarse noise, very fast arpeggios, drums |
+| Layers | six sets of sounds that are meant to be stacked |
+| Pad, Rhythm, Sequence, Drums, FX, Texture | the rest of a track, from beds to risers |
+
+Club Grand is a synthetic piano. It has three velocity layers and 14 zones, and is made to cut through a dance mix. It does not replace a sampled grand in a solo.
+
+### Stacking presets
+
+The sets are Skyline, Voltage, Parade, Ignite, Sunset and Monument. Search the name of a set in the browser to see its three or four parts: Attack or Bite, Body or Piano, Wide, Sub, Pixel.
+
+1. Make one track per part, load one preset on each, and give all of them the same notes.
+2. Try the Pixel part one octave higher: it is the thin square wave that makes the stack sparkle.
+3. In Logic Pro, select the tracks and create a Summing Track Stack to control them together.
+
+Default levels are set for the whole set, so a part played alone is quieter than other presets. Sub parts are mono.
 
 ## Using it
 
@@ -25,7 +61,7 @@ A hybrid synthesizer: each oscillator reads a wavetable, a sample, a multisample
 
 | Page | What is there |
 |---|---|
-| Osc | 3 oscillators, each Wavetable (16 tables), Sample, Multisample, Granular (up to 256 grains) or Spectral; 2 warps, 1 to 16 unison voices, sub, noise, 2 filters |
+| Osc | 3 oscillators, each Wavetable (18 tables), Sample, Multisample, Granular (up to 256 grains) or Spectral; 2 warps, 1 to 16 unison voices, sub, noise, 2 filters |
 | Mix | level, pan, width and route of every source; sends of the filters and of the direct sound to the main rack and the two buses |
 | FX | main rack of 8 slots, two bus racks of 4: reverb, convolver, delay, distortion, compressor (one or three bands), chorus, flanger, phaser, EQ, filter, frequency shifter, widener, utility, and three splitters |
 | Matrix | 32 links: source, amount, target, second source, curve, bypass, bipolar |
@@ -56,3 +92,7 @@ Limits: modulation of an effect follows the last note played. The distortion del
 A missing file keeps its reference and plays silence. It is also searched next to the preset and in `~/Library/Audio/Presets/dAwb/Limaille/Samples`; click its name to locate it.
 
 With MPE on, the arpeggiator and clips play without per-note expression. The MPE setup messages some controllers send are ignored: set the main channel and range by hand.
+
+## License
+
+AGPLv3, see [LICENSE.md](../../../LICENSE.md). Built with [JUCE](https://juce.com).

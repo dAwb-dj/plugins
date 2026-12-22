@@ -98,10 +98,20 @@ inline std::vector<double> frameOf (int table, double t)
             return additive (300, [&] (int h) { return (h % 2 ? 1.0 : t) * (1 + 2.2 * bump (h, 5 + 9 * t, 2.5)) / std::pow (h, 1.5 - 0.5 * t); }, [] (int h) { return h % 2 ? 0.0 : 0.6; });
         case 14: // Iron Core : modulation de phase à rapports entiers élevés
             return wave ([&] (double x) { const auto p = tau * x; return std::sin (p + (0.2 + 2.6 * t) * std::sin (7 * p + 1.3 * t * std::sin (11 * p))) + 0.35 * std::sin (3 * p + 2 * t * std::sin (5 * p)); });
-        default: // Torn Edge : un cycle relu de plus en plus vite puis coupé net
+        case 15: // Torn Edge : un cycle relu de plus en plus vite puis coupé net
         {
             const auto r = 1 + 7 * t;
             return wave ([&] (double x) { const auto p = x * r - std::floor (x * r); return (2 * p - 1) * (1 - 0.65 * x * t) + 0.3 * std::sin (tau * x); });
+        }
+        case 16: // Pixel Stairs : un triangle de 32 marches, qui perd ses niveaux un à un
+        {
+            const auto levels = std::round (std::exp2 (4 - 3 * t)); return wave ([&] (double x) { const auto q = (std::floor (x * 32) + 0.5) / 32, tri = q < 0.5 ? 4 * q - 1 : 3 - 4 * q; return std::round ((tri * 0.5 + 0.5) * (levels - 1)) / (levels - 1) * 2 - 1; });
+        }
+        default: // Pocket Circuit : créneaux au huitième, au quart, à la moitié, puis scie et accord d'octaves sur seize niveaux
+        {
+            const auto at = t * 4; const auto k = std::min (3, (int) at); const auto m = at - k; const auto coarse = [] (double v) { return std::round ((v * 0.5 + 0.5) * 15) / 7.5 - 1; };
+            const auto shape = [&] (int kind, double x) { const auto q = std::floor (x * 32) / 32; const auto saw = [] (double v) { return 2 * (v - std::floor (v)) - 1; }; switch (kind) { case 0: return x < 0.125 ? 1.75 : -0.25; case 1: return x < 0.25 ? 1.5 : -0.5; case 2: return x < 0.5 ? 1.0 : -1.0; case 3: return coarse (saw (q)); default: return coarse (0.5 * saw (q) + 0.3 * saw (2 * q) + 0.2 * saw (4 * q)); } };
+            return wave ([&] (double x) { return (1 - m) * shape (k, x) + m * shape (k + 1, x); });
         }
     }
 }
@@ -146,7 +156,7 @@ public:
     void loadSub() { load ((int) tableNames.size()); }
 
 private:
-    static constexpr size_t total = 17;
+    static constexpr size_t total = 19;
     std::array<std::unique_ptr<Wavetable>, total> tables;
     std::array<std::atomic<const Wavetable*>, total> shown {};
     std::mutex building;

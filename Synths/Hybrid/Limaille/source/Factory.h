@@ -8,7 +8,7 @@ namespace limaille
 {
 struct FactorySound { const char* name; bool instrument; };
 inline constexpr FactorySound factorySounds[] { { "Glass Choir", false }, { "Rust Talk", false }, { "Bowed Girder", false }, { "Slow Furnace", false }, { "Tuned Rain", false }, { "Magnet Hum", false }, { "Paper Storm", false },
-                                               { "Struck Tin", false }, { "Plucked Wire", false }, { "Hollow Log", false }, { "Yard Kit", false }, { "Broken Clock", false }, { "Hammered Rods", true }, { "Breathing Pipes", true } };
+                                               { "Struck Tin", false }, { "Plucked Wire", false }, { "Hollow Log", false }, { "Yard Kit", false }, { "Broken Clock", false }, { "Hammered Rods", true }, { "Breathing Pipes", true }, { "Club Grand", true } };
 
 namespace detail
 {
@@ -149,10 +149,71 @@ inline void instrumentOf (int which, Material& m)
 }
 }
 
+namespace detail
+{
+/** Couleur de la table d'harmonie : des bosses et des creux lisses le long du spectre, propres à chaque côté. Les mêmes pour toutes les notes, comme un vrai meuble. */
+inline double board (double hz, int side)
+{
+    const auto at = 5.0 * std::log2 (std::max (hz, 30.0) / 30.0), k = std::floor (at), m = smooth (at - k);
+    const auto dice = [side] (double i) { auto x = (uint32_t) (int) i * 374761393u + (uint32_t) (side + 5) * 668265263u; x = (x ^ (x >> 13)) * 1274126177u; x ^= x >> 16; return x / 4294967296.0 * 2 - 1; };
+    return std::pow (10.0, (3.2 * ((1 - m) * dice (k) + m * dice (k + 1))) / 20);
+}
+
+/** Piano : un marteau de feutre frappe trois cordes presque accordées. Chaque partiel est une rotation dans le plan complexe, quatre à la fois :
+    les trois cordes, plus leur vibration dans l'autre sens, qui s'éteint bien plus lentement. Rien n'est enregistré. */
+inline void pianoOf (Material& m)
+{
+    constexpr int lowest = 24, apart = 6, count = 14; constexpr double forces[] { 0.32, 0.66, 1.0 };
+    for (int k = 0; k < count; ++k) for (int layer = 0; layer < 3; ++layer)
+    {
+        const auto note = lowest + k * apart; const auto hz = 440 * std::exp2 ((note - 69) / 12.0), force = forces[layer], high = std::clamp ((note - 36) / 60.0, 0.0, 1.0);
+        const auto seconds = 3.0 * std::exp2 (-1.4 * high), stiff = 1.1e-4 * std::exp2 ((note - 36) / 9.5) + 1.0e-4 * std::exp2 ((36 - note) / 10.0), ring = 14 * std::exp2 (-(note - 36) / 22.0);
+        auto t = blank (seconds); const auto n = (int) t.size(); Random r { 4000u + (uint32_t) (k * 3 + layer) };
+        // Le feutre s'écrase sous la force : le choc dure moins longtemps et contient plus d'aigu.
+        const auto felt = (900 + 3900 * force * force) * std::exp2 (0.9 * high), struck = 0.121 + 0.03 * high; const auto wide = note < 40 ? 2 : 3;
+        for (int h = 1; h < 90; ++h)
+        {
+            const auto real = hz * h * std::sqrt ((1 + stiff * h * h) / (1 + stiff)); if (real > 15500) break;
+            const auto place = std::sin (3.14159265 * h * struck), loud = (0.12 + std::abs (place)) * std::pow (h, -0.55) / (1 + std::pow (real / felt, 2.2)) * std::min (1.0, 0.35 + real / 260);
+            if (loud < 2.0e-5) continue;
+            const auto fast = 6.9078 / (ring / (1 + std::pow (real / 2300, 1.25)) + 0.05), slow = fast * 0.28; const double off[] { -0.31, 0.04, 0.37, 0.12 }, share[] { 0.32, 0.36, 0.32, 0.16 };
+            const auto lean = 0.95 * (2 * r.unit() - 1); float c[4], s[4], x[4], y[4], gl[4], gr[4]; const auto left = board (real, 0), right = board (real, 1);
+            for (int v = 0; v < 4; ++v)
+            {
+                const auto w = 6.283185307179586 * real * std::exp2 ((off[v] + 0.12 * (r.unit() - 0.5)) / 1200) / fsr, fade = std::exp (-(v == 3 ? slow : fast * (1 + 0.12 * (v - 1))) / fsr), from = (place < 0 ? 3.14159265 : 0.0) + 0.5 * (r.unit() - 0.5) * std::min (1.0, h / 6.0), g = v < wide || v == 3 ? loud * share[v] : 0.0;
+                c[v] = (float) (fade * std::cos (w)); s[v] = (float) (fade * std::sin (w)); x[v] = (float) (g * std::sin (from)); y[v] = (float) (g * std::cos (from)); const auto pan = v == 3 ? 0.0 : 0.22 * (v - 1); gl[v] = (float) (left * std::sqrt (1 - pan)); gr[v] = (float) (right * std::sqrt (1 + pan));
+            }
+            f4 re, im, cs, sn, l, rr; std::memcpy (&cs, c, 16); std::memcpy (&sn, s, 16); std::memcpy (&re, x, 16); std::memcpy (&im, y, 16); std::memcpy (&l, gl, 16); std::memcpy (&rr, gr, 16);
+            const auto last = std::min (n, (int) (fsr * 11 / slow)); const auto near = (float) std::cos (lean), far = (float) std::sin (lean); // chaque partiel arrive un peu décalé d'une oreille à l'autre
+            for (int i = 0; i < last; ++i) { t[(size_t) i] += f2 { sum (re * l), near * sum (re * rr) + far * sum (im * rr) }; const auto next = re * cs + im * sn; im = im * cs - re * sn; re = next; }
+        }
+        auto top = 0.0; for (int i = 0; i < std::min (n, 9600); ++i) top += t[(size_t) i].x * t[(size_t) i].x + t[(size_t) i].y * t[(size_t) i].y; const auto body = std::sqrt (0.5 * top / 9600);
+        // Le bois et la mécanique : quelques résonances sourdes, puis le contact du feutre.
+        for (int side = 0; side < 2; ++side)
+        {
+            constexpr int span = 7200; Pole wood[4], tick; const double tuned[] { 94, 171, 288, 455 }; auto low = 0.0, a = 1.0e-9, b = 1.0e-9; std::vector<double> knock (span), snap (span);
+            for (int i = 0; i < span; ++i)
+            {
+                const auto s = i / fsr, w = 2.0 * r.unit() - 1, hit = hann (s / 0.004) * (0.6 + 1.2 * low); low += 0.4 * (w - low); auto& v = knock[(size_t) i];
+                for (int q = 0; q < 4; ++q) v += wood[q].run (hit, tuned[q] * (1 + 0.03 * side), 14 + 6 * q) * (1 - 0.15 * q);
+                snap[(size_t) i] = tick.run (w * std::exp (-s * 420) * smooth (s / 0.0004), 3300 * (1 + 0.1 * side), 2600); if (i < 2400) { a += v * v; b += snap[(size_t) i] * snap[(size_t) i]; }
+            }
+            const auto ka = body * (0.13 + 0.2 * high) * (0.7 + 0.3 * force) / std::sqrt (a / 2400), kb = body * (0.035 + 0.16 * high) * force * force / std::sqrt (b / 2400);
+            for (int i = 0; i < std::min (n, span); ++i) { const auto v = (float) (ka * knock[(size_t) i] + kb * snap[(size_t) i]); t[(size_t) i] += side ? f2 { 0.0f, v } : f2 { v, 0.0f }; }
+        }
+        for (int i = 0; i < n; ++i) { const auto s = i / fsr; t[(size_t) i] *= f2 ((float) (smooth (s / 0.0007) * smooth ((seconds - s) / (0.3 * seconds)))); }
+        // Niveau réglé sur le corps de la note, pas sur sa pointe : les touches voisines sonnent aussi fort.
+        auto power = 0.0; for (int i = 0; i < std::min (n, 14400); ++i) power += 0.5 * (t[(size_t) i].x * t[(size_t) i].x + t[(size_t) i].y * t[(size_t) i].y); const auto gain = 0.11 / std::sqrt (power / 14400); for (auto& v : t) v *= f2 ((float) gain);
+        Zone z; z.clip = Clip::make (t, fsr); z.root = (float) note; z.lowKey = k == 0 ? 0 : note - 3; z.highKey = k == count - 1 ? 127 : note + 2; z.lowVelocity = layer == 0 ? 0 : layer == 1 ? 58 : 98; z.highVelocity = layer == 0 ? 57 : layer == 1 ? 97 : 127; z.gain = layer == 0 ? 0.62f : layer == 1 ? 0.8f : 1.0f; m.zones.push_back (std::move (z));
+    }
+    m.instrument = true;
+}
+}
+
 inline std::shared_ptr<const Material> buildSound (int which)
 {
     auto m = std::make_shared<Material>(); m->name = factorySounds[which].name;
-    if (factorySounds[which].instrument) detail::instrumentOf (which, *m);
+    if (which == 14) detail::pianoOf (*m); else if (factorySounds[which].instrument) detail::instrumentOf (which, *m);
     else { Zone z; z.clip = Clip::make (detail::soundOf (which), detail::fsr); m->zones.push_back (std::move (z)); constexpr float roots[] { 60, 48, 48, 36, 60, 36, 60, 60, 48, 60, 60, 60 }; m->root = roots[which]; m->hasLoop = which < 7 && which != 1; }
     m->finish(); return m;
 }

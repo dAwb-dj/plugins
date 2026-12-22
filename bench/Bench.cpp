@@ -169,8 +169,12 @@ int main (int argc, char** argv)
     double total = 0, worstShare = 0; int count = 0;
     // BENCH_UI_ONLY=1 : mesure seulement l'interface, pour essayer vite une idée de dessin.
     const auto presetsToRun = std::getenv ("BENCH_UI_ONLY") != nullptr ? 0 : (int) presetList().size();
-    for (int i = 0; i < presetsToRun; ++i)
+    // BENCH_ONLY="Nom, Autre nom" et BENCH_REPEAT=20 : quelques presets, longtemps, pour les observer avec un profileur.
+    juce::StringArray only; if (const auto* names = std::getenv ("BENCH_ONLY")) { only.addTokens (juce::String::fromUTF8 (names), ",", ""); only.trim(); }
+    const auto rounds = std::getenv ("BENCH_REPEAT") != nullptr ? std::atoi (std::getenv ("BENCH_REPEAT")) : 1;
+    for (int turn = 0; turn < rounds; ++turn) for (int i = 0; i < presetsToRun; ++i)
     {
+        if (! only.isEmpty() && ! only.contains (shared::PresetBank::nameOf (presetList()[(size_t) i]))) continue;
         bank.apply (i);
 #if BENCH_PLUGIN_LIMAILLE
         // BENCH_QUALITY=1 ou 2 : oscillateurs suréchantillonnés 2 ou 4 fois.
@@ -211,6 +215,8 @@ int main (int argc, char** argv)
         }
     }
     if (count > 0) std::cout << "Moyenne : " << juce::String (total / count, 3) << " % d'un coeur, pire preset " << juce::String (worstShare, 3) << " %" << std::endl;
+
+    if (! only.isEmpty()) return 0;
 
     // Interface, sans rien ouvrir à l'écran : un faux écran reçoit les demandes de dessin de la fenêtre et les exécute
     // 60 fois par seconde dans une image retina, comme le ferait macOS. On mesure le temps processeur du thread de l'interface,

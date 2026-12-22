@@ -5,13 +5,13 @@
 
 namespace limaille
 {
-/** Mots qui décrivent les presets d'usine. L'ordre est celui de la liste d'usine, le nom fait foi. */
+/** Mots qui décrivent les presets de FirstBank.h, le nom fait foi. Les autres portent les leurs. */
 struct Described { const char *name, *tags; };
 inline constexpr Described described[] {
     { "Clean Slate", "Clean" }, { "Four Macros", "Clean" },
-    { "Forge Sub", "Deep,Warm" }, { "Twin Rails", "Dirty,Deep" }, { "Struck Anvil", "Metallic,Short" }, { "Grinding Wheel", "Dirty,Moving" }, { "Pump Room", "Moving,Deep" }, { "Low Quarry", "Dark,Wide" }, { "Solid Core", "Deep,Short" }, { "Stamp Press", "Hard,Short" },
+    { "Forge Sub", "Deep,Warm" }, { "Twin Rails", "Dirty,Deep" }, { "Struck Anvil", "Metallic,Short" }, { "Grinding Wheel", "Dirty,Moving" }, { "Pump Room", "Moving,Deep" }, { "Low Quarry", "Dark,Wide" }, { "Solid Core", "Deep,Short" },
     { "Hundred Sparks", "Bright,Wide" }, { "Slipping Belt", "Hard,Moving" }, { "Copper Whistle", "Soft,Clean" }, { "Factory Siren", "Hard,Bright" }, { "Seven Arcs", "Wide,Bright" }, { "Bright Filings", "Bright,Metallic" }, { "Vocal Alloy", "Vocal,Moving" },
-    { "Iron Drops", "Metallic,Bright" }, { "Tight Wire", "Natural,Short" }, { "Rail Yard Stab", "Wide,Hard" }, { "Dotted Spark", "Bright,Short" }, { "Glass Rivet", "Glassy,Clean" }, { "Copper Pizzicato", "Natural,Short" }, { "Wire Harp", "Natural,Bright" },
+    { "Wire Harp", "Natural,Bright" },
     { "Wide Weld", "Wide,Bright" }, { "Pressed Sheets", "Wide,Hard" }, { "Velvet Clamp", "Warm,Soft" },
     { "Tin Tines", "Metallic,Warm" }, { "Workshop Organ", "Warm,Clean" }, { "Warm Filament", "Warm,Soft" }, { "Radio Ore", "Dirty,Dark" }, { "Rod Piano", "Natural,Metallic" }, { "Pipe Breath", "Natural,Airy" }, { "Tin Carillon", "Metallic,Glassy" },
     { "Magnetic North", "Wide,Warm" }, { "Slow Rust", "Dark,Moving" }, { "Choir of Steel", "Vocal,Wide" }, { "Drifting Poles", "Moving,Soft" }, { "Cold Aurora", "Airy,Glassy" }, { "Frosted Choir", "Vocal,Airy" }, { "Long Girder", "Metallic,Dark" }, { "Ember Field", "Warm,Moving" }, { "Frozen Vowel", "Vocal,Soft" },
@@ -39,11 +39,12 @@ public:
 
     void scan()
     {
+        static const auto fresh = [] { std::vector<std::pair<juce::String, juce::String>> v; for (const auto& sounds : { danceSounds(), retroSounds() }) for (const auto& x : sounds) v.emplace_back (shared::Preset (x).name, x.words); return v; }(); // ceux-là portent leurs mots
         library.scan(); all.clear(); const auto& list = factoryPresets();
         for (size_t i = 0; i < list.size(); ++i)
         {
             Entry e; e.factory = (int) i; e.name = shared::PresetBank::nameOf (list[i]); e.id = "factory:" + e.name; e.category = list[i].category;
-            for (const auto& d : described) if (e.name == d.name) e.tags.addTokens (d.tags, ",", "");
+            for (const auto& d : described) if (e.name == d.name) e.tags.addTokens (d.tags, ",", ""); for (const auto& [name, words] : fresh) if (e.name == name) e.tags.addTokens (words, ",", "");
             const auto value = [&] (const char* id) { for (const auto& [k, v] : list[i].values) if (juce::String (k) == id) return (int) v; return 0; };
             for (const auto* k : { "a_kind", "b_kind", "c_kind" }) if (const auto v = value (k); v > 0) e.tags.addIfNotAlreadyThere (v == (int) Kind::granular ? "Granular" : v == (int) Kind::spectral ? "Spectral" : "Sampled");
             if (value ("mode") > 0) e.tags.add ("Mono");

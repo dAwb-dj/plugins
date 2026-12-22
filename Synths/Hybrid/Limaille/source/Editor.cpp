@@ -153,7 +153,7 @@ void MatrixCard::paint (juce::Graphics& g)
 
 void MatrixCard::tick (bool changed)
 {
-    juce::int64 now = 0; for (int u = 0; u < fxCount; ++u) now = now * 31 + (int) plugin.kind (u);
+    juce::uint64 mix = 0; for (int u = 0; u < fxCount; ++u) mix = mix * 31 + (juce::uint64) plugin.kind (u); const auto now = (juce::int64) mix;
     if (now != effects) { effects = now; for (auto& row : rows) static_cast<Menu*> (row[3])->fillTargets (plugin); }
     Card::tick (changed);
 }
@@ -598,7 +598,7 @@ void Editor::showBuses (bool b)
 
 void Editor::tick()
 {
-    juce::int64 now = 17; for (int s = 0; s < slotCount; ++s) for (const auto k : { slot::source, slot::target, slot::via }) now = now * 1000003 + (int) plugin.plain (slotParam (s, k));
+    juce::uint64 mix = 17; for (int s = 0; s < slotCount; ++s) for (const auto k : { slot::source, slot::target, slot::via }) mix = mix * 1000003 + (juce::uint64) (juce::int64) plugin.plain (slotParam (s, k)); const auto now = (juce::int64) mix;
     const auto changed = now != matrix; matrix = now;
     if (page >= 0) for (auto& c : pages[(size_t) page]) if (c->isVisible()) c->tick (changed);
     for (auto& c : common) c->tick (changed);
