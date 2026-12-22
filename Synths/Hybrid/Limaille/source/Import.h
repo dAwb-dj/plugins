@@ -1,6 +1,8 @@
 #pragma once
 #include <juce_audio_utils/juce_audio_utils.h>
 #include "Factory.h"
+#include "Score.h"
+#include "Sketch.h"
 #include "Tables.h"
 
 namespace limaille
@@ -16,6 +18,10 @@ namespace import
     /** Une table d'ondes tirée d'un fichier : images de 2048 échantillons si sa longueur s'y prête, un cycle seul s'il est court,
         sinon 64 cycles prélevés le long du son. */
     Loaded table (const juce::File&);
+    /** Un fichier MIDI, toutes pistes réunies, compté en temps. Rend un message si rien n'a pu être lu. */
+    bool isMidi (const juce::File&); juce::String midi (const juce::File&, Phrase&);
+    /** Écrit une table en WAV 24 bits, 2048 échantillons par image. */
+    bool writeTable (const juce::File&, const Wavetable&);
     /** Note MIDI entendue dans un son tenu, 0 si rien n'est clair. */
     float pitchOf (const Clip&);
     /** Un fichier s'écrit « ~/... » s'il est dans le dossier personnel : le chemin survit à un autre nom d'utilisateur. */
@@ -29,7 +35,7 @@ class Sources
 {
 public:
     ~Sources() { if (worker != nullptr) worker->removeAllJobs (true, 30000); }
-    struct Wish { juce::String sound, table; Kind kind = Kind::wavetable; bool operator== (const Wish& o) const { return sound == o.sound && table == o.table && kind == o.kind; } };
+    struct Wish { juce::String sound, table; Kind kind = Kind::wavetable; std::shared_ptr<const juce::String> drawn {}; /* table dessinée, si « table » commence par drawn: */ bool operator== (const Wish& o) const { return sound == o.sound && table == o.table && kind == o.kind && drawn == o.drawn; } };
     /** Demande ce que l'oscillateur doit lire. « now » : charge sur place, pour la préparation et l'export. */
     void ask (int o, const Wish&, const juce::Array<juce::File>& folders, bool now);
 

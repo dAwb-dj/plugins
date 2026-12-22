@@ -69,6 +69,8 @@ public:
     /** Choix fait à la main : les réglages prennent les points et la note du fichier dès qu'il est lu. */
     void setSound (int o, const juce::String& reference);
     void setWave (int o, const juce::String& reference);
+    /** Table dessinée à la main, gardée dans l'état du synthé. */
+    void setDrawn (int o, const Sketch&);
     /** Fichier déposé ou choisi : comme table d'ondes, ou pour le moteur en cours (Sample si c'était une table, Multisample pour un SFZ). */
     void openFile (int o, const juce::File&, bool asTable);
     /** Change de moteur, avec un son d'usine s'il n'y en a pas encore. */

@@ -5,6 +5,8 @@
 #include "FxView.h"
 #include "SoundView.h"
 #include "Library.h"
+#include "PlayView.h"
+#include "TableEditor.h"
 
 namespace limaille
 {
@@ -46,7 +48,7 @@ public:
     void fileDragExit (const juce::StringArray&) override { zone = -1; repaint(); } void filesDropped (const juce::StringArray&, int x, int) override;
 private:
     void build();
-    const int index; Kind kind = Kind::count; juce::ComboBox engines; std::unique_ptr<juce::ParameterAttachment> engineLink; Picker picker; juce::TextButton sieve { "Sieve" };
+    const int index; Kind kind = Kind::count; juce::ComboBox engines; std::unique_ptr<juce::ParameterAttachment> engineLink; Picker picker; juce::TextButton sieve { "Sieve" }; GlyphButton pen { Glyph::pen, "", "Draw this wavetable" };
     juce::Component* power = nullptr; juce::Component* view = nullptr; SoundView* sound = nullptr; int zone = -1, perRow = 5, loops = -1; bool instrument = false;
     std::vector<juce::Component*> tuning, choices, knobs, voices, spreads, warps, amounts;
 };
@@ -83,6 +85,37 @@ private:
     std::array<Chip*, macroCount> chips {}; std::array<Control*, macroCount> dials {}; std::array<juce::Label, macroCount> names; int shown = -1;
 };
 class PlayCard final : public Card { public: explicit PlayCard (Processor&); void resized() override; void tick (bool) override; private: std::vector<Chip*> chips; };
+
+/** Mode de jeu, gamme, transposition, zones des oscillateurs. */
+class KeyCard final : public Card { public: explicit KeyCard (Processor&); void resized() override; void paint (juce::Graphics&) override; private: std::unique_ptr<shared::style::Choice> mode; std::vector<juce::Component*> at; std::vector<std::array<juce::Component*, 4>> zones; };
+
+/** Les motifs d'arpège et les clips du preset. */
+class PatternCard final : public Card, public juce::FileDragAndDropTarget
+{
+public:
+    explicit PatternCard (Processor&); void resized() override; void tick (bool) override; void paint (juce::Graphics&) override;
+    void edit (bool clips); void openMidi (const juce::File&); RollView& roll() { return *notes; } ArpView& grid() { return *steps; }
+    bool isInterestedInFileDrag (const juce::StringArray& f) override { return f.size() == 1 && import::isMidi (juce::File (f[0])); }
+    void filesDropped (const juce::StringArray& f, int, int) override { openMidi (juce::File (f[0])); }
+private:
+    void remember(); void undo(); void refill(); template <typename Use> void onArp (Use&&); template <typename Use> void onClip (Use&&); int slot() const { return plugin.slotNow (clips); }
+    juce::TextButton tabs[2]; std::unique_ptr<SlotRow> rows[2]; ArpView* steps = nullptr; RollView* notes = nullptr; bool clips = false; juce::int64 key = -1; juce::String message; juce::uint32 said = 0;
+    std::vector<juce::Component*> arpParts, clipParts; Pick *shape = nullptr, *rate = nullptr, *grid_ = nullptr, *lane = nullptr, *launch = nullptr; Field *octaves = nullptr, *repeat = nullptr, *offset = nullptr, *length = nullptr, *gate = nullptr, *swing = nullptr, *chance = nullptr, *velocity = nullptr, *beats = nullptr;
+    Check *sync = nullptr, *latch = nullptr, *loop = nullptr, *song = nullptr, *hold = nullptr; GlyphButton *back = nullptr, *rec = nullptr; std::vector<std::tuple<bool, int, juce::String>> past; std::unique_ptr<juce::FileChooser> chooser;
+};
+
+/** L'éditeur de tables d'ondes. Rien ne change tant qu'on n'a rien dessiné ; ensuite la table vit dans l'état du synthé. */
+class TableCard final : public Card, public juce::FileDragAndDropTarget
+{
+public:
+    explicit TableCard (Processor&); void resized() override; void paint (juce::Graphics&) override; void tick (bool) override;
+    void open (int osc); bool read (const juce::File&); bool write (const juce::File&); void compute (bool every); void use (int tool); std::function<void()> onClose; Desk desk; juce::TextEditor formula; juce::String message;
+    bool isInterestedInFileDrag (const juce::StringArray& f) override { return f.size() == 1 && import::isSound (juce::File (f[0])); } void filesDropped (const juce::StringArray& f, int, int) override { read (juce::File (f[0])); }
+private:
+    void fetch(); void refresh(); void remember(); void send (bool last); void insert (bool halfway); juce::int64 source() const;
+    int osc = 0, checked = -1; juce::int64 seen = -1; juce::uint32 sent = 0; std::vector<std::pair<Sketch, int>> past; juce::Rectangle<int> note; CycleView* cycle = nullptr; HarmonicView* bars = nullptr; FrameStrip* strip = nullptr;
+    juce::TextButton tabs[oscCount], one, all; juce::ComboBox starts, tools, hints; Pick *morph = nullptr, *kind = nullptr; GlyphButton *open_ = nullptr, *save = nullptr, *undo = nullptr, *done = nullptr, *more = nullptr, *twin = nullptr, *less = nullptr; std::unique_ptr<juce::FileChooser> chooser;
+};
 
 /** Une place de rack : l'effet, son dessin et ses boutons. Le contenu se reconstruit quand le type change. */
 class FxCard final : public Card, public juce::DragAndDropTarget
@@ -145,15 +178,18 @@ public:
     void refreshPreset() { presets.refresh(); }
     void openSave() { saving.open(); }
     void showBuses (bool);
+    void editTable (int osc);
+    PatternCard* patterns() const { return pages[4].size() > 1 ? static_cast<PatternCard*> (pages[4][1].get()) : nullptr; }
+    TableCard* tables() const { return pages[tablePage].empty() ? nullptr : static_cast<TableCard*> (pages[tablePage][0].get()); }
 
     static constexpr int rate = 24; // images par seconde, au plus
-    static constexpr int pageCount = 5;
-    static constexpr const char* pageNames[pageCount] { "Osc", "Mix", "FX", "Matrix", "Global" };
+    static constexpr int pageCount = 7, tabCount = 6, tablePage = 6; // l'éditeur de tables s'ouvre depuis un oscillateur
+    static constexpr const char* pageNames[pageCount] { "Osc", "Mix", "FX", "Matrix", "Play", "Global", "Table" };
 
 private:
     void timerCallback() override { tick(); }
     Processor& plugin; Look look; juce::TooltipWindow tooltips { this, 700 };
-    Browser presets; std::array<juce::TextButton, pageCount> tabs; Control volume; LevelView meters; juce::Label voices;
+    Browser presets; std::array<juce::TextButton, tabCount> tabs; Control volume; LevelView meters; juce::Label voices;
     std::array<std::vector<std::unique_ptr<Card>>, pageCount> pages; std::vector<std::unique_ptr<Card>> common;
     juce::MidiKeyboardComponent keys; shared::style::Layer background; int page = -1, shownVoices = -1; juce::int64 matrix = -1;
     juce::TextButton racks[2]; bool buses = false; SavePanel saving;

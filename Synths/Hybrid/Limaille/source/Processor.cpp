@@ -250,7 +250,7 @@ void Processor::collect()
 void Processor::readWishes()
 {
     const std::lock_guard<std::mutex> lock (wishLock); const juce::File preset (state.state.getProperty ("userPreset").toString());
-    for (int o = 0; o < oscCount; ++o) { wishes[(size_t) o].sound = soundOf (o); wishes[(size_t) o].table = waveOf (o); }
+    for (int o = 0; o < oscCount; ++o) { wishes[(size_t) o].sound = soundOf (o); wishes[(size_t) o].table = waveOf (o); const auto text = state.state.getProperty (key ("drawn", o)).toString(); auto& held = wishes[(size_t) o].drawn; if (text.isEmpty()) held = nullptr; else if (held == nullptr || *held != text) held = std::make_shared<const juce::String> (text); }
     folders.clearQuick(); if (preset != juce::File()) folders.add (preset.getParentDirectory());
     folders.add (juce::File::getSpecialLocation (juce::File::userHomeDirectory).getChildFile ("Library/Audio/Presets/dAwb").getChildFile (JucePlugin_Name).getChildFile ("Samples"));
 }
@@ -284,7 +284,8 @@ void Processor::adopt()
 
 //==============================================================================
 void Processor::setSound (int o, const juce::String& r) { change (oscParam (o, osc::on), 1); state.state.setProperty (key ("sample", o), r, nullptr); adopting[(size_t) o] = r; }
-void Processor::setWave (int o, const juce::String& r) { if (r.isEmpty()) state.state.removeProperty (key ("wave", o), nullptr); else state.state.setProperty (key ("wave", o), r, nullptr); }
+void Processor::setDrawn (int o, const Sketch& s) { change (oscParam (o, osc::on), 1); change (srcParam (o, src::kind), 0); state.state.setProperty (key ("drawn", o), juce::String (s.text()), nullptr); state.state.setProperty (key ("wave", o), "drawn:Drawn table", nullptr); }
+void Processor::setWave (int o, const juce::String& r) { if (! r.startsWith ("drawn:")) state.state.removeProperty (key ("drawn", o), nullptr); if (r.isEmpty()) state.state.removeProperty (key ("wave", o), nullptr); else state.state.setProperty (key ("wave", o), r, nullptr); }
 
 void Processor::openFile (int o, const juce::File& f, bool asTable)
 {

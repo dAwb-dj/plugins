@@ -165,6 +165,33 @@ Loaded instrument (const File& file)
     m->finish(); Shelf::get().keep (key, m); return { m, nullptr, {} };
 }
 
+bool writeTable (const File& file, const Wavetable& t)
+{
+    juce::AudioBuffer<float> b (1, t.frameCount() * Wavetable::size); for (int f = 0; f < t.frameCount(); ++f) b.copyFrom (0, f * Wavetable::size, t.frame (0, f), Wavetable::size);
+    juce::TemporaryFile safe (file); // l'ancien fichier n'est remplacé qu'une fois le nouveau écrit en entier
+    { auto out = std::make_unique<juce::FileOutputStream> (safe.getFile()); if (! out->openedOk()) return false; std::unique_ptr<juce::OutputStream> stream = std::move (out); const auto w = juce::WavAudioFormat().createWriterFor (stream, juce::AudioFormatWriterOptions{}.withSampleRate (48000).withNumChannels (1).withBitsPerSample (24)); if (w == nullptr || ! w->writeFromAudioSampleBuffer (b, 0, b.getNumSamples())) return false; }
+    return safe.overwriteTargetFileWithTemporary();
+}
+
+bool isMidi (const File& f) { return f.hasFileExtension ("mid;midi"); }
+String midi (const File& file, Phrase& into)
+{
+    juce::FileInputStream in (file); juce::MidiFile m; if (! in.openedOk()) return "Missing: " + file.getFileName(); if (file.getSize() > 8 * 1024 * 1024 || ! m.readFrom (in)) return "Cannot read " + file.getFileName();
+    const auto ticks = (double) m.getTimeFormat(); if (ticks <= 0) return file.getFileName() + " counts in seconds, not beats";
+    std::vector<ClipNote> notes; auto end = 0.0;
+    for (int t = 0; t < m.getNumTracks(); ++t)
+    {
+        auto track = *m.getTrack (t); track.updateMatchedPairs();
+        for (const auto* e : track) if (e->message.isNoteOn()) { const auto from = e->message.getTimeStamp() / ticks, to = e->noteOffObject != nullptr ? e->noteOffObject->message.getTimeStamp() / ticks : from + 0.25; notes.push_back ({ (float) from, (float) juce::jmax (0.02, to - from), e->message.getNoteNumber(), e->message.getFloatVelocity() }); }
+    }
+    if (notes.empty()) return file.getFileName() + " has no notes";
+    std::stable_sort (notes.begin(), notes.end(), [] (const ClipNote& a, const ClipNote& b) { return a.start < b.start; });
+    // Un fichier exporté depuis le milieu d'un morceau commence par des mesures vides : on les retire.
+    const auto empty = 4 * std::floor (notes.front().start / 4); String note; if (notes.size() > (size_t) clipNotes) { notes.resize ((size_t) clipNotes); note = "Only the first " + String (clipNotes) + " notes were kept"; }
+    for (auto& n : notes) { n.start -= empty; end = juce::jmax (end, (double) n.start + n.length); }
+    if (end > 256) note = "Only the first 64 bars play"; into.notes = std::move (notes); into.length = (float) juce::jlimit (4.0, 256.0, 4 * std::ceil (end / 4 - 0.02)); into.tidy(); return note;
+}
+
 //==============================================================================
 Loaded table (const File& file)
 {
@@ -212,8 +239,8 @@ void Sources::load (int o, const Wish& wish, const juce::Array<File>& folders)
         else got = import::isInstrument (f) ? import::instrument (f) : import::sound (f);
         if (got.sound != nullptr && wish.kind == Kind::spectral) got.sound->analyse();
     }
-    if (wish.kind == Kind::wavetable && wish.table.isNotEmpty())
-    { wanted = true; if (const auto f = import::resolve (wish.table, folders); f == File()) got.problem = "Missing: " + wish.table.fromLastOccurrenceOf ("/", false, false); else got = import::table (f); }
+    if (wish.kind == Kind::wavetable && wish.table.startsWith ("drawn:")) { wanted = true; Sketch s; if (wish.drawn != nullptr && Sketch::parse (wish.drawn->toStdString(), s)) got.table = s.build(); else got.problem = "This drawn table is damaged"; }
+    else if (wish.kind == Kind::wavetable && wish.table.isNotEmpty()) { wanted = true; if (const auto f = import::resolve (wish.table, folders); f == File()) got.problem = "Missing: " + wish.table.fromLastOccurrenceOf ("/", false, false); else got = import::table (f); }
 
     const std::lock_guard<std::mutex> l (lock); if (! (p.asked == wish)) return; // on a changé d'avis entre-temps
     if (p.own.sound != nullptr || p.own.table != nullptr) old.emplace_back (blocks.load (std::memory_order_acquire), std::move (p.own));

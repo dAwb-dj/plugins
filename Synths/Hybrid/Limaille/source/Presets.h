@@ -31,7 +31,10 @@ public:
     /** Courbe du filtre spectral, de 20 Hz à 20 kHz. */
     Sound& sieve (int o, const char* shape) { static constexpr const char* keys[] { "sieve1", "sieve2", "sieve3" }; made.texts.emplace_back (keys[o], shape); return *this; }
     /** Sans fichier de l'utilisateur : ces propriétés vides disent à la banque de les effacer en passant d'un preset à l'autre. */
-    Sound& bare() { for (const auto* k : { "wave1", "wave2", "wave3", "sample1", "sample2", "sample3", "sieve1", "sieve2", "sieve3" }) made.texts.emplace_back (k, ""); return *this; }
+    Sound& bare() { for (const auto* k : { "wave1", "wave2", "wave3", "sample1", "sample2", "sample3", "sieve1", "sieve2", "sieve3", "drawn1", "drawn2", "drawn3", "arp1", "arp2", "arp3", "arp4", "arp5", "arp6", "arp7", "arp8", "arp9", "arp10", "arp11", "arp12", "clip1", "clip2", "clip3", "clip4", "clip5", "clip6", "clip7", "clip8", "clip9", "clip10", "clip11", "clip12" }) made.texts.emplace_back (k, ""); return *this; }
+    /** Un motif ou un clip, écrit comme dans un projet (Score.h). */
+    Sound& arp (int number, const char* pattern) { static constexpr const char* keys[] { "arp1", "arp2", "arp3", "arp4", "arp5", "arp6", "arp7", "arp8", "arp9", "arp10", "arp11", "arp12" }; made.texts.emplace_back (keys[number - 1], pattern); return *this; }
+    Sound& clip (int number, const char* notes) { static constexpr const char* keys[] { "clip1", "clip2", "clip3", "clip4", "clip5", "clip6", "clip7", "clip8", "clip9", "clip10", "clip11", "clip12" }; made.texts.emplace_back (keys[number - 1], notes); return *this; }
     /** Nomme une macro. Les quatre premières suffisent aux sons d'usine. */
     Sound& macro (int number, const char* title, float value = 0)
     {

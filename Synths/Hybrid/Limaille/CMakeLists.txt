@@ -2,7 +2,7 @@
 set(SYNTH_NAME "Limaille")
 set(SYNTH_ROLE "Hybrid synthesizer")
 set(SYNTH_CODE Lim1)
-set(PLUGIN_VERSION 0.3.0)
+set(PLUGIN_VERSION 0.4.0)
 
 juce_add_plugin(${SYNTH_NAME}
     VERSION ${PLUGIN_VERSION}
@@ -17,17 +17,17 @@ juce_add_plugin(${SYNTH_NAME}
     NEEDS_MIDI_OUTPUT FALSE
     VST3_CATEGORIES Instrument Synth
     COPY_PLUGIN_AFTER_BUILD TRUE)
-target_sources(${SYNTH_NAME} PRIVATE source/Processor.cpp source/Import.cpp source/Editor.cpp source/Views.cpp source/FxView.cpp source/SoundView.cpp)
+target_sources(${SYNTH_NAME} PRIVATE source/Processor.cpp source/Import.cpp source/Editor.cpp source/Views.cpp source/FxView.cpp source/SoundView.cpp source/PlayView.cpp source/TableEditor.cpp)
 target_compile_definitions(${SYNTH_NAME} PRIVATE SYNTH_ROLE="${SYNTH_ROLE}")
 apply_plugin_defaults(${SYNTH_NAME})
 
 # Vérification hors hôte : presets, sauvegarde, et images de l'interface.
 juce_add_console_app(${SYNTH_NAME}Snapshot)
-target_sources(${SYNTH_NAME}Snapshot PRIVATE tests/Snapshot.cpp source/Processor.cpp source/Import.cpp source/Editor.cpp source/Views.cpp source/FxView.cpp source/SoundView.cpp)
+target_sources(${SYNTH_NAME}Snapshot PRIVATE tests/Snapshot.cpp source/Processor.cpp source/Import.cpp source/Editor.cpp source/Views.cpp source/FxView.cpp source/SoundView.cpp source/PlayView.cpp source/TableEditor.cpp)
 target_compile_definitions(${SYNTH_NAME}Snapshot PRIVATE JucePlugin_Name="${SYNTH_NAME}" JucePlugin_VersionString="${PLUGIN_VERSION}" SYNTH_ROLE="${SYNTH_ROLE}")
 apply_plugin_defaults(${SYNTH_NAME}Snapshot)
 
 # Les choix du moteur (déformations, filtres) ont un cas par défaut voulu, et zéro exact y veut dire « éteint ».
 # Posé sur les fichiers : ces options passent ainsi après les avertissements recommandés de JUCE.
-set_source_files_properties(source/Processor.cpp source/Import.cpp source/Editor.cpp source/Views.cpp source/FxView.cpp source/SoundView.cpp tests/Snapshot.cpp
+set_source_files_properties(source/Processor.cpp source/Import.cpp source/Editor.cpp source/Views.cpp source/FxView.cpp source/SoundView.cpp source/PlayView.cpp source/TableEditor.cpp tests/Snapshot.cpp
     PROPERTIES COMPILE_OPTIONS "-Wno-switch-enum;-Wno-float-equal")
