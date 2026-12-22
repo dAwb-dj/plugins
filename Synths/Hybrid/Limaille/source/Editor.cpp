@@ -3,28 +3,95 @@
 namespace limaille
 {
 //==============================================================================
-OscCard::OscCard (Processor& p, int o) : Card (p)
+OscCard::OscCard (Processor& p, int o) : Card (p), index (o), picker (p, o)
 {
-    using namespace osc; const auto q = [o] (int k) { return oscParam (o, k); };
-    static constexpr const char* names[] { "A", "B", "C" };
-    at = { &toggle (q (on), names[o], true), &menu (q (osc::table)), &add (new WaveView (p, o)),
-           &bar (q (oct), "Oct"), &bar (q (semi), "Semi"), &bar (q (fine), "Fine"), &bar (q (coarse), "Pitch"),
-           &knob (q (pos), "Position"), &knob (q (level), "Level"), &knob (q (pan), "Pan"), &knob (q (phase), "Phase"), &knob (q (osc::random), "Random"),
-           &bar (q (unison), "Voices"), &menu (q (osc::spread)), &menu (q (stack)),
-           &knob (q (detune), "Detune"), &knob (q (blend), "Blend"), &knob (q (width), "Width"), &knob (q (posSpread), "Pos Fan"), &knob (q (warpSpread), "Warp Fan"),
-           &menu (q (warp1)), &menu (q (warp2)), &menu (q (from)), &bar (q (amount1), "Amt"), &bar (q (amount2), "Amt"), &menu (q (route)) };
-    static_cast<Menu*> (at[22])->setTooltip ("Source of the FM, Phase, AM and Ring warps");
-    static_cast<Menu*> (at[25])->setTooltip ("Where this oscillator goes");
+    const auto& names = specs()[(size_t) srcParam (o, src::kind)].choices; for (size_t i = 0; i < names.size(); ++i) engines.addItem (names[i], (int) i + 1);
+    engines.setTitle ("Engine"); engines.setTooltip ("What this oscillator reads");
+    engineLink = std::make_unique<juce::ParameterAttachment> (p.parameter (srcParam (o, src::kind)), [this] (float v) { engines.setSelectedId (juce::roundToInt (v) + 1, juce::dontSendNotification); }); engineLink->sendInitialUpdate();
+    engines.onChange = [this] { if (const auto id = engines.getSelectedId(); id > 0) plugin.setEngine (index, (Kind) (id - 1)); };
+    sieve.setClickingTogglesState (true); sieve.setTooltip ("Draw the spectral filter"); sieve.onClick = [this] { if (sound != nullptr) sound->showSieve (sieve.getToggleState()); };
+    addAndMakeVisible (engines); addAndMakeVisible (picker); addChildComponent (sieve); build();
 }
+
+void OscCard::build()
+{
+    using namespace osc; const auto q = [this] (int k) { return oscParam (index, k); }; const auto s = [this] (int k) { return srcParam (index, k); };
+    kind = plugin.engineOf (index); controls.clear(); views.clear(); parts.clear(); sound = nullptr; loops = -1; sieve.setVisible (kind == Kind::spectral); sieve.setToggleState (false, juce::dontSendNotification);
+    static constexpr const char* names[] { "A", "B", "C" }; power = &toggle (q (on), names[index], true); choices.clear(); spreads.clear();
+    if (kind == Kind::wavetable) view = &add (new WaveView (plugin, index)); else view = sound = &add (new SoundView (plugin, index, kind));
+    tuning = { &bar (q (oct), "Oct"), &bar (q (semi), "Semi"), &bar (q (fine), "Fine"), &bar (q (coarse), "Pitch") };
+    const auto key = [&] { auto& t = toggle (s (src::track), "Key"); t.setTooltip ("On: the pitch follows the keyboard"); return static_cast<juce::Component*> (&t); }; const auto root = [&] { return static_cast<juce::Component*> (&bar (s (src::root), "")); };
+    switch (kind)
+    {
+        case Kind::sample:
+            perRow = 6; choices = { &menu (s (src::loop)), &menu (s (src::slices)), root(), key() };
+            knobs = { &knob (q (pos), "Offset"), &knob (s (src::start), "Start"), &knob (s (src::end), "End"), &knob (s (src::speed), "Speed"), &knob (q (level), "Level"), &knob (q (pan), "Pan"),
+                      &knob (s (src::loopStart), "Loop In"), &knob (s (src::loopEnd), "Loop Out"), &knob (s (src::fade), "Fade"), &knob (q (detune), "Detune"), &knob (q (blend), "Blend"), &knob (q (width), "Width") };
+            break;
+        case Kind::multisample:
+            perRow = 4; choices = { key() }; knobs = { &knob (q (pos), "Offset"), &knob (s (src::speed), "Speed"), &knob (q (level), "Level"), &knob (q (pan), "Pan"), &knob (q (detune), "Detune"), &knob (q (blend), "Blend"), &knob (q (width), "Width") };
+            break;
+        case Kind::granular:
+            perRow = 5; choices = { &menu (s (src::loop)), &menu (s (src::window)), root(), key() };
+            knobs = { &knob (q (pos), "Position"), &knob (s (src::speed), "Speed"), &knob (s (src::grains), "Grains"), &knob (s (src::size), "Size"), &knob (s (src::spray), "Spray"),
+                      &knob (s (src::pitchSpray), "Pitch +/-"), &knob (s (src::panSpray), "Pan +/-"), &knob (s (src::reverse), "Reverse"), &knob (q (level), "Level"), &knob (q (pan), "Pan"),
+                      &knob (s (src::start), "Start"), &knob (s (src::end), "End"), &knob (q (detune), "Detune"), &knob (q (blend), "Blend"), &knob (q (width), "Width") };
+            break;
+        case Kind::spectral:
+            perRow = 6; choices = { &menu (s (src::loop)), &sieve, root(), key() };
+            knobs = { &knob (q (pos), "Position"), &knob (s (src::speed), "Speed"), &knob (s (src::timbre), "Timbre"), &knob (s (src::sieve), "Sieve"), &knob (s (src::sieveShift), "Shift"), &knob (q (level), "Level"),
+                      &knob (q (pan), "Pan"), &knob (s (src::start), "Start"), &knob (s (src::end), "End"), &knob (q (detune), "Detune"), &knob (q (blend), "Blend"), &knob (q (width), "Width") };
+            break;
+        case Kind::wavetable: case Kind::count:
+            perRow = 5; knobs = { &knob (q (pos), "Position"), &knob (q (level), "Level"), &knob (q (pan), "Pan"), &knob (q (phase), "Phase"), &knob (q (osc::random), "Random") };
+            spreads = { &knob (q (detune), "Detune"), &knob (q (blend), "Blend"), &knob (q (width), "Width"), &knob (q (posSpread), "Pos Fan"), &knob (q (warpSpread), "Warp Fan") };
+            break;
+    }
+    voices = { &bar (q (unison), "Voices"), &menu (q (osc::spread)), &menu (q (stack)) };
+    auto &w1 = menu (q (warp1)), &w2 = menu (q (warp2)), &source = menu (q (from)), &way = menu (q (route)); warps = { &w1, &w2, &source }; amounts = { &bar (q (amount1), "Amt"), &bar (q (amount2), "Amt"), &way };
+    source.setTooltip ("Source of the FM, Phase, AM and Ring warps"); way.setTooltip ("Where this oscillator goes");
+    // Un enregistrement n'a pas de cycle à déformer : ne restent que les effets qui ont un sens pour lui.
+    if (kind != Kind::wavetable) for (int k = 1; k < (int) warpNames.size(); ++k) { const auto w = (Warp) k; const auto usable = w == Warp::fold || w == Warp::am || w == Warp::rm || ((w == Warp::fm || w == Warp::pd) && kind != Kind::spectral); w1.setItemEnabled (k + 1, usable); w2.setItemEnabled (k + 1, usable); }
+    resized(); repaint();
+}
+
+void OscCard::tick (bool changed)
+{
+    if (plugin.engineOf (index) != kind) { build(); changed = true; }
+    picker.tick();
+    if (kind == Kind::sample) if (const auto now = (plugin.plain (srcParam (index, src::loop)) > 0.5f ? 1 : 0) + (plugin.plain (srcParam (index, src::slices)) > 0.5f ? 2 : 0); now != loops) { loops = now; for (size_t i = 6; i < 9; ++i) knobs[i]->setEnabled (now == 1); choices[0]->setEnabled (now < 2); }
+    Card::tick (changed);
+}
+
 void OscCard::resized()
 {
-    auto a = getLocalBounds().reduced (8); auto r = a.removeFromTop (22); at[0]->setBounds (r.removeFromLeft (52)); at[1]->setBounds (r); a.removeFromTop (5);
-    at[2]->setBounds (a.removeFromTop (a.getHeight() - 246)); a.removeFromTop (6);
-    r = a.removeFromTop (20); spread (r.removeFromTop (20), { at[3], at[4] }); a.removeFromTop (4); spread (a.removeFromTop (20), { at[5], at[6] }); a.removeFromTop (4);
-    spread (a.removeFromTop (58), { at[7], at[8], at[9], at[10], at[11] }, 2); a.removeFromTop (4);
-    spread (a.removeFromTop (20), { at[12], at[13], at[14] }); a.removeFromTop (3);
-    spread (a.removeFromTop (58), { at[15], at[16], at[17], at[18], at[19] }, 2); a.removeFromTop (4);
-    spread (a.removeFromTop (20), { at[20], at[21], at[22] }); a.removeFromTop (4); spread (a.removeFromTop (20), { at[23], at[24], at[25] });
+    if (view == nullptr) return;
+    auto a = getLocalBounds().reduced (8); auto r = a.removeFromTop (22); power->setBounds (r.removeFromLeft (44)); engines.setBounds (r.removeFromLeft (90)); r.removeFromLeft (4); picker.setBounds (r); a.removeFromTop (5);
+    const auto foot = a.removeFromBottom (44); auto f = foot; spread (f.removeFromTop (20), { warps[0], warps[1], warps[2] }); f.removeFromTop (4); spread (f, { amounts[0], amounts[1], amounts[2] }); a.removeFromBottom (4);
+    const auto grid = [&] (const std::vector<juce::Component*>& set) { const auto rows = ((int) set.size() + perRow - 1) / perRow, w = (a.getWidth() + 2) / perRow; auto block = a.removeFromBottom (rows * 60 - 2); for (size_t i = 0; i < set.size(); ++i) set[i]->setBounds (block.getX() + (int) i % perRow * w, block.getY() + (int) i / perRow * 60, w - 2, 58); };
+    if (! spreads.empty())
+    {
+        grid (spreads); a.removeFromBottom (3); spread (a.removeFromBottom (20), { voices[0], voices[1], voices[2] }); a.removeFromBottom (4); grid (knobs); a.removeFromBottom (4);
+        auto t = a.removeFromBottom (44); a.removeFromBottom (6); spread (t.removeFromTop (20), { tuning[0], tuning[1] }); t.removeFromTop (4); spread (t, { tuning[2], tuning[3] });
+    }
+    else
+    {
+        spread (a.removeFromBottom (20), { voices[0], voices[1], voices[2] }); a.removeFromBottom (4); grid (knobs); a.removeFromBottom (4); spread (a.removeFromBottom (20), { tuning[0], tuning[1], tuning[2], tuning[3] }, 3); a.removeFromBottom (4);
+        auto c = a.removeFromBottom (20); a.removeFromBottom (6); if (choices.size() == 1) choices[0]->setBounds (c); else { const int widths[] { 72, 72, 40 }; for (size_t i = 0; i < 3; ++i) { choices[i]->setBounds (c.removeFromLeft (widths[i])); c.removeFromLeft (4); } choices[3]->setBounds (c); }
+    }
+    view->setBounds (a);
+}
+
+bool OscCard::isInterestedInFileDrag (const juce::StringArray& files) { return files.size() == 1 && (import::isSound (files[0]) || import::isInstrument (files[0])); }
+void OscCard::fileDragEnter (const juce::StringArray& files, int x, int) { instrument = import::isInstrument (files[0]); const auto now = instrument || x < getWidth() / 2 ? 0 : 1; if (now != zone) { zone = now; repaint(); } }
+void OscCard::filesDropped (const juce::StringArray& files, int x, int y) { fileDragEnter (files, x, y); const auto asTable = zone == 1; zone = -1; repaint(); plugin.openFile (index, juce::File (files[0]), asTable); }
+void OscCard::paintOverChildren (juce::Graphics& g)
+{
+    if (zone < 0) return;
+    auto a = getLocalBounds().toFloat().reduced (4); g.setColour (palette.night.withAlpha (0.8f)); g.fillRoundedRectangle (getLocalBounds().toFloat(), 8);
+    const auto half = [&] (juce::Rectangle<float> r, const juce::String& text, bool lit) { r = r.reduced (4); g.setColour (lit ? palette.accent.withAlpha (0.25f) : palette.panel); g.fillRoundedRectangle (r, 8); g.setColour (lit ? spark : palette.edge); g.drawRoundedRectangle (r, 8, lit ? 2.0f : 1.0f); g.setColour (lit ? palette.text : palette.soft); g.setFont (font (14.0f, true)); g.drawText (text, r, juce::Justification::centred); };
+    if (instrument) { half (a, "Multisample", true); return; }
+    half (a.removeFromLeft (a.getWidth() / 2), kind == Kind::granular ? "Granular" : kind == Kind::spectral ? "Spectral" : "Sample", zone == 0); half (a, "Wavetable", zone == 1);
 }
 
 SubCard::SubCard (Processor& p) : Card (p)

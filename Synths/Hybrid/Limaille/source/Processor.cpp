@@ -25,6 +25,7 @@ static juce::String describe (const Spec& s, float v)
     if (s.unit == "dB") return String (v, 1) + " dB";
     if (s.unit == "ct") return String (v, 1) + " ct";
     if (s.unit == "st") return String (v, 1) + " st";
+    if (s.unit == "note") return juce::MidiMessage::getMidiNoteName (juce::roundToInt (v), true, true, 3);
     return String (juce::roundToInt (v));
 }
 static float understand (const Spec& s, const juce::String& t)
@@ -34,6 +35,7 @@ static float understand (const Spec& s, const juce::String& t)
     if (s.unit == "pan") return low.contains ("l") ? -std::abs (low.retainCharacters ("0123456789.").getFloatValue()) / 100 : low.retainCharacters ("0123456789.-").getFloatValue() / 100;
     if (s.unit == "Hz") return low.contains ("k") ? v * 1000 : v;
     if (s.unit == "s") return low.contains ("m") ? v / 1000 : v;
+    if (s.unit == "note" && low.isNotEmpty() && ! juce::CharacterFunctions::isDigit (low[0])) for (int n = 0; n < 128; ++n) if (juce::MidiMessage::getMidiNoteName (n, true, true, 3).equalsIgnoreCase (low.trim())) return (float) n;
     return v;
 }
 
@@ -68,7 +70,8 @@ juce::String Processor::family (int param) const
     if (param < lfoAt) return "Env " + juce::String (1 + (param - envAt) / env::count);
     if (param < macroAt) return "LFO " + juce::String (1 + (param - lfoAt) / lfo::count);
     if (param < sendAt) return "Global";
-    if (param < fxAt) return "Sends";
+    if (param < srcAt) return "Sends";
+    if (param < fxAt) return juce::String ("Osc ") + juce::String::charToString ((juce::juce_wchar) ('A' + (param - srcAt) / src::count)) + " sound";
     if (param >= busAt) return "Buses";
     const auto u = (param - fxAt) / fx::count, r = rackOf (u); static constexpr const char* racks[] { "Main ", "Bus A ", "Bus B " };
     return racks[r] + juce::String (u - rackStart[r] + 1) + " " + juce::String (kindOf (kind (u)).name);
@@ -132,7 +135,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout Processor::createLayout()
     for (int i = 0; i < paramCount; ++i)
     {
         const auto& s = specs()[(size_t) i];
-        const ParameterID id { s.id, i >= sendAt && i < slotAt ? 2 : 1 }; // 2 : arrivés avec la version 0.2
+        const ParameterID id { s.id, i >= srcAt && i < fxAt ? 3 : i >= sendAt && i < slotAt ? 2 : 1 }; // version du synthé où le réglage est arrivé : 0.1, 0.2, 0.3
         // Le câblage de la matrice est sauvegardé mais ne s'automatise pas ; ses quantités, si.
         const auto automatable = i < slotAt || (i - slotAt) % slot::count == slot::amount;
         if (s.law == Spec::Law::toggle) layout.add (std::make_unique<AudioParameterBool> (id, s.name, s.def > 0.5f, AudioParameterBoolAttributes().withAutomatable (automatable)));
@@ -193,6 +196,8 @@ void Processor::valueTreePropertyChanged (juce::ValueTree& tree, const juce::Ide
 {
     if (tree != state.state) return;
     for (int l = 0; l < lfoCount; ++l) if (name == key ("lfo", l) || name == key ("path", l)) bake (l);
+    for (int o = 0; o < oscCount; ++o) if (name == key ("sieve", o)) bakeSieve (o);
+    readWishes();
     ++drawings;
 }
 
@@ -203,20 +208,78 @@ void Processor::bake (int l)
     redrawn[(size_t) l] = true; ++drawings;
 }
 
-void Processor::loadTables()
+void Processor::bakeSieve (int o)
+{
+    std::array<float, 257> t; const auto s = sieve (o); for (int i = 0; i <= 256; ++i) t[(size_t) i] = s.at ((float) i / 256);
+    { const juce::SpinLock::ScopedLockType lock (drawingLock); pendingSieves[(size_t) o] = t; } sieved[(size_t) o] = true;
+}
+
+void Processor::readWishes()
+{
+    const std::lock_guard<std::mutex> lock (wishLock); const juce::File preset (state.state.getProperty ("userPreset").toString());
+    for (int o = 0; o < oscCount; ++o) { wishes[(size_t) o].sound = soundOf (o); wishes[(size_t) o].table = waveOf (o); }
+    folders.clearQuick(); if (preset != juce::File()) folders.add (preset.getParentDirectory());
+    folders.add (juce::File::getSpecialLocation (juce::File::userHomeDirectory).getChildFile ("Library/Audio/Presets/dAwb").getChildFile (JucePlugin_Name).getChildFile ("Samples"));
+}
+
+void Processor::loadTables (bool now)
 {
     auto& store = TableStore::get();
     store.loadSub();
+    {
+        std::array<Sources::Wish, oscCount> asked; juce::Array<juce::File> where; { const std::lock_guard<std::mutex> lock (wishLock); asked = wishes; where = folders; }
+        for (int o = 0; o < oscCount; ++o) if (plain (oscParam (o, osc::on)) > 0.5f) { asked[(size_t) o].kind = engineOf (o); sources.ask (o, asked[(size_t) o], where, now); }
+    }
     for (int o = 0; o < oscCount; ++o)
-        if (const auto t = (int) plain (oscParam (o, osc::table)); plain (oscParam (o, osc::on)) > 0.5f && store.ready (t) == nullptr) store.load (t);
-    std::array<float, paramCount> now; for (size_t i = 0; i < now.size(); ++i) now[i] = plain ((int) i);
-    engine.build (now.data());
+        if (const auto t = (int) plain (oscParam (o, osc::table)); plain (oscParam (o, osc::on)) > 0.5f && engineOf (o) == Kind::wavetable && store.ready (t) == nullptr) store.load (t);
+    std::array<float, paramCount> all; for (size_t i = 0; i < all.size(); ++i) all[i] = plain ((int) i);
+    engine.build (all.data());
+}
+
+void Processor::timerCallback() { loadTables(); sources.sweep (false); adopt(); }
+
+void Processor::adopt()
+{
+    for (int o = 0; o < oscCount; ++o)
+    {
+        if (! adopting[(size_t) o] || sources.busy (o)) continue;
+        adopting[(size_t) o] = false; const auto m = sources.hold (o); if (m == nullptr || engineOf (o) == Kind::wavetable) continue;
+        const auto put = [&] (int k, float v) { change (srcParam (o, k), v); }; put (src::start, 0); put (src::end, 1); put (src::loopStart, m->loopStart); put (src::loopEnd, m->loopEnd); put (src::root, std::round (m->root));
+        if (engineOf (o) == Kind::sample) { put (src::loop, m->hasLoop ? 1.0f : 0.0f); put (src::fade, m->hasLoop ? 0.0f : 0.1f); } else if (engineOf (o) != Kind::multisample) put (src::loop, 1);
+    }
+}
+
+//==============================================================================
+void Processor::setSound (int o, const juce::String& r) { change (oscParam (o, osc::on), 1); state.state.setProperty (key ("sample", o), r, nullptr); adopting[(size_t) o] = true; }
+void Processor::setWave (int o, const juce::String& r) { if (r.isEmpty()) state.state.removeProperty (key ("wave", o), nullptr); else state.state.setProperty (key ("wave", o), r, nullptr); }
+
+void Processor::openFile (int o, const juce::File& f, bool asTable)
+{
+    change (oscParam (o, osc::on), 1);
+    if (asTable) { change (srcParam (o, src::kind), 0); setWave (o, import::refer (f)); return; }
+    const auto now = engineOf (o); if (import::isInstrument (f)) change (srcParam (o, src::kind), (float) (int) Kind::multisample); else if (now == Kind::wavetable || now == Kind::multisample) change (srcParam (o, src::kind), (float) (int) Kind::sample);
+    setSound (o, import::refer (f));
+}
+
+void Processor::setEngine (int o, Kind k)
+{
+    if (engineOf (o) == k) return;
+    change (srcParam (o, src::kind), (float) (int) k); if (k == Kind::wavetable) return;
+    const auto now = soundOf (o); const auto index = now.startsWith ("factory:") ? soundNamed (now.substring (8).toStdString()) : -1; const auto instrument = index >= 0 ? factorySounds[index].instrument : now.endsWithIgnoreCase (".sfz");
+    if (now.isEmpty() || (k == Kind::multisample) != instrument) setSound (o, k == Kind::multisample ? "factory:Hammered Rods" : k == Kind::sample ? "factory:Struck Tin" : "factory:Glass Choir"); else adopting[(size_t) o] = true;
+}
+
+juce::String Processor::nameOfSound (int o) const
+{
+    const auto r = engineOf (o) == Kind::wavetable ? waveOf (o) : soundOf (o); if (r.startsWith ("factory:")) return r.substring (8);
+    if (r.isEmpty()) return engineOf (o) == Kind::wavetable ? juce::String (tableNames[(size_t) plain (oscParam (o, osc::table))]) : juce::String ("No sound");
+    const auto n = r.fromLastOccurrenceOf ("/", false, false); return n.containsChar ('.') ? n.upToLastOccurrenceOf (".", false, false) : n;
 }
 
 void Processor::prepareToPlay (double rate, int block)
 {
-    engine.prepare (rate);
-    loadTables();
+    engine.prepare (rate); sources.sweep (true);
+    loadTables (true);
     spare.assign ((size_t) juce::jmax (block, 1), 0.0f);
 }
 
@@ -244,15 +307,22 @@ void Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer
     keyboard.processNextMidiBuffer (midi, 0, total, true);
 
     for (size_t i = 0; i < raw.size(); ++i) values[i] = raw[i]->load (std::memory_order_relaxed);
-    if (isNonRealtime()) loadTables(); // à l'export, le son attend ses tables
+    if (isNonRealtime()) loadTables (true); // à l'export, le son attend ses tables
     for (int l = 0; l < lfoCount; ++l)
         if (redrawn[(size_t) l].load())
         {
             const juce::SpinLock::ScopedTryLockType lock (drawingLock);
             if (lock.isLocked()) { redrawn[(size_t) l] = false; engine.setLfo (l, pending[(size_t) l]); }
         }
+    for (int o = 0; o < oscCount; ++o)
+        if (sieved[(size_t) o].load())
+        { const juce::SpinLock::ScopedTryLockType lock (drawingLock); if (lock.isLocked()) { sieved[(size_t) o] = false; engine.setSieve (o, pendingSieves[(size_t) o].data()); } }
     auto& store = TableStore::get();
-    for (int o = 0; o < oscCount; ++o) engine.setTable (o, store.ready ((int) values[(size_t) oscParam (o, osc::table)]));
+    for (int o = 0; o < oscCount; ++o)
+    {
+        const auto* own = sources.table (o); engine.setTable (o, own != nullptr ? own : store.ready ((int) values[(size_t) oscParam (o, osc::table)]));
+        engine.setMaterial (o, sources.material (o));
+    }
     engine.setSubTable (store.subTable());
     if (auto* head = getPlayHead())
         if (const auto position = head->getPosition()) engine.setTransport (position->getBpm().orFallback (120.0), position->getPpqPosition().orFallback (0.0), position->getIsPlaying());
@@ -274,6 +344,7 @@ void Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer
     for (const auto item : midi) { advance (juce::jlimit (0, total, item.samplePosition)); handle (item.getMessage()); }
     advance (total);
     for (int c = channels; c < buffer.getNumChannels(); ++c) buffer.clear (c, 0, total);
+    sources.passed();
     peakLeft.push (buffer.getMagnitude (0, 0, total)); peakRight.push (buffer.getMagnitude (channels > 1 ? 1 : 0, 0, total));
 }
 

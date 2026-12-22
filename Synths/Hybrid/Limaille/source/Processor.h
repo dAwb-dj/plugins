@@ -2,6 +2,7 @@
 #include <juce_audio_utils/juce_audio_utils.h>
 #include <ui/Style.h>
 #include "Engine.h"
+#include "Import.h"
 
 namespace limaille
 {
@@ -57,7 +58,26 @@ public:
     void setMacroName (int m, const juce::String& s) { state.state.setProperty (key ("macroName", m), s, nullptr); }
     static juce::Identifier key (const char* what, int i) { return juce::String (what) + juce::String (i + 1); }
 
-    void loadTables();
+    void loadTables (bool now = false);
+
+    // Sons enregistrés et tables importées
+    Kind engineOf (int o) const { return (Kind) (int) plain (srcParam (o, src::kind)); }
+    /** Ce que l'oscillateur lit : « factory:Nom », un chemin de fichier, ou rien. */
+    juce::String soundOf (int o) const { return state.state.getProperty (key ("sample", o)).toString(); }
+    juce::String waveOf (int o) const { return state.state.getProperty (key ("wave", o)).toString(); }
+    /** Choix fait à la main : les réglages prennent les points et la note du fichier dès qu'il est lu. */
+    void setSound (int o, const juce::String& reference);
+    void setWave (int o, const juce::String& reference);
+    /** Fichier déposé ou choisi : comme table d'ondes, ou pour le moteur en cours (Sample si c'était une table, Multisample pour un SFZ). */
+    void openFile (int o, const juce::File&, bool asTable);
+    /** Change de moteur, avec un son d'usine s'il n'y en a pas encore. */
+    void setEngine (int o, Kind);
+    /** Donne aux réglages les points et la note d'un son tout juste chargé, s'il vient d'un choix fait à la main. */
+    void adopt();
+    juce::String nameOfSound (int o) const;
+    Shape sieve (int o) const { const auto t = state.state.getProperty (key ("sieve", o)).toString(); return Shape::parse (t.isEmpty() ? "0,1,0;1,1,0" : t.toStdString()); }
+    void setSieve (int o, const Shape& s) { state.state.setProperty (key ("sieve", o), juce::String (s.text()), nullptr); }
+    Sources sources;
     const Engine::Display& display() const { return engine.display; }
 
     juce::AudioProcessorValueTreeState state;
@@ -68,11 +88,12 @@ public:
 private:
     juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
     void setAll (int unit, const std::array<float, fx::count>&); std::array<float, fx::count> unitValues (int unit) const;
-    void timerCallback() override { loadTables(); }
+    void timerCallback() override;
     void valueTreePropertyChanged (juce::ValueTree&, const juce::Identifier&) override;
     void valueTreeRedirected (juce::ValueTree&) override { bakeAll(); }
+    void readWishes(); void bakeSieve (int osc);
     void bake (int lfo);
-    void bakeAll() { for (int l = 0; l < lfoCount; ++l) bake (l); }
+    void bakeAll() { for (int l = 0; l < lfoCount; ++l) bake (l); for (int o = 0; o < oscCount; ++o) bakeSieve (o); readWishes(); }
     void handle (const juce::MidiMessage&);
 
     Engine engine;
@@ -84,6 +105,8 @@ private:
     juce::SpinLock drawingLock;
     std::array<LfoTables, lfoCount> pending;
     std::array<std::atomic<bool>, lfoCount> redrawn {};
+    std::array<std::array<float, 257>, oscCount> pendingSieves {}; std::array<std::atomic<bool>, oscCount> sieved {};
+    std::mutex wishLock; std::array<Sources::Wish, oscCount> wishes; juce::Array<juce::File> folders; std::array<bool, oscCount> adopting {};
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (Processor)
 };

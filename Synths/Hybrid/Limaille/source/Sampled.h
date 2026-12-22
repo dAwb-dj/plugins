@@ -103,8 +103,8 @@ private:
         if (l1 - l0 < 16) loop = Loop::off;
         const auto speed = q[src::speed]; const auto base = std::exp2 (semis / 12) * speed * clip.rate / r.rate; const auto period = (double) clip.rate / (440 * std::exp2 (((float) strike.note - 69) / 12));
         // Fondu de boucle : on mélange avec ce qui précède son début, ou à défaut avec son début même, qu'elle saute alors.
-        const auto fade = loop == Loop::forward && ! own ? 0.5 * q[src::fade] * (l1 - l0) : 0.0; const auto before = l0 >= fade, after = length - l1 >= fade;
-        const auto span = l1 - l0 - ((speed >= 0 ? before : after) ? 0.0 : fade);
+        const auto fade = loop == Loop::forward && ! own ? 0.5 * q[src::fade] * (l1 - l0) : 0.0; const auto roomBefore = l0 >= fade, roomAfter = length - l1 >= fade;
+        const auto span = l1 - l0 - ((speed >= 0 ? roomBefore : roomAfter) ? 0.0 : fade);
         const auto weight = own ? f2 { zone.gain * std::min (1.0f, 1 - zone.pan), zone.gain * std::min (1.0f, 1 + zone.pan) } : f2 (1.0f);
 
         for (int v = 0; v < r.count; ++v)
@@ -193,7 +193,7 @@ private:
         const auto spawn = [&] (int late, float age)
         {
             if (cloud.count >= Cloud::most) return;
-            auto& g = cloud.grains[cloud.count++]; const auto v = (int) (wait++ % r.count);
+            auto& g = cloud.grains[cloud.count++]; const auto v = (int) (wait++ % (uint32_t) r.count);
             auto ratio = base * r.ratio[v]; if (q[src::pitchSpray] > 0) ratio *= std::exp2 ((2 * random.unit() - 1) * q[src::pitchSpray] / 1200);
             g.length = (int) size; g.age = age > 0 ? (int) (age * size) : -late; g.level = (uint8_t) clip.levelFor (ratio);
             g.at = head + (2 * random.unit() - 1) * spray; if (random.unit() < q[src::reverse]) { g.at += ratio * size; ratio = -ratio; }
@@ -263,23 +263,23 @@ private:
     {
         constexpr auto size = Spectrum::size, bins = Spectrum::bins; const auto* q = r.q;
         auto f = (int) std::lround (centre / Spectrum::hop); if (std::abs (q[src::speed]) < 0.25f && f > 0) f += (int) (random.bits() % 3) - 1; // figé, le grain du son reste vivant
-        const auto strike = f >= 0 && f < m.frames && m.strikes[(size_t) f] != 0 && f != before; before = f;
+        const auto hit = f >= 0 && f < m.frames && m.strikes[(size_t) f] != 0 && f != before; before = f;
         if (f < 0 || f >= m.frames) { anew = true; return; }
         const auto* l = m.left.data() + (size_t) f * bins; const auto* rr = m.mono ? nullptr : m.right.data() + (size_t) f * bins; const auto* env = m.envelope.data() + (size_t) f * Spectrum::bands;
         const auto timbre = [env] (float bin) { const auto x = std::clamp (bin / 8, 0.0f, (float) Spectrum::bands - 1.001f); const auto i = (int) x; return env[i] + (x - (float) i) * (env[i + 1] - env[i]); };
-        const auto amount = sieve != nullptr ? q[src::sieve] : 0.0f, shift = std::exp2 (-q[src::sieveShift] / 12), colour = std::exp2 (-q[src::timbre] / 12); const auto& window = Spectrum::window(); const auto fresh = anew || strike, real = std::abs (q[src::speed] * m.rate / r.rate - 1) < 1.0e-4f; anew = false;
+        const auto amount = sieve != nullptr ? q[src::sieve] : 0.0f, shift = std::exp2 (-q[src::sieveShift] / 12), colour = std::exp2 (-q[src::timbre] / 12); const auto& window = Spectrum::window(); const auto again = anew || hit, real = std::abs (q[src::speed] * m.rate / r.rate - 1) < 1.0e-4f; anew = false;
         for (int v = 0; v < r.count; ++v)
         {
             auto& w = weave.voices[v]; alignas (16) float re[size], im[size]; std::memset (re, 0, sizeof re); std::memset (im, 0, sizeof im); float next[bins]; std::memcpy (next, w.phase, sizeof next);
-            const auto pitch = std::exp2 (semis / 12) * r.ratio[v], ratio = pitch * m.rate / r.rate; const auto restart = fresh || (real && std::abs (ratio - 1) < 1.0e-4f); // ni étiré ni transposé : les phases d'origine
+            const auto pitch = std::exp2 (semis / 12) * r.ratio[v], ratio = pitch * m.rate / r.rate; const auto restart = again || (real && std::abs (ratio - 1) < 1.0e-4f); // ni étiré ni transposé : les phases d'origine
             for (int k = m.first[(size_t) f]; k < m.first[(size_t) f + 1]; ++k)
             {
                 const auto& peak = m.peaks[(size_t) k]; const auto moved = (int) std::lround ((float) peak.bin * ratio) - peak.bin, to = peak.bin + moved; if (to < 1 || to >= bins - 1) continue;
-                const auto phase = restart ? peak.phase : w.phase[to] + peak.omega * ratio * Spectrum::hop, turn = phase - peak.phase;
-                auto gain = 1.0f; const auto where = (float) peak.bin * pitch * colour;
-                if (std::abs (where - (float) peak.bin) > 0.01f) gain = std::exp2 (std::clamp (timbre (where) - timbre (peak.bin), -8.0f, 5.0f));
-                if (amount > 0) { const auto hz = (float) to * r.rate / size * shift, x = std::clamp (std::log2 (std::max (hz, 20.0f) / 20) / 9.965784f, 0.0f, 1.0f) * 256; const auto i = std::min (255, (int) x); gain *= 1 - amount * (1 - (sieve[i] + (x - (float) i) * (sieve[i + 1] - sieve[i]))); }
-                const auto c = gain * std::cos (turn), s = gain * std::sin (turn); const auto wrapped = phase - 6.2831853f * std::floor (phase / 6.2831853f);
+                const auto phase = restart ? peak.phase : w.phase[to] + peak.omega * ratio * Spectrum::hop, turned = phase - peak.phase;
+                auto loud = 1.0f; const auto where = (float) peak.bin * pitch * colour;
+                if (std::abs (where - (float) peak.bin) > 0.01f) loud = std::exp2 (std::clamp (timbre (where) - timbre (peak.bin), -8.0f, 5.0f));
+                if (amount > 0) { const auto hz = (float) to * r.rate / size * shift, x = std::clamp (std::log2 (std::max (hz, 20.0f) / 20) / 9.965784f, 0.0f, 1.0f) * 256; const auto i = std::min (255, (int) x); loud *= 1 - amount * (1 - (sieve[i] + (x - (float) i) * (sieve[i + 1] - sieve[i]))); }
+                const auto c = loud * std::cos (turned), s = loud * std::sin (turned); const auto wrapped = phase - 6.2831853f * std::floor (phase / 6.2831853f);
                 const auto low = std::max ((int) peak.low, 1 - moved), high = std::min ((int) peak.high, bins - 2 - moved);
                 for (int b = low; b <= high; ++b)
                 {

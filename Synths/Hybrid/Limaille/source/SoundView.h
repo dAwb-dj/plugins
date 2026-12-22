@@ -1,0 +1,45 @@
+#pragma once
+#include "Views.h"
+
+namespace limaille
+{
+/** Ce que lit un moteur à enregistrement : la forme du son avec ses repères à tirer, la carte des zones d'un instrument,
+    ou la courbe du filtre spectral. */
+class SoundView final : public View
+{
+public:
+    SoundView (Processor&, int osc, Kind);
+    void paint (juce::Graphics&) override;
+    void mouseDown (const juce::MouseEvent&) override;
+    void mouseDrag (const juce::MouseEvent&) override;
+    void mouseUp (const juce::MouseEvent&) override;
+    void mouseDoubleClick (const juce::MouseEvent&) override;
+    void showSieve (bool);
+    bool sieveShown() const { return sieve; }
+private:
+    juce::int64 state() const override;
+    juce::Rectangle<float> screen() const { return getLocalBounds().toFloat().reduced (6, 5); }
+    float get (int k) const { return plugin.plain (srcParam (index, k)); }
+    void hint();
+    void drawSound (Canvas&, const Material&); void drawZones (Canvas&, const Material&); void drawSieve (Canvas&, const Material*);
+    int markerNear (float x) const; int pointNear (juce::Point<float>, const Shape&) const;
+
+    const int index; const Kind kind; bool sieve = false; int held = -1; std::vector<float> heights;
+    Canvas canvas;
+};
+
+/** Le nom du son ou de la table, et le menu qui permet d'en changer. */
+class Picker final : public juce::Button
+{
+public:
+    Picker (Processor&, int osc);
+    void tick();
+    void paintButton (juce::Graphics&, bool over, bool down) override;
+    void clicked() override { showMenu(); }
+    /** Rang d'une table ou d'un son d'usine. */
+    void choose (int factory);
+private:
+    void showMenu(); void browse (bool asTable);
+    Processor& plugin; const int index; juce::String shown; bool lost = false; juce::int64 key = -1; std::unique_ptr<juce::FileChooser> chooser;
+};
+}

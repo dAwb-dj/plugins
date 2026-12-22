@@ -184,14 +184,14 @@ juce::int64 WaveView::state() const
     const auto on = plugin.plain (oscParam (index, osc::on)) > 0.5f; const auto t = (int) plugin.plain (oscParam (index, osc::table));
     const auto playing = plugin.display().voices.load() > 0;
     const auto pos = playing ? plugin.display().pos[index].load() : plugin.plain (oscParam (index, osc::pos));
-    return keyOf (on, t, juce::roundToInt (pos * 400), TableStore::get().ready (t) != nullptr);
+    return keyOf (on, t, juce::roundToInt (pos * 400), TableStore::get().ready (t) != nullptr, plugin.sources.arrivals(), plugin.sources.failed (index));
 }
 
 void WaveView::paint (juce::Graphics& g)
 {
     const auto area = getLocalBounds().toFloat();
     const auto on = plugin.plain (oscParam (index, osc::on)) > 0.5f; const auto t = (int) plugin.plain (oscParam (index, osc::table));
-    const auto* table = TableStore::get().ready (t);
+    const auto own = plugin.sources.holdTable (index); const auto* table = own != nullptr ? own.get() : TableStore::get().ready (t);
     const auto pos = juce::jlimit (0.0f, 1.0f, plugin.display().voices.load() > 0 ? plugin.display().pos[index].load() : plugin.plain (oscParam (index, osc::pos)));
     const auto inner = area.reduced (6); const auto middle = inner.getCentreY(), tall = inner.getHeight() * 0.43f;
 
@@ -232,6 +232,7 @@ void WaveView::paint (juce::Graphics& g)
         c.rect ({ inner.getX(), area.getBottom() - 5, inner.getWidth(), 2 }, palette.seam);
         c.rect ({ inner.getX() + (inner.getWidth() - 14) * pos, area.getBottom() - 6, 14, 4 }, palette.accent);
     });
+    if (plugin.sources.failed (index)) { g.setColour (spark); g.setFont (font (11.5f)); g.drawFittedText (plugin.sources.problem (index), getLocalBounds().reduced (8, 5), juce::Justification::topLeft, 2); }
 }
 
 //==============================================================================

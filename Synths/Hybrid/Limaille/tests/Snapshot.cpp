@@ -104,6 +104,14 @@ int main (int argc, char** argv)
         name->setText ("From panel", juce::sendNotificationSync); save->onClick(); made.scan(); check (made.items.size() == 1 && made.items[0].name == "From panel" && ! panel->isVisible(), "Panneau Save : le fichier est ecrit et le panneau se ferme");
         Library::root.deleteRecursively(); Library::root = juce::File();
     }
+    {
+        // Un moteur différent par oscillateur, deux états par moteur.
+        bank.apply (0); for (int o = 0; o < oscCount; ++o) p.change (oscParam (o, osc::on), 1); const auto run = [&] (const char* name) { p.prepareToPlay (sr, block); p.adopt(); p.prepareToPlay (sr, block); editor.show (0); editor.tick(); play ({ 60, 64 }, 0.7, 0, nullptr); juce::AudioBuffer<float> io (2, block); juce::MidiBuffer m; p.processBlock (io, m); shot (0, name); p.reset(); p.keyboard.reset(); };
+        p.setEngine (0, Kind::sample); p.setEngine (1, Kind::granular); p.setEngine (2, Kind::spectral); p.setSound (0, "factory:Glass Choir"); run ("-engines");
+        p.setSound (0, "factory:Yard Kit"); p.setEngine (1, Kind::multisample); p.setSieve (2, Shape::parse ("0,1,0;0.4,1,0;0.5,0.15,0;0.7,0.8,0.3;1,0,0")); p.change (srcParam (2, src::sieve), 1); p.change (srcParam (0, src::slices), 5);
+        const std::function<void (juce::Component&)> press = [&] (juce::Component& c) { for (auto* k : c.getChildren()) { if (auto* b = dynamic_cast<juce::TextButton*> (k); b != nullptr && b->getButtonText() == "Sieve" && b->isVisible()) { b->setToggleState (true, juce::dontSendNotification); b->onClick(); } press (*k); } }; editor.show (0); editor.tick(); press (editor); run ("-engines2");
+        p.setSound (1, "~/nowhere/Lost Piano.sfz"); p.setSound (0, ""); run ("-missing");
+    }
     bank.apply (5); editor.show (0); editor.openSave(); shot (0, "-save");
     return failures != 0;
 }

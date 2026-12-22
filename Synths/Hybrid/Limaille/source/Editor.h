@@ -3,6 +3,7 @@
 #include "Views.h"
 #include <ui/Choice.h>
 #include "FxView.h"
+#include "SoundView.h"
 #include "Library.h"
 
 namespace limaille
@@ -35,7 +36,20 @@ protected:
     std::vector<std::unique_ptr<juce::Component>> parts; std::vector<Control*> controls; std::vector<View*> views;
 };
 
-class OscCard final : public Card { public: OscCard (Processor&, int); void resized() override; private: std::vector<juce::Component*> at; };
+/** Un oscillateur. Le contenu se reconstruit quand le moteur change ; un fichier s'y dépose, comme son ou comme table d'ondes. */
+class OscCard final : public Card, public juce::FileDragAndDropTarget
+{
+public:
+    OscCard (Processor&, int); void resized() override; void tick (bool) override; void paintOverChildren (juce::Graphics&) override;
+    bool isInterestedInFileDrag (const juce::StringArray&) override;
+    void fileDragEnter (const juce::StringArray&, int x, int) override; void fileDragMove (const juce::StringArray& f, int x, int y) override { fileDragEnter (f, x, y); }
+    void fileDragExit (const juce::StringArray&) override { zone = -1; repaint(); } void filesDropped (const juce::StringArray&, int x, int) override;
+private:
+    void build();
+    const int index; Kind kind = Kind::count; juce::ComboBox engines; std::unique_ptr<juce::ParameterAttachment> engineLink; Picker picker; juce::TextButton sieve { "Sieve" };
+    juce::Component* power = nullptr; juce::Component* view = nullptr; SoundView* sound = nullptr; int zone = -1, perRow = 5, loops = -1; bool instrument = false;
+    std::vector<juce::Component*> tuning, choices, knobs, voices, spreads, warps, amounts;
+};
 class SubCard final : public Card { public: explicit SubCard (Processor&); void resized() override; private: std::vector<juce::Component*> at; };
 class NoiseCard final : public Card { public: explicit NoiseCard (Processor&); void resized() override; private: std::vector<juce::Component*> at; };
 class FilterCard final : public Card { public: FilterCard (Processor&, int); void resized() override; private: std::vector<juce::Component*> at; };
