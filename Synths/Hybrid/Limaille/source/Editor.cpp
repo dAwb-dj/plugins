@@ -75,12 +75,12 @@ MatrixCard::MatrixCard (Processor& p, int from, int to) : Card (p)
 void MatrixCard::resized()
 {
     auto a = getLocalBounds().reduced (10, 8); a.removeFromTop (18); const auto h = a.getHeight() / juce::jmax (1, (int) rows.size());
-    const int widths[] { 30, 100, 112, 166, 100, 70, 26 };
+    const int widths[] { 30, 100, 106, 166, 100, 66, 32 };
     for (auto& row : rows) { auto r = a.removeFromTop (h).withSizeKeepingCentre (a.getWidth(), 20); for (size_t i = 0; i < 7; ++i) { row[i]->setBounds (r.removeFromLeft (widths[i])); r.removeFromLeft (4); } }
 }
 void MatrixCard::paint (juce::Graphics& g)
 {
-    Card::paint (g); g.setColour (palette.soft); g.setFont (font (11.0f)); auto x = 10; const int widths[] { 30, 100, 112, 166, 100, 70, 40 }; const char* names[] { "On", "Source", "Amount", "Target", "Via", "Curve", "+/-" };
+    Card::paint (g); g.setColour (palette.soft); g.setFont (font (11.0f)); auto x = 10; const int widths[] { 30, 100, 106, 166, 100, 66, 32 }; const char* names[] { "On", "Source", "Amount", "Target", "Via", "Curve", "+/-" };
     for (int i = 0; i < 7; ++i) { g.drawText (names[i], x + 2, 6, widths[i], 18, juce::Justification::centredLeft); x += widths[i] + 4; }
 }
 
