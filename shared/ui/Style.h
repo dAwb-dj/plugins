@@ -279,7 +279,7 @@ struct Peak
 class Meters final : public juce::Component, private juce::Timer
 {
 public:
-    Meters (Peak& in, Peak& out, const Theme& t) : theme (t), rows { Row { in, "In" }, Row { out, "Out" } } { startTimerHz (30); }
+    Meters (Peak& in, Peak& out, const Theme& t, const char* first = "In", const char* second = "Out") : theme (t), rows { Row { in, first }, Row { out, second } } { startTimerHz (30); }
 
     void paint (juce::Graphics& g) override
     {

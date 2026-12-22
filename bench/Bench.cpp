@@ -4,6 +4,9 @@
 // Le coût est le temps passé dans processBlock, en pourcentage d'un cœur, à 48 kHz par blocs de 512.
 #include "Processor.h"
 #include "Presets.h"
+#if BENCH_PLUGIN_LIMAILLE
+ #include "Views.h"
+#endif
 #include <chrono>
 #include <thread>
 #include <iostream>
@@ -20,11 +23,28 @@ static const shared::PresetList& presetList() { return vernis::presets; }
 #elif BENCH_PLUGIN_LUETTE
 namespace plugin = luette;
 static const shared::PresetList& presetList() { return luette::presets; }
+#elif BENCH_PLUGIN_LIMAILLE
+namespace plugin = limaille;
+static const shared::PresetList& presetList() { return limaille::factoryPresets(); }
 #endif
 
 constexpr double sr = 48000;
 constexpr int block = 512;
 constexpr double seconds = 12;
+
+/** Un synthé joue un accord de quatre notes, changé toutes les deux secondes ; un effet ne reçoit pas de notes. */
+static void addNotes (juce::MidiBuffer& midi, int start)
+{
+    midi.clear();
+#if BENCH_PLUGIN_LIMAILLE
+    constexpr int every = 187 * block; // deux secondes, en blocs entiers
+    if (start % every != 0) return;
+    for (int c = 0; c < 16; ++c) midi.addEvent (juce::MidiMessage::allNotesOff (c + 1), 0);
+    for (const auto n : { 48, 55, 60, 64 }) midi.addEvent (juce::MidiMessage::noteOn (1, n + (start / every) % 3 * 2, (juce::uint8) 100), 1);
+#else
+    juce::ignoreUnused (start);
+#endif
+}
 
 struct Head final : juce::AudioPlayHead
 {
@@ -153,6 +173,7 @@ int main (int argc, char** argv)
         {
             head.ppq = start * 128.0 / (60.0 * sr);
             for (int c = 0; c < channels; ++c) io.copyFrom (c, 0, source, c % 2, start, block);
+            addNotes (midi, start);
             const auto t0 = std::chrono::steady_clock::now();
             p.processBlock (io, midi);
             spent += std::chrono::duration<double> (std::chrono::steady_clock::now() - t0).count();
@@ -175,6 +196,10 @@ int main (int argc, char** argv)
     // 60 fois par seconde dans une image retina, comme le ferait macOS. On mesure le temps processeur du thread de l'interface,
     // 8 s avec la lecture en route puis 8 s à l'arrêt (l'hôte envoie alors du silence).
     bank.apply (0);
+#if BENCH_PLUGIN_LIMAILLE
+    limaille::View::forced = true; // sans vraie fenêtre, les vues se croiraient cachées
+    bank.apply (5);                // un son où l'onde, le filtre et le LFO bougent sans arrêt
+#endif
     p.prepareToPlay (sr, block);
     std::unique_ptr<juce::AudioProcessorEditor> editor (p.createEditor());
     auto* screen = new Screen (*editor);
@@ -194,6 +219,7 @@ int main (int argc, char** argv)
                 head.ppq = start * 128.0 / (60.0 * sr);
                 for (int c = 0; c < channels; ++c)
                     if (playing) io.copyFrom (c, 0, source, c % 2, start, block); else io.clear (c, 0, block);
+                if (playing) addNotes (midi, start); else { midi.clear(); if (start == 0) midi.addEvent (juce::MidiMessage::allSoundOff (1), 0); }
                 p.processBlock (io, midi);
                 std::this_thread::sleep_until (next);
             }
@@ -224,7 +250,8 @@ int main (int argc, char** argv)
             juce::PNGImageFormat().writeImageToStream (screen->image, png);
         }
         std::cout << "Interface " << (playing ? "en lecture : " : "a l'arret  : ") << juce::String (100 * spent / span, 2) << " % d'un coeur, "
-                  << juce::String ((double) (screen->frames - frames0) / span, 1) << " images/s" << std::endl;
+                  << juce::String ((double) (screen->frames - frames0) / span, 1) << " images/s, "
+                  << juce::String (1000 * spent / juce::jmax (1.0, (double) (screen->frames - frames0)), 1) << " ms par image" << std::endl;
     }
     return 0;
 }

@@ -1,0 +1,154 @@
+#pragma once
+#include <dsp/Wavetable.h>
+#include <atomic>
+#include <memory>
+#include <mutex>
+#include "Spec.h"
+
+/** Les tables d'ondes de Limaille, toutes calculées par formule : rien n'est échantillonné ni repris d'ailleurs. */
+namespace limaille
+{
+using shared::Wavetable;
+constexpr int frameCount = 64;
+
+namespace detail
+{
+constexpr double tau = 6.283185307179586;
+/** Image décrite par ses harmoniques : amp (h) et phase (h). */
+template <typename Amp, typename Phase>
+inline std::vector<double> additive (int count, Amp&& amp, Phase&& phase)
+{
+    shared::Spectrum s ((size_t) Wavetable::size);
+    for (int h = 1; h <= std::min (count, Wavetable::harmonics - 1); ++h)
+    {
+        const auto a = amp (h);
+        if (std::abs (a) < 1.0e-7) continue;
+        const auto c = 0.5 * a * std::polar (1.0, phase (h) - tau / 4);
+        s[(size_t) h] = c; s[(size_t) (Wavetable::size - h)] = std::conj (c);
+    }
+    shared::fft (s, 1);
+    std::vector<double> out (s.size());
+    for (size_t i = 0; i < s.size(); ++i) out[i] = s[i].real();
+    return out;
+}
+/** Tirage fixe : la même table à chaque ouverture. */
+inline double dice (int a, int b)
+{
+    auto x = (uint32_t) a * 374761393u + (uint32_t) b * 668265263u + 9176u;
+    x = (x ^ (x >> 13)) * 1274126177u; x ^= x >> 16;
+    return x / 4294967296.0;
+}
+inline double bump (double x, double centre, double width) { const auto d = (x - centre) / width; return std::exp (-0.5 * d * d); }
+
+inline std::vector<double> frameOf (int table, double t)
+{
+    const auto zero = [] (int) { return 0.0; };
+    const auto wave = [] (auto&& f) { std::vector<double> v ((size_t) Wavetable::size); for (size_t i = 0; i < v.size(); ++i) v[i] = f ((double) i / Wavetable::size); return v; };
+    switch (table)
+    {
+        case 0: // Raw Bar : sinus, triangle, scie, carré, enchaînés
+        {
+            const auto at = t * 3; const auto step = std::min (2, (int) at); const auto mix = at - step;
+            const auto shape = [] (int k, int h) { const auto odd = h % 2 == 1; switch (k) { case 0: return h == 1 ? 1.0 : 0.0; case 1: return odd ? ((h / 2) % 2 ? -1.0 : 1.0) / (h * h) : 0.0; case 2: return 0.64 / h; default: return odd ? 1.0 / h : 0.0; } };
+            return additive (1023, [&] (int h) { return (1 - mix) * shape (step, h) + mix * shape (step + 1, h); }, zero);
+        }
+        case 1: // Slow Rasp : une scie dont l'aigu se découvre peu à peu, avec une crête d'écume
+        {
+            const auto edge = std::exp2 (0.5 + 8.5 * t);
+            return additive (1023, [&] (int h) { const auto r = h / edge; return (1 + 1.8 * bump (std::log2 (r + 1e-9), 0, 0.35)) / (h * (1 + r * r * r * r)); }, zero);
+        }
+        case 2: // Bright Rib : quelques côtes d'harmoniques impairs qui montent
+            return additive (160, [&] (int h) { const auto c = 2 + 46 * t * t; auto a = h == 1 ? 0.8 : 0.0; for (int k = 0; k < 4; ++k) a += bump (h, c * (1 + 0.62 * k), 0.7 + 0.5 * k) / (1 + 0.6 * k); return h % 2 ? a : 0.18 * a; }, [] (int h) { return h * 0.37; });
+        case 3: // Open Mouth : une bouche qui passe d'une voyelle sombre à une voyelle claire
+        {
+            const double first[] { 310, 480, 760, 560, 290 }, second[] { 780, 960, 1250, 1850, 2350 }, third[] { 2300, 2500, 2600, 2550, 3050 };
+            const auto at = t * 4; const auto k = std::min (3, (int) at); const auto m = at - k;
+            const auto mid = [&] (const double* f) { return f[k] + m * (f[k + 1] - f[k]); };
+            const auto a = mid (first), b = mid (second), c = mid (third);
+            return additive (90, [&] (int h) { const auto hz = 110.0 * h; return (0.06 + bump (hz, a, 95) + 0.62 * bump (hz, b, 130) + 0.34 * bump (hz, c, 200)) / std::pow (h, 0.35); }, [] (int h) { return 1.9 * std::sin (h * 0.8); });
+        }
+        case 4: // Struck Bell : partiels écartés comme ceux d'une cloche, calés sur l'harmonique le plus proche
+            return additive (400, [&] (int h) { auto a = h == 1 ? 0.7 : 0.0; for (int k = 1; k < 9; ++k) { const auto target = (int) std::lround (k * std::sqrt (1 + (0.4 + 2.6 * t) * k * k)); if (h == target) a += std::pow (0.72 - 0.1 * t, k); } return a; }, [] (int h) { return 0.9 * h; });
+        case 5: // Folded Sheet : un sinus replié de plus en plus fort
+            return wave ([&] (double x) { return std::sin ((1 + 8.5 * t) * std::sin (tau * x) + 0.55 * t); });
+        case 6: // Thin Blade : un créneau qui s'amincit
+        {
+            const auto w = 0.5 - 0.47 * t;
+            return additive (1023, [&] (int h) { return std::sin (0.5 * tau * h * w) / h; }, [&] (int h) { return -0.5 * tau * h * w + tau / 4; });
+        }
+        case 7: // Wire Comb : une scie creusée par un peigne qui se resserre
+            return additive (1023, [&] (int h) { const auto c = std::cos (0.5 * tau * h * (0.03 + 0.44 * t)); return (0.08 + c * c) / std::pow (h, 0.9); }, zero);
+        case 8: // Engine Room : deux modulateurs de phase qui grondent sous la fondamentale
+            return wave ([&] (double x) { const auto p = tau * x; return std::sin (p + 5.2 * t * std::sin (p + 1.7 * std::sin (2 * p) * t)) + 0.5 * t * std::sin (2 * p + 3.1 * t * std::sin (3 * p)); });
+        case 9: // Stopped Pipe : jeux d'orgue ajoutés un à un
+        {
+            const int pipes[] { 1, 3, 2, 4, 6, 8, 5, 12, 16, 10 };
+            return additive (16, [&] (int h) { for (int k = 0; k < 10; ++k) if (pipes[k] == h) return std::clamp (1 + t * 9 - k, 0.0, 1.0) / std::sqrt (1.0 + k); return 0.0; }, zero);
+        }
+        case 10: // Coarse Grit : un sinus réduit à de moins en moins de marches
+        {
+            const auto steps = std::exp2 (5.5 - 4.5 * t), hold = std::exp2 (7.0 - 4.0 * t);
+            return wave ([&] (double x) { const auto q = (std::floor (x * hold) + 0.5) / hold; return std::round (std::sin (tau * q) * steps) / steps; });
+        }
+        case 11: // Dust Cloud : nuage d'harmoniques aux phases éparpillées
+            return additive (220, [&] (int h) { const auto k = 0.5 + 0.5 * std::sin (tau * (dice (h, 1) + t * (1 + std::floor (3 * dice (h, 2))))); return k * k / std::pow (h, 0.75); }, [] (int h) { return tau * dice (h, 3); });
+        case 12: // Gravel : spectre accidenté qui s'épaissit
+            return additive (700, [&] (int h) { const auto at = t * 7; const auto k = (int) at; const auto m = at - k; const auto r = (1 - m) * dice (h, 20 + k) + m * dice (h, 21 + k); return r * r * r / std::pow (h, 1.05 - 0.6 * t); }, [] (int h) { return tau * dice (h, 5); });
+        case 13: // Hollow Reed : l'anche s'ouvre, les pairs entrent
+            return additive (300, [&] (int h) { return (h % 2 ? 1.0 : t) * (1 + 2.2 * bump (h, 5 + 9 * t, 2.5)) / std::pow (h, 1.5 - 0.5 * t); }, [] (int h) { return h % 2 ? 0.0 : 0.6; });
+        case 14: // Iron Core : modulation de phase à rapports entiers élevés
+            return wave ([&] (double x) { const auto p = tau * x; return std::sin (p + (0.2 + 2.6 * t) * std::sin (7 * p + 1.3 * t * std::sin (11 * p))) + 0.35 * std::sin (3 * p + 2 * t * std::sin (5 * p)); });
+        default: // Torn Edge : un cycle relu de plus en plus vite puis coupé net
+        {
+            const auto r = 1 + 7 * t;
+            return wave ([&] (double x) { const auto p = x * r - std::floor (x * r); return (2 * p - 1) * (1 - 0.65 * x * t) + 0.3 * std::sin (tau * x); });
+        }
+    }
+}
+}
+
+inline std::unique_ptr<Wavetable> buildTable (int which)
+{
+    std::vector<double> held; auto heldFrame = -1;
+    return std::make_unique<Wavetable> (frameCount, [&] (int f, int i)
+    { if (f != heldFrame) { held = detail::frameOf (which, (double) f / (frameCount - 1)); heldFrame = f; } return held[(size_t) i]; });
+}
+inline std::unique_ptr<Wavetable> buildSubTable()
+{
+    using detail::additive;
+    std::vector<double> held; auto heldFrame = -1;
+    return std::make_unique<Wavetable> (5, [&] (int f, int i)
+    {
+        if (f != heldFrame)
+        {
+            held = f == 4 ? detail::frameOf (6, 0.6) : additive (f == 0 ? 1 : 1023, [f] (int h) { return f == 2 ? 1.0 / h : h % 2 == 0 ? 0.0 : f == 1 ? ((h / 2) % 2 ? -1.0 : 1.0) / (h * h) : 1.0 / h; }, [] (int) { return 0.0; });
+            heldFrame = f;
+        }
+        return held[(size_t) i];
+    });
+}
+
+/** Réserve commune à toutes les instances : une table n'est calculée qu'à sa première utilisation.
+    « ready » ne bloque jamais, pour le thread audio ; « load » calcule, pour les autres. */
+class TableStore
+{
+public:
+    static TableStore& get() { static TableStore s; return s; }
+    const Wavetable* ready (int i) const { return shown[(size_t) i].load (std::memory_order_acquire); }
+    const Wavetable* subTable() const { return shown.back().load (std::memory_order_acquire); }
+    const Wavetable* load (int i)
+    {
+        const std::lock_guard<std::mutex> lock (building);
+        auto& own = tables[(size_t) i];
+        if (own == nullptr) { own = i == (int) tableNames.size() ? buildSubTable() : buildTable (i); shown[(size_t) i].store (own.get(), std::memory_order_release); }
+        return own.get();
+    }
+    void loadSub() { load ((int) tableNames.size()); }
+
+private:
+    static constexpr size_t total = 17;
+    std::array<std::unique_ptr<Wavetable>, total> tables;
+    std::array<std::atomic<const Wavetable*>, total> shown {};
+    std::mutex building;
+};
+}

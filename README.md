@@ -8,6 +8,7 @@ Free, open-source audio plugins for music production, made in Logic Pro for peop
 | [Laminoir](Dynamics/Multiband/Laminoir) | 0.4.0 | Three-band upward/downward compressor in the spirit of OTT | amber |
 | [Vernis](Mastering/Chain/Vernis) | 0.8.1 | Mastering chain with Auto Mode, LUFS target and reference matching | emerald |
 | [Luette](Vocal/Chain/Luette) | 0.5.0 | Vocal chain: cleanup, de-ess, compression, tone, color, Auto Mode | pink |
+| [Limaille](Synths/Hybrid/Limaille) | 0.1.0 | Hybrid wavetable synthesizer, early version | steel |
 
 Formats: AU and VST3, macOS 12 or later. Every plugin ships with factory presets grouped by use. The plugins are still pre-1.0: settings may change between versions.
 
@@ -38,6 +39,7 @@ Dynamics/Sidechain/Ressac/      rhythmic ducking
 Dynamics/Multiband/Laminoir/    multiband compressor
 Mastering/Chain/Vernis/         mastering chain
 Vocal/Chain/Luette/             vocal chain
+Synths/Hybrid/Limaille/         wavetable synthesizer
 shared/dsp/                     reusable audio building blocks (no dependencies)
 shared/ui/                      shared look (Style.h) and preset menu (Presets.h)
 cmake/                          common build settings

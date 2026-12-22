@@ -12,6 +12,7 @@ struct Preset
     const char* category;
     const char* name;
     std::vector<std::pair<const char*, float>> values;
+    std::vector<std::pair<const char*, const char*>> texts {}; // propriétés de l'état : dessins, noms. Absente du preset, elle est effacée
 };
 
 using PresetList = std::vector<Preset>;
@@ -37,6 +38,11 @@ public:
             p->setValueNotifyingHost (target (*p, preset));
             p->endChangeGesture();
         }
+        for (const auto& name : textKeys())
+        {
+            const auto wanted = textOf (preset, name);
+            if (wanted.isEmpty()) state.state.removeProperty (name, nullptr); else state.state.setProperty (name, wanted, nullptr);
+        }
         state.state.setProperty (key, nameOf (preset), nullptr);
     }
 
@@ -53,6 +59,8 @@ public:
     {
         for (auto* p : parameters())
             if (std::abs (p->getValue() - target (*p, presets[(size_t) index])) > 0.002f) return false;
+        for (const auto& name : textKeys())
+            if (state.state.getProperty (name).toString() != textOf (presets[(size_t) index], name)) return false;
         return true;
     }
 
@@ -76,6 +84,17 @@ public:
     }
 
 private:
+    juce::StringArray textKeys() const
+    {
+        juce::StringArray all;
+        for (const auto& preset : presets) for (const auto& [name, value] : preset.texts) all.addIfNotAlreadyThere (name);
+        return all;
+    }
+    static juce::String textOf (const Preset& preset, const juce::String& wanted)
+    {
+        for (const auto& [name, value] : preset.texts) if (wanted == name) return juce::String::fromUTF8 (value);
+        return {};
+    }
     std::vector<juce::RangedAudioParameter*> parameters() const
     {
         std::vector<juce::RangedAudioParameter*> all;

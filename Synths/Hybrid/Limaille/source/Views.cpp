@@ -1,0 +1,448 @@
+#include "Views.h"
+
+namespace limaille
+{
+using shared::style::keyOf;
+
+//==============================================================================
+Control::Control (Processor& p, int index, juce::String name, Kind k) : plugin (p), param (index), kind (k), title (std::move (name))
+{
+    const auto& spec = specs()[(size_t) index];
+    dial.setLookAndFeel (&look.getObject());
+    dial.setName (title); dial.setTitle (p.parameter (index).getName (64));
+    dial.setSliderStyle (kind == Kind::knob ? juce::Slider::RotaryHorizontalVerticalDrag : juce::Slider::LinearBar);
+    dial.setTextBoxStyle (kind == Kind::knob ? juce::Slider::TextBoxBelow : juce::Slider::NoTextBox, false, 60, 14);
+    if (kind == Kind::bar) dial.setSliderSnapsToMousePosition (false);
+    dial.setMouseDragSensitivity (180);
+    addAndMakeVisible (dial);
+    attachment = std::make_unique<juce::SliderParameterAttachment> (p.parameter (index), dial);
+    dial.setDoubleClickReturnValue (true, spec.def);
+    dial.setTooltip (spec.target > 0 ? p.parameter (index).getName (64) + ". Right-click for modulations, Alt-drag for their depth" : p.parameter (index).getName (64));
+    setBufferedToImage (true);
+    refresh (true);
+}
+
+void Control::resized()
+{
+    auto area = getLocalBounds();
+    if (kind == Kind::knob) area.removeFromTop (12);
+    dial.setBounds (area);
+}
+
+void Control::paint (juce::Graphics& g)
+{
+    if (kind != Kind::knob) return;
+    g.setColour (palette.soft); g.setFont (font (11.0f));
+    g.drawFittedText (title, getLocalBounds().removeFromTop (13), juce::Justification::centred, 1, 0.75f);
+}
+
+void Control::paintOverChildren (juce::Graphics& g)
+{
+    if (! slots.empty() || aimed) ring (g);
+}
+
+/** L'anneau : des grains autour du bouton. Dans l'étendue modulée ils brillent et se couchent dans le sens du mouvement ;
+    ailleurs ils restent dressés, comme de la limaille au repos. */
+void Control::ring (juce::Graphics& g)
+{
+    if (kind == Kind::bar)
+    {
+        const auto area = getLocalBounds().toFloat().reduced (3, 0); g.setColour (spark);
+        if (aimed) { g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (0.5f), 5, 1.5f); return; }
+        g.fillRoundedRectangle (area.getX() + area.getWidth() * low, area.getBottom() - 3, juce::jmax (2.0f, area.getWidth() * (high - low)), 2, 1);
+        return;
+    }
+    auto area = dial.getBounds().toFloat().withTrimmedBottom (14);
+    const auto radius = juce::jmin (area.getWidth(), area.getHeight()) * 0.5f - 1.0f; const auto centre = area.getCentre();
+    const auto rotary = dial.getRotaryParameters(); constexpr int grains = 27;
+    juce::Path lit, dim;
+    for (int i = 0; i < grains; ++i)
+    {
+        const auto n = (float) i / (grains - 1), angle = rotary.startAngleRadians + n * (rotary.endAngleRadians - rotary.startAngleRadians);
+        const auto inside = aimed || (n >= low - 0.02f && n <= high + 0.02f);
+        const auto tilt = angle + (inside ? juce::MathConstants<float>::halfPi * 0.8f : 0.0f);
+        const auto at = centre.getPointOnCircumference (radius, angle); const juce::Point<float> way { std::sin (tilt), -std::cos (tilt) };
+        const auto half = inside ? 1.9f : 1.0f;
+        (inside ? lit : dim).addLineSegment ({ at - way * half, at + way * half }, inside ? 1.6f : 1.0f);
+    }
+    g.setColour (palette.edge); g.fillPath (dim); g.setColour (spark); g.fillPath (lit);
+}
+
+void Control::refresh (bool matrixChanged)
+{
+    if (target() == 0) return;
+    if (matrixChanged)
+    {
+        slots.clear();
+        for (int s = 0; s < slotCount; ++s) if (plugin.plain (slotParam (s, slot::source)) > 0.5f && (int) plugin.plain (slotParam (s, slot::target)) == target()) slots.push_back (s);
+    }
+    if (slots.empty()) { if (shown != 0) { shown = 0; repaint(); } return; }
+    const auto base = plugin.parameter (param).getValue(); low = high = base;
+    for (const auto s : slots)
+    {
+        if (plugin.plain (slotParam (s, slot::on)) < 0.5f) continue;
+        const auto a = plugin.plain (slotParam (s, slot::amount));
+        if (plugin.plain (slotParam (s, slot::bipolar)) > 0.5f) { low -= std::abs (a); high += std::abs (a); } else { low += juce::jmin (0.0f, a); high += juce::jmax (0.0f, a); }
+    }
+    low = juce::jlimit (0.0f, 1.0f, low); high = juce::jlimit (0.0f, 1.0f, high);
+    const auto k = keyOf (low, high, (int) slots.size()); if (k != shown) { shown = k; repaint(); }
+}
+
+void Control::showMenu()
+{
+    juce::PopupMenu menu; menu.addSectionHeader (plugin.parameter (param).getName (64));
+    menu.addItem ("Reset", [this] { plugin.change (param, specs()[(size_t) param].def); });
+    for (const auto s : slots)
+    {
+        const auto from = juce::String (sourceNames[(size_t) plugin.plain (slotParam (s, slot::source))]);
+        const auto on = plugin.plain (slotParam (s, slot::on)) > 0.5f, both = plugin.plain (slotParam (s, slot::bipolar)) > 0.5f;
+        juce::PopupMenu link;
+        link.addItem ("Bypass", true, ! on, [this, s, on] { plugin.change (slotParam (s, slot::on), on ? 0.0f : 1.0f); });
+        link.addItem ("Bipolar", true, both, [this, s, both] { plugin.change (slotParam (s, slot::bipolar), both ? 0.0f : 1.0f); });
+        link.addItem ("Remove", [this, s] { plugin.disconnect (s); });
+        menu.addSubMenu (from + "  " + juce::String (juce::roundToInt (100 * plugin.plain (slotParam (s, slot::amount)))) + " %", link);
+    }
+    if (target() > 0)
+    {
+        juce::PopupMenu add;
+        for (int s = 1; s < source::count; ++s) add.addItem (sourceNames[(size_t) s], [this, s] { plugin.connect (s, target(), 0.25f); });
+        menu.addSubMenu ("Modulate with", add);
+    }
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this).withParentComponent (getTopLevelComponent()).withMaximumNumColumns (1));
+}
+
+void Control::Dial::mouseDown (const juce::MouseEvent& e)
+{
+    menu = e.mods.isPopupMenu(); deep = -1;
+    if (menu) { owner.showMenu(); return; }
+    if (e.mods.isAltDown() && ! owner.slots.empty())
+    { deep = owner.slots.back(); before = owner.plugin.plain (slotParam (deep, slot::amount)); owner.plugin.parameter (slotParam (deep, slot::amount)).beginChangeGesture(); return; }
+    juce::Slider::mouseDown (e);
+}
+void Control::Dial::mouseDrag (const juce::MouseEvent& e)
+{
+    if (menu) return;
+    if (deep >= 0) { auto& p = owner.plugin.parameter (slotParam (deep, slot::amount)); p.setValueNotifyingHost (p.convertTo0to1 (juce::jlimit (-1.0f, 1.0f, before + (float) (e.getDistanceFromDragStartX() - e.getDistanceFromDragStartY()) / 150.0f))); return; }
+    juce::Slider::mouseDrag (e);
+}
+void Control::Dial::mouseUp (const juce::MouseEvent& e)
+{
+    if (menu) return;
+    if (deep >= 0) { owner.plugin.parameter (slotParam (deep, slot::amount)).endChangeGesture(); deep = -1; return; }
+    juce::Slider::mouseUp (e);
+}
+
+//==============================================================================
+static juce::String familyOf (int param)
+{
+    if (param < subAt) return juce::String ("Osc ") + juce::String::charToString ((juce::juce_wchar) ('A' + param / osc::count));
+    if (param < noiseAt) return "Sub";
+    if (param < filterAt) return "Noise";
+    if (param < envAt) return "Filter " + juce::String (1 + (param - filterAt) / filter::count);
+    if (param < lfoAt) return "Env " + juce::String (1 + (param - envAt) / env::count);
+    if (param < macroAt) return "LFO " + juce::String (1 + (param - lfoAt) / lfo::count);
+    return "Global";
+}
+
+Menu::Menu (Processor& p, int index, Content content)
+    : attachment (p.parameter (index), [this] (float v) { setSelectedId (juce::roundToInt (v) + 1, juce::dontSendNotification); })
+{
+    auto& root = *getRootMenu();
+    const auto& spec = specs()[(size_t) index];
+    if (content == Content::choices) for (size_t i = 0; i < spec.choices.size(); ++i) root.addItem ((int) i + 1, spec.choices[i]);
+    else if (content == Content::sources)
+    {
+        root.addItem (1, "None");
+        const auto group = [&] (const char* name, int from, int to) { juce::PopupMenu m; for (int i = from; i < to; ++i) m.addItem (i + 1, sourceNames[(size_t) i]); root.addSubMenu (name, m); };
+        group ("Envelopes", source::env1, source::lfo1); group ("LFOs", source::lfo1, source::macro1); group ("LFOs, second output", source::lfoY1, source::count);
+        group ("Macros", source::macro1, source::velocity); group ("Playing", source::velocity, source::lfoY1);
+    }
+    else
+    {
+        root.addItem (1, "None");
+        juce::PopupMenu family; juce::String name;
+        const auto flush = [&] { if (name.isNotEmpty()) root.addSubMenu (name, family); family.clear(); };
+        for (int i = 0; i < soundCount; ++i)
+            if (const auto& s = specs()[(size_t) i]; s.target > 0) { const auto f = familyOf (i); if (f != name) { flush(); name = f; } family.addItem (s.target + 1, s.name); }
+        flush();
+    }
+    setTitle (p.parameter (index).getName (64));
+    onChange = [this] { if (const auto id = getSelectedId(); id > 0) attachment.setValueAsCompleteGesture ((float) (id - 1)); };
+    attachment.sendInitialUpdate();
+}
+
+void Chip::paint (juce::Graphics& g)
+{
+    const auto area = getLocalBounds().toFloat().reduced (0.5f);
+    g.setColour (selected ? palette.seam : palette.night.withAlpha (0.5f)); g.fillRoundedRectangle (area, 5);
+    g.setColour (selected ? palette.accent : palette.seam); g.drawRoundedRectangle (area, 5, 1);
+    g.setColour (selected ? palette.text : palette.soft); g.setFont (font (11.5f, selected));
+    g.drawFittedText (text, getLocalBounds().reduced (4, 0), juce::Justification::centred, 1, 0.8f);
+    if (uses > 0) { g.setColour (spark); g.fillEllipse (area.getRight() - 7, area.getY() + 3, 4, 4); }
+}
+
+//==============================================================================
+juce::int64 WaveView::state() const
+{
+    const auto on = plugin.plain (oscParam (index, osc::on)) > 0.5f; const auto t = (int) plugin.plain (oscParam (index, osc::table));
+    const auto playing = plugin.display().voices.load() > 0;
+    const auto pos = playing ? plugin.display().pos[index].load() : plugin.plain (oscParam (index, osc::pos));
+    return keyOf (on, t, juce::roundToInt (pos * 400), TableStore::get().ready (t) != nullptr);
+}
+
+void WaveView::paint (juce::Graphics& g)
+{
+    const auto area = getLocalBounds().toFloat(); drawBack (g);
+    const auto on = plugin.plain (oscParam (index, osc::on)) > 0.5f; const auto t = (int) plugin.plain (oscParam (index, osc::table));
+    const auto* table = TableStore::get().ready (t);
+    const auto pos = plugin.display().voices.load() > 0 ? plugin.display().pos[index].load() : plugin.plain (oscParam (index, osc::pos));
+    const auto inner = area.reduced (6); const auto middle = inner.getCentreY(), tall = inner.getHeight() * 0.43f;
+
+    // L'onde, relue dans une version peu riche : le trait reste net sans crénelage.
+    constexpr int points = 160; std::array<float, points + 1> wave {};
+    if (on && table != nullptr)
+    {
+        constexpr int level = 6; const auto where = juce::jlimit (0.0f, 1.0f, pos) * (float) (table->frameCount() - 1); const auto f = juce::jmin ((int) where, table->frameCount() - 2);
+        const auto *a = table->frame (level, f), *b = table->frame (level, f + 1); const auto m = where - (float) f; const auto length = table->lengthOf (level);
+        for (int i = 0; i <= points; ++i) { const auto k = i * length / points; wave[(size_t) i] = a[k] + m * (b[k] - a[k]); }
+    }
+
+    // Les grains : près de l'onde ils prennent sa pente et s'éclairent, plus loin ils retombent à l'horizontale.
+    juce::Path faint, medium, bright;
+    constexpr int columns = 34; const auto rows = juce::jmax (4, (int) (inner.getHeight() / 9));
+    const auto dx = inner.getWidth() / (float) columns, dy = inner.getHeight() / (float) rows;
+    for (int c = 0; c < columns; ++c)
+    {
+        const auto x = ((float) c + 0.5f) / (float) columns; const auto i = juce::jlimit (1, points - 1, (int) (x * points));
+        const auto y = middle - tall * wave[(size_t) i]; const auto slope = std::atan2 (-tall * (wave[(size_t) (i + 1)] - wave[(size_t) (i - 1)]), 2 * inner.getWidth() / points);
+        for (int r = 0; r < rows; ++r)
+        {
+            const auto py = inner.getY() + ((float) r + 0.5f + (c % 2 ? 0.22f : -0.22f)) * dy, away = std::abs (py - y) / (inner.getHeight() * 0.22f), pull = on ? std::exp (-away * away) : 0.0f;
+            const auto angle = slope * pull; const juce::Point<float> at { inner.getX() + x * inner.getWidth(), py }, way { std::cos (angle), std::sin (angle) };
+            const auto half = dx * (0.22f + 0.2f * pull);
+            (pull > 0.6f ? bright : pull > 0.15f ? medium : faint).addLineSegment ({ at - way * half, at + way * half }, 1.0f + 0.5f * pull);
+        }
+    }
+    g.setColour (palette.edge.withAlpha (0.7f)); g.fillPath (faint);
+    g.setColour (palette.edge.interpolatedWith (palette.accent, 0.45f)); g.fillPath (medium);
+    g.setColour (palette.accent.withAlpha (0.8f)); g.fillPath (bright);
+    if (! on) return;
+
+    juce::Path line; for (int i = 0; i <= points; ++i) { const juce::Point<float> p { inner.getX() + inner.getWidth() * (float) i / points, middle - tall * wave[(size_t) i] }; if (i == 0) line.startNewSubPath (p); else line.lineTo (p); }
+    glow (g, line, palette.text.interpolatedWith (palette.accent, 0.35f), 1.6f);
+    // Position dans la table, en bas.
+    g.setColour (palette.seam); g.fillRoundedRectangle (inner.getX(), area.getBottom() - 5, inner.getWidth(), 2, 1);
+    g.setColour (palette.accent); g.fillRoundedRectangle (inner.getX() + (inner.getWidth() - 14) * juce::jlimit (0.0f, 1.0f, pos), area.getBottom() - 6, 14, 4, 2);
+}
+
+//==============================================================================
+juce::int64 FilterView::state() const
+{
+    juce::int64 k = 0; for (int i = 0; i < filter::count; ++i) k = keyOf (k, plugin.plain (filterParam (index, i)));
+    const auto cut = plugin.display().voices.load() > 0 ? plugin.display().cut[index].load() : plugin.plain (filterParam (index, filter::cut));
+    return keyOf (k, juce::roundToInt (std::log2 (cut) * 24));
+}
+
+/** Module de la réponse du modèle analogique de chaque type, en dB. */
+float FilterView::response (float hz) const
+{
+    using C = std::complex<float>;
+    const auto get = [this] (int k) { return plugin.plain (filterParam (index, k)); };
+    const auto cut = plugin.display().voices.load() > 0 ? plugin.display().cut[index].load() : get (filter::cut);
+    const auto res = get (filter::res), shape = get (filter::shape), k = 2 * (1 - res) * (1 - res) + 0.04f, wide = 1.6f - 0.6f * res;
+    const C s { 0, hz / cut }; const auto one = C (1.0f), up = C (0, hz / (cut * (1 + 3 * shape))), down = C (0, hz * (1 + 3 * shape) / cut);
+    const auto low = [&] (C x, float d) { return one / (x * x + d * x + one); }; const auto high = [&] (C x, float d) { return x * x * low (x, d); }; const auto band = [&] (C x, float d) { return std::sqrt (2 * d) * x * low (x, d); };
+    C h = one;
+    switch ((FilterType) (int) get (filter::type))
+    {
+        case FilterType::low12: h = low (s, k); break;
+        case FilterType::low24: h = low (s, wide) * low (up, k); break;
+        case FilterType::ladder: { const auto p = one / (one + s); const auto p4 = p * p * p * p; h = (1 + 2.05f * res) * p4 / (one + 4.1f * res * p4); break; }
+        case FilterType::high12: h = high (s, k); break;
+        case FilterType::high24: h = high (s, wide) * high (down, k); break;
+        case FilterType::band12: h = band (s, k); break;
+        case FilterType::band24: h = band (s, k) * band (up, k); break;
+        case FilterType::notch: h = one - k * s * low (s, k); break;
+        case FilterType::peak: h = one + 4 * res * s * low (s, 0.4f + 0.6f * (1 - res)); break;
+        case FilterType::comb: h = (1 - 0.45f * res) / (one - 0.985f * std::sqrt (res) * std::polar (1.0f, -6.2831853f * hz / cut)); break;
+        case FilterType::vowel:
+        {
+            static constexpr float bands[5][3] { { 320, 800, 2400 }, { 500, 1000, 2500 }, { 750, 1300, 2600 }, { 500, 1850, 2500 }, { 300, 2300, 3000 } };
+            const auto at = shape * 4; const auto i = juce::jmin (3, (int) at); const auto m = at - (float) i, q = 0.35f - 0.29f * res; h = 0;
+            for (int b = 0; b < 3; ++b) { const C x { 0, hz / ((bands[i][b] + m * (bands[i + 1][b] - bands[i][b])) * juce::jlimit (0.25f, 4.0f, cut / 1000)) }; h += (b == 0 ? 1.6f : b == 1 ? 1.2f : 0.8f) * q * x * low (x, q); }
+            break;
+        }
+    }
+    const auto mix = get (filter::mix);
+    return 20 * std::log10 (std::abs (mix * h + (1 - mix)) * get (filter::level) + 1.0e-5f);
+}
+
+void FilterView::paint (juce::Graphics& g)
+{
+    const auto area = getLocalBounds().toFloat(); drawBack (g);
+    const auto on = plugin.plain (filterParam (index, filter::on)) > 0.5f; const auto inner = area.reduced (2);
+    const auto xOf = [&] (float hz) { return inner.getX() + inner.getWidth() * std::log2 (hz / 20) / std::log2 (1000.0f); };
+    g.setColour (palette.seam.withAlpha (0.5f)); for (const auto hz : { 100.0f, 1000.0f, 10000.0f }) g.fillRect (xOf (hz), inner.getY(), 1.0f, inner.getHeight());
+    juce::Path line; const auto steps = juce::jmax (2, (int) inner.getWidth() / 2);
+    for (int i = 0; i <= steps; ++i)
+    {
+        const auto n = (float) i / (float) steps, db = juce::jlimit (-42.0f, 21.0f, response (20 * std::exp2 (n * std::log2 (1000.0f))));
+        const juce::Point<float> p { inner.getX() + n * inner.getWidth(), inner.getY() + inner.getHeight() * (18 - db) / 58 }; if (i == 0) line.startNewSubPath (p); else line.lineTo (p);
+    }
+    juce::Graphics::ScopedSaveState keep (g); g.reduceClipRegion (getLocalBounds().reduced (2));
+    const auto colour = on ? palette.accent : palette.edge; auto fill = line; fill.lineTo (inner.getBottomRight()); fill.lineTo (inner.getBottomLeft()); fill.closeSubPath();
+    g.setGradientFill (juce::ColourGradient::vertical (colour.withAlpha (0.28f), inner.getY(), colour.withAlpha (0.02f), inner.getBottom())); g.fillPath (fill);
+    if (on) glow (g, line, colour, 1.6f); else { g.setColour (colour); g.strokePath (line, juce::PathStrokeType (1.4f)); }
+}
+
+//==============================================================================
+juce::int64 EnvelopeView::state() const
+{ juce::int64 k = index; for (int i = 0; i < env::count; ++i) k = keyOf (k, plugin.plain (envParam (index, i))); return keyOf (k, juce::roundToInt (plugin.display().env[index].load() * 200)); }
+
+void EnvelopeView::paint (juce::Graphics& g)
+{
+    const auto area = getLocalBounds().toFloat();
+    juce::int64 key = index; for (int i = 0; i < env::count; ++i) key = keyOf (key, plugin.plain (envParam (index, i)));
+    drawing.paint (g, getLocalBounds(), key, [&] (juce::Graphics& layer) { drawBack (layer); drawCurve (layer); });
+    const auto now = plugin.display().env[index].load(); const auto inner = area.reduced (8);
+    if (now > 0.002f) { g.setColour (spark); g.fillRoundedRectangle (area.getRight() - 6, inner.getBottom() - inner.getHeight() * now, 3, inner.getHeight() * now, 1.5f); }
+}
+
+void EnvelopeView::drawCurve (juce::Graphics& g) const
+{
+    const auto area = getLocalBounds().toFloat();
+    const auto get = [this] (int k) { return plugin.plain (envParam (index, k)); }; const auto inner = area.reduced (8);
+    // Chaque étape prend une largeur qui grandit doucement avec sa durée : une attaque courte reste visible.
+    const auto width = [] (float seconds) { return std::sqrt (seconds); };
+    const float parts[] { width (get (env::delay)), width (get (env::attack)), width (get (env::hold)), width (get (env::decay)), 0.35f, width (get (env::release)) };
+    auto total = 0.0f; for (const auto p : parts) total += p; total = juce::jmax (total, 1.6f);
+    const auto sustain = get (env::sustain); auto x = inner.getX(); juce::Path line; line.startNewSubPath (x, inner.getBottom());
+    const auto segment = [&] (int part, float from, float to, float curve)
+    { const auto w = parts[part] / total * inner.getWidth(); constexpr int steps = 24; for (int i = 1; i <= steps; ++i) { const auto n = (float) i / steps; line.lineTo (x + n * w, inner.getBottom() - inner.getHeight() * (from + (to - from) * curved (n, curve))); } x += w; };
+    segment (0, 0, 0, 0); segment (1, 0, 1, get (env::attackCurve)); segment (2, 1, 1, 0); segment (3, 1, sustain, get (env::decayCurve)); segment (4, sustain, sustain, 0); segment (5, sustain, 0, get (env::releaseCurve));
+    auto fill = line; fill.lineTo (inner.getX(), inner.getBottom()); fill.closeSubPath();
+    g.setGradientFill (juce::ColourGradient::vertical (palette.accent.withAlpha (0.3f), inner.getY(), palette.accent.withAlpha (0.02f), inner.getBottom())); g.fillPath (fill);
+    glow (g, line, palette.accent, 1.8f);
+}
+
+//==============================================================================
+juce::int64 LfoView::state() const
+{
+    juce::int64 k = index; for (const auto i : { lfo::type, lfo::phase, lfo::mode }) k = keyOf (k, plugin.plain (lfoParam (index, i)));
+    return keyOf (k, plugin.drawings.load(), grid, juce::roundToInt (plugin.display().lfoPhase[index].load() * 300), juce::roundToInt (plugin.display().lfoX[index].load() * 100), juce::roundToInt (plugin.display().lfoY[index].load() * 100));
+}
+
+static void dot (juce::Graphics& g, juce::Point<float> p, float r, juce::Colour c)
+{ g.setColour (c.withAlpha (0.3f)); g.fillEllipse (juce::Rectangle<float> (4 * r, 4 * r).withCentre (p)); g.setColour (c); g.fillEllipse (juce::Rectangle<float> (2 * r, 2 * r).withCentre (p)); }
+
+void LfoView::paint (juce::Graphics& g)
+{
+    const auto kind = type();
+    drawing.paint (g, getLocalBounds(), keyOf (index, (int) kind, grid, plugin.drawings.load()), [&] (juce::Graphics& b) { drawBack (b); drawShape (b, kind); });
+    const auto& d = plugin.display(); const auto phase = d.lfoPhase[index].load(), x = d.lfoX[index].load(), y = d.lfoY[index].load();
+    if (phase < 0) return;
+    dot (g, kind == LfoType::drawn ? place (phase, x) : kind == LfoType::path ? place (x, y) : place (1, x), 3.5f, spark);
+}
+
+void LfoView::drawShape (juce::Graphics& g, LfoType kind) const
+{
+    const auto s = screen();
+    g.setColour (palette.seam.withAlpha (0.45f));
+    for (int i = 0; i <= grid; ++i) g.fillRect (s.getX() + s.getWidth() * (float) i / (float) grid, s.getY(), 1.0f, s.getHeight());
+    for (int i = 0; i <= 4; ++i) g.fillRect (s.getX(), s.getY() + s.getHeight() * (float) i / 4, s.getWidth(), 1.0f);
+
+    if (kind == LfoType::drawn)
+    {
+        const auto shape = plugin.shape (index); juce::Path line; const auto steps = (int) s.getWidth();
+        for (int i = 0; i <= steps; ++i) { const auto x = (float) i / (float) steps; const auto p = place (x, shape.at (x)); if (i == 0) line.startNewSubPath (p); else line.lineTo (p); }
+        auto fill = line; fill.lineTo (s.getBottomRight()); fill.lineTo (s.getBottomLeft()); fill.closeSubPath(); g.setColour (palette.accent.withAlpha (0.12f)); g.fillPath (fill);
+        glow (g, line, palette.accent, 1.8f);
+        for (const auto& p : shape.points) dot (g, place (p.x, p.y), 3, palette.text);
+    }
+    else if (kind == LfoType::path)
+    {
+        const auto path = plugin.path (index); juce::Path line; for (size_t i = 0; i < path.points.size(); ++i) { const auto p = place (path.points[i].first, path.points[i].second); if (i == 0) line.startNewSubPath (p); else line.lineTo (p); }
+        line.closeSubPath(); glow (g, line, palette.accent, 1.8f); for (const auto& [x, y] : path.points) dot (g, place (x, y), 3, palette.text);
+    }
+    else
+    {
+        // Aperçu : la même machine, jouée d'avance avec un tirage fixe.
+        LfoState sim; Random random; sim.start (random); static const LfoTables tables; float p[lfo::count] {}; p[lfo::type] = (float) (int) kind;
+        juce::Path line, second; constexpr int steps = 480;
+        for (int i = 0; i <= steps; ++i) { sim.advance (p, tables, 1, 16.0f / steps, random); const auto x = (float) i / steps; for (auto [path, v] : { std::pair { &line, sim.x() }, { &second, sim.y() } }) if (i == 0) path->startNewSubPath (place (x, v)); else path->lineTo (place (x, v)); }
+        g.setColour (palette.edge); g.strokePath (second, juce::PathStrokeType (1.2f)); glow (g, line, palette.accent, 1.6f);
+    }
+}
+
+juce::Point<float> LfoView::read (juce::Point<float> p, bool snap) const
+{
+    const auto s = screen(); auto x = juce::jlimit (0.0f, 1.0f, (p.x - s.getX()) / s.getWidth()), y = juce::jlimit (0.0f, 1.0f, (s.getBottom() - p.y) / s.getHeight());
+    if (snap) { const auto cell = 1.0f / (float) grid; const auto near = std::round (x / cell) * cell; if (std::abs (near - x) < cell * 0.3f) x = near; const auto level = std::round (y * 8) / 8; if (std::abs (level - y) < 0.03f) y = level; }
+    return { x, y };
+}
+
+int LfoView::pointNear (juce::Point<float> p) const
+{
+    auto best = -1; auto distance = 9.0f; const auto look = [&] (int i, juce::Point<float> at) { const auto d = at.getDistanceFrom (p); if (d < distance) { distance = d; best = i; } };
+    if (type() == LfoType::drawn) { const auto s = plugin.shape (index); for (size_t i = 0; i < s.points.size(); ++i) look ((int) i, place (s.points[i].x, s.points[i].y)); }
+    if (type() == LfoType::path) { const auto s = plugin.path (index); for (size_t i = 0; i < s.points.size(); ++i) look ((int) i, place (s.points[i].first, s.points[i].second)); }
+    return best;
+}
+
+void LfoView::mouseDown (const juce::MouseEvent& e)
+{
+    held = pointNear (e.position); bent = -1;
+    if (held < 0 && type() == LfoType::drawn)
+    {
+        const auto shape = plugin.shape (index); const auto x = read (e.position, false).x;
+        for (size_t i = 1; i < shape.points.size(); ++i) if (x <= shape.points[i].x) { bent = (int) i - 1; bentFrom = shape.points[i - 1].curve; break; }
+    }
+}
+
+void LfoView::mouseDrag (const juce::MouseEvent& e)
+{
+    const auto at = read (e.position, ! e.mods.isShiftDown());
+    if (type() == LfoType::path && held >= 0) { auto p = plugin.path (index); if ((size_t) held < p.points.size()) { p.points[(size_t) held] = { at.x, at.y }; plugin.setPath (index, p); } return; }
+    if (type() != LfoType::drawn) return;
+    auto s = plugin.shape (index); const auto last = (int) s.points.size() - 1;
+    if (held >= 0 && held <= last)
+    {
+        auto& p = s.points[(size_t) held]; p.y = at.y;
+        p.x = held == 0 ? 0.0f : held == last ? 1.0f : juce::jlimit (s.points[(size_t) held - 1].x, s.points[(size_t) held + 1].x, at.x);
+    }
+    else if (bent >= 0 && bent < last)
+    {
+        const auto rising = s.points[(size_t) bent + 1].y >= s.points[(size_t) bent].y ? 1.0f : -1.0f;
+        s.points[(size_t) bent].curve = juce::jlimit (-1.0f, 1.0f, bentFrom - rising * (float) e.getDistanceFromDragStartY() / 90.0f);
+    }
+    else return;
+    plugin.setShape (index, s);
+}
+
+void LfoView::mouseDoubleClick (const juce::MouseEvent& e)
+{
+    const auto near = pointNear (e.position); const auto at = read (e.position, ! e.mods.isShiftDown());
+    if (type() == LfoType::drawn)
+    {
+        auto s = plugin.shape (index);
+        if (near > 0 && near + 1 < (int) s.points.size()) s.points.erase (s.points.begin() + near);
+        else if (near < 0 && (int) s.points.size() < Shape::maxPoints)
+        { auto i = s.points.begin(); while (i != s.points.end() && i->x <= at.x) ++i; if (i == s.points.end()) --i; s.points.insert (i, { at.x, at.y, 0 }); }
+        plugin.setShape (index, s);
+    }
+    else if (type() == LfoType::path)
+    {
+        auto p = plugin.path (index);
+        if (near >= 0) { if (p.points.size() > 2) p.points.erase (p.points.begin() + near); }
+        else if ((int) p.points.size() < Shape::maxPoints)
+        {
+            // Inséré dans le côté le plus proche du clic.
+            size_t best = 0; auto distance = 1.0e9f;
+            for (size_t i = 0; i < p.points.size(); ++i)
+            { const auto &a = p.points[i], &b = p.points[(i + 1) % p.points.size()]; juce::Point<float> on; const auto d = juce::Line<float> (a.first, a.second, b.first, b.second).getDistanceFromPoint (at, on); if (d < distance) { distance = d; best = i; } }
+            p.points.insert (p.points.begin() + (int) best + 1, { at.x, at.y });
+        }
+        plugin.setPath (index, p);
+    }
+}
+}

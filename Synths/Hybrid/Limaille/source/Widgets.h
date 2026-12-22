@@ -1,0 +1,134 @@
+#pragma once
+#include "Processor.h"
+#include <functional>
+
+namespace limaille
+{
+using shared::style::font;
+using shared::style::glow;
+
+/** Graphite et bleu acier. « spark » est la couleur de tout ce qui module : l'étincelle de la meule. */
+inline const shared::style::Theme palette { juce::Colour (0xff0b0d10), juce::Colour (0xff20262d), juce::Colour (0xff14181d), juce::Colour (0xff4d5865), juce::Colour (0xff343d47),
+                                          juce::Colour (0xffeef2f6), juce::Colour (0xff9ba8b5), juce::Colour (0xff86b4dc),
+                                          juce::Colour (0xff5c6976), juce::Colour (0xff363f49), juce::Colour (0xff191d23) };
+inline const juce::Colour spark { 0xffff9d5c };
+
+struct Look final : shared::style::Look
+{
+    Look() : shared::style::Look (palette) {}
+    juce::Label* createSliderTextBox (juce::Slider& s) override
+    {
+        auto* l = shared::style::Look::createSliderTextBox (s);
+        l->setFont (font (11.5f)); l->setMinimumHorizontalScale (0.75f); l->setBorderSize ({});
+        l->setColour (juce::Label::outlineColourId, juce::Colours::transparentBlack);
+        return l;
+    }
+    juce::Font getComboBoxFont (juce::ComboBox&) override { return font (12.0f); }
+    juce::Font getTextButtonFont (juce::TextButton&, int) override { return font (12.0f, true); }
+    void drawComboBox (juce::Graphics& g, int w, int h, bool, int, int, int, int, juce::ComboBox& box) override
+    {
+        const auto area = juce::Rectangle<int> (w, h).toFloat().reduced (0.5f);
+        g.setColour (palette.night.withAlpha (0.65f)); g.fillRoundedRectangle (area, 5);
+        g.setColour (box.isMouseOver (true) ? palette.edge : palette.seam); g.drawRoundedRectangle (area, 5, 1);
+        juce::Path arrow; const auto x = (float) w - 11, y = (float) h * 0.5f; arrow.startNewSubPath (x - 3, y - 1.5f); arrow.lineTo (x, y + 1.5f); arrow.lineTo (x + 3, y - 1.5f);
+        g.setColour (palette.soft); g.strokePath (arrow, juce::PathStrokeType (1.4f));
+    }
+    void positionComboBoxText (juce::ComboBox& box, juce::Label& label) override { label.setBounds (4, 0, box.getWidth() - 20, box.getHeight()); label.setFont (font (12.0f)); label.setMinimumHorizontalScale (0.75f); }
+    /** Barre fine : le nom à gauche, la valeur à droite, le niveau en fond. */
+    void drawLinearSlider (juce::Graphics& g, int x, int y, int w, int h, float, float, float, juce::Slider::SliderStyle, juce::Slider& s) override
+    {
+        const auto area = juce::Rectangle<int> (x, y, w, h).toFloat().reduced (0.5f);
+        g.setColour (palette.night.withAlpha (0.65f)); g.fillRoundedRectangle (area, 5);
+        const auto at = (float) s.valueToProportionOfLength (s.getValue()), zero = s.getMinimum() < 0 ? (float) s.valueToProportionOfLength (0) : 0.0f;
+        {
+            juce::Graphics::ScopedSaveState keep (g); juce::Path round; round.addRoundedRectangle (area, 5); g.reduceClipRegion (round);
+            g.setColour (palette.accent.withAlpha (0.32f)); g.fillRect (area.withX (area.getX() + area.getWidth() * juce::jmin (at, zero)).withWidth (area.getWidth() * std::abs (at - zero)));
+        }
+        g.setColour (palette.seam); g.drawRoundedRectangle (area, 5, 1);
+        g.setFont (font (11.0f)); const auto text = area.reduced (5, 0);
+        g.setColour (palette.soft); g.drawText (s.getName(), text, juce::Justification::centredLeft, false);
+        g.setColour (palette.text); g.drawText (s.getTextFromValue (s.getValue()), text, juce::Justification::centredRight, false);
+    }
+    void drawToggleButton (juce::Graphics& g, juce::ToggleButton& b, bool over, bool) override
+    {
+        const auto area = b.getLocalBounds().toFloat(); const auto on = b.getToggleState();
+        const auto track = area.withSizeKeepingCentre (24, 13).withX (area.getX());
+        g.setColour (on ? palette.accent : over ? palette.soft : palette.seam); g.fillRoundedRectangle (track, 6.5f);
+        g.setColour (palette.text); g.fillEllipse (juce::Rectangle<float> (9, 9).withCentre ({ on ? track.getRight() - 6.5f : track.getX() + 6.5f, track.getCentreY() }));
+        g.setColour (on ? palette.text : palette.soft); g.setFont (font (b.getProperties().contains ("title") ? 14.0f : 11.5f, b.getProperties().contains ("title")));
+        g.drawText (b.getButtonText(), area.withLeft (track.getRight() + 6), juce::Justification::centredLeft, false);
+    }
+};
+
+/** Bouton ou barre relié à un paramètre. Reçoit une source glissée ; l'anneau d'étincelles montre l'étendue des modulations. */
+class Control final : public juce::Component, public juce::DragAndDropTarget
+{
+public:
+    enum class Kind { knob, bar };
+    Control (Processor& p, int index, juce::String title, Kind k = Kind::knob);
+    ~Control() override { dial.setLookAndFeel (nullptr); }
+    void resized() override;
+    void paint (juce::Graphics&) override;
+    void paintOverChildren (juce::Graphics&) override;
+    void refresh (bool matrixChanged);
+
+    bool isInterestedInDragSource (const SourceDetails& d) override { return target() > 0 && d.description.isInt(); }
+    void itemDragEnter (const SourceDetails&) override { aimed = true; repaint(); }
+    void itemDragExit (const SourceDetails&) override { aimed = false; repaint(); }
+    void itemDropped (const SourceDetails& d) override { aimed = false; plugin.connect ((int) d.description, target(), 0.25f); repaint(); }
+
+private:
+    struct Dial final : juce::Slider
+    {
+        explicit Dial (Control& c) : owner (c) {}
+        void mouseDown (const juce::MouseEvent& e) override;
+        void mouseDrag (const juce::MouseEvent& e) override;
+        void mouseUp (const juce::MouseEvent& e) override;
+        Control& owner; int deep = -1; float before = 0; bool menu = false;
+    };
+    int target() const { return specs()[(size_t) param].target; }
+    void showMenu();
+    void ring (juce::Graphics&);
+
+    juce::SharedResourcePointer<Look> look; // la case de valeur se construit avec le style, donc avant d'entrer dans la fenêtre
+    Processor& plugin; const int param; const Kind kind; const juce::String title;
+    Dial dial { *this };
+    std::unique_ptr<juce::SliderParameterAttachment> attachment;
+    std::vector<int> slots; float low = 0, high = 0; bool aimed = false; juce::int64 shown = 0;
+};
+
+/** Menu déroulant relié à un paramètre à choix (ou à la cible d'une ligne de matrice). */
+class Menu final : public juce::ComboBox
+{
+public:
+    enum class Content { choices, sources, targets };
+    Menu (Processor& p, int index, Content c = Content::choices);
+private:
+    juce::ParameterAttachment attachment;
+};
+
+struct Toggle final : juce::ToggleButton
+{
+    Toggle (Processor& p, int index, const juce::String& text, bool title = false) : juce::ToggleButton (text), attachment (p.parameter (index), *this)
+    { if (title) getProperties().set ("title", true); setTitle (p.parameter (index).getName (64)); }
+    juce::ButtonParameterAttachment attachment;
+};
+
+/** Étiquette d'une source de modulation : un clic la choisit, on la glisse sur un réglage pour l'y relier. */
+class Chip final : public juce::Component, public juce::SettableTooltipClient
+{
+public:
+    Chip (int s, juce::String t) : source (s), text (std::move (t)) { setTooltip ("Drag onto a control to modulate it"); setTitle (text); setMouseCursor (juce::MouseCursor::DraggingHandCursor); }
+    void paint (juce::Graphics&) override;
+    void mouseDown (const juce::MouseEvent&) override { if (onPick) onPick(); }
+    void mouseDrag (const juce::MouseEvent& e) override
+    { if (auto* c = juce::DragAndDropContainer::findParentDragContainerFor (this); c != nullptr && e.getDistanceFromDragStart() > 4 && ! c->isDragAndDropActive()) c->startDragging (source, this); }
+    void setText (const juce::String& t) { if (t != text) { text = t; repaint(); } }
+    void setSelected (bool s) { if (s != selected) { selected = s; repaint(); } }
+    void setUses (int n) { if (n != uses) { uses = n; repaint(); } }
+    std::function<void()> onPick;
+    const int source;
+private:
+    juce::String text; bool selected = false; int uses = 0;
+};
+}
