@@ -135,7 +135,8 @@ int main (int argc, char** argv)
         editor.show (page); editor.tick(); editor.refreshPreset(); const auto image = e->createComponentSnapshot (e->getLocalBounds(), true, 2.0f);
         const auto file = juce::File::getCurrentWorkingDirectory().getChildFile (juce::String (argv[1]) + name + ".png"); file.deleteFile(); juce::FileOutputStream stream (file); juce::PNGImageFormat().writeImageToStream (image, stream);
     };
-    for (const auto& [preset, page, name] : { std::tuple { 7, 0, "-osc" }, { 7, 1, "-mix" }, { 7, 2, "-fx" }, { 7, 3, "-matrix" }, { 1, 4, "-global" }, { 5, 0, "-growl" } })
+    const auto named = [] (const char* n) { for (size_t i = 0; i < factoryPresets().size(); ++i) if (juce::String (factoryPresets()[i].name) == n) return (int) i; return 0; };
+    for (const auto& [preset, page, name] : { std::tuple { 7, 0, "-osc" }, { 7, 1, "-mix" }, { 7, 2, "-fx" }, { 7, 3, "-matrix" }, { 1, 4, "-global" }, { 5, 0, "-growl" }, { named ("Ember Field"), 0, "-ember" }, { named ("Ember Field"), 1, "-ember-mix" }, { named ("Ember Field"), 2, "-ember-fx" } })
     { bank.apply (preset); p.prepareToPlay (sr, block); play ({ 48, 55, 64 }, 5, 0, nullptr); juce::AudioBuffer<float> io (2, block); juce::MidiBuffer m; p.processBlock (io, m); shot (page, name); p.reset(); p.keyboard.reset(); }
     bank.apply (5); p.setUnit (8, Fx::convolver); p.setUnit (9, Fx::eq); p.setUnit (12, Fx::splitThree); p.setUnit (13, Fx::phaser); p.setUnit (14, Fx::widener); editor.show (2); editor.showBuses (true); shot (2, "-bus");
     {
