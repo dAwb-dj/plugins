@@ -99,7 +99,7 @@ public:
     void filesDropped (const juce::StringArray& f, int, int) override { openMidi (juce::File (f[0])); }
 private:
     void remember(); void undo(); void refill(); template <typename Use> void onArp (Use&&); template <typename Use> void onClip (Use&&); int slot() const { return plugin.slotNow (clips); }
-    juce::TextButton tabs[2]; std::unique_ptr<SlotRow> rows[2]; ArpView* steps = nullptr; RollView* notes = nullptr; bool clips = false; juce::int64 key = -1; juce::String message; juce::uint32 said = 0;
+    juce::TextButton tabs[2]; std::unique_ptr<SlotRow> rows[2]; ArpView* steps = nullptr; RollView* notes = nullptr; bool clips = false; int lastSlot = -1, lastMode = -1; juce::int64 key = -1; juce::String message; juce::uint32 said = 0;
     std::vector<juce::Component*> arpParts, clipParts; Pick *shape = nullptr, *rate = nullptr, *grid_ = nullptr, *lane = nullptr, *launch = nullptr; Field *octaves = nullptr, *repeat = nullptr, *offset = nullptr, *length = nullptr, *gate = nullptr, *swing = nullptr, *chance = nullptr, *velocity = nullptr, *beats = nullptr;
     Check *sync = nullptr, *latch = nullptr, *loop = nullptr, *song = nullptr, *hold = nullptr; GlyphButton *back = nullptr, *rec = nullptr; std::vector<std::tuple<bool, int, juce::String>> past; std::unique_ptr<juce::FileChooser> chooser;
 };

@@ -427,7 +427,8 @@ void PatternCard::openMidi (const juce::File& f)
 
 void PatternCard::refill()
 {
-    steps->select (plugin.slotNow (false)); notes->select (plugin.slotNow (true));
+    if (slot() != lastSlot) { lastSlot = slot(); message.clear(); repaint(); }
+    lane->show (notes->lane); steps->select (plugin.slotNow (false)); notes->select (plugin.slotNow (true));
     if (! clips) { const auto a = plugin.arp (slot()); shape->show ((int) a.shape); rate->show (a.rate); octaves->show (a.octaves); repeat->show (a.repeat); length->show (a.length); offset->show (a.offset); gate->show (a.gate); swing->show (a.swing); chance->show (a.chance); velocity->show (a.velocity); sync->show (a.grid); latch->show (a.latch); return; }
     const auto c = plugin.phrase (slot()); beats->show (c.length); launch->show (c.launch); loop->show (c.loop); song->show (c.song); hold->show (c.latch); launch->setEnabled (! c.song); hold->setEnabled (! c.song);
     const auto now = lane->getSelectedId(); lane->clear (juce::dontSendNotification); lane->addItem ("Velocity", 1); for (int m = 0; m < macroCount; ++m) lane->addItem (plugin.macroName (m) + (c.lanes[(size_t) m].empty() ? "" : " *"), m + 2); lane->setSelectedId (juce::jmax (1, now), juce::dontSendNotification);
@@ -436,11 +437,12 @@ void PatternCard::tick (bool changed)
 {
     for (auto& r : rows) if (r->isVisible()) r->tick(); const auto on = plugin.player.recording.load(); if (on != rec->getToggleState()) rec->setToggleState (on, juce::dontSendNotification); back->setEnabled (! past.empty());
     if (const auto k = shared::style::keyOf (plugin.drawings.load(), slot(), clips); k != key) { key = k; refill(); }
+    if (const auto m = (int) plugin.playMode(); m != lastMode) { lastMode = m; if (m > 0 && (m == 2) != clips) edit (m == 2); } // l'éditeur montre ce qui joue
     Card::tick (changed);
 }
 void PatternCard::paint (juce::Graphics& g)
 {
-    Card::paint (g); const auto mode = plugin.playMode(); juce::ignoreUnused (mode); g.setFont (font (11.5f)); g.setColour (message.isNotEmpty() && clips ? spark : palette.soft);
+    Card::paint (g); g.setFont (font (11.5f)); g.setColour (message.isNotEmpty() && clips ? spark : palette.soft);
     g.drawText (clips ? (message.isNotEmpty() ? message : juce::String ("Click adds a note, dragging its end stretches it, right-click deletes, Shift-drag selects several")) : juce::String ("Drag across a lane to draw. Key plays one held note instead of the shape: right-click to choose it"), getLocalBounds().reduced (12, 6).removeFromBottom (16), juce::Justification::centredLeft);
 }
 void PatternCard::resized()
@@ -506,7 +508,7 @@ SavePanel::SavePanel (Processor& p, Browser& b) : plugin (p), browser (b)
 void SavePanel::open()
 {
     const juce::File own (plugin.state.state.getProperty ("userPreset").toString()); const auto current = plugin.state.state.getProperty ("preset").toString(); category.clear (juce::dontSendNotification);
-    juce::StringArray all { "User", "Bass", "Lead", "Pluck", "Keys", "Pad", "Rhythm", "Arp", "FX" }; for (const auto& i : browser.library.items) all.addIfNotAlreadyThere (i.category); category.addItemList (all, 1);
+    juce::StringArray all { "User", "Bass", "Lead", "Pluck", "Keys", "Pad", "Rhythm", "Arp", "Sequence", "FX" }; for (const auto& i : browser.library.items) all.addIfNotAlreadyThere (i.category); category.addItemList (all, 1);
     category.setText (own.existsAsFile() ? own.getParentDirectory().getFileName() : juce::String ("User"), juce::dontSendNotification); name.setText (own.existsAsFile() || current.isEmpty() ? current : current + " 2", false); warn();
     setVisible (true); toFront (false); name.grabKeyboardFocus(); name.selectAll();
 }

@@ -24,21 +24,22 @@ public:
     // Pour l'interface
     std::atomic<int> step { -1 }; std::atomic<float> position { -1 }; std::atomic<bool> recording { false };
 
-    void prepare (double sampleRate) { rate = sampleRate; clear(); beat = 0; playing = false; }
+    void prepare (double sampleRate) { rate = sampleRate; clear(); beat = 0; playing = false; score = nullptr; arp = nullptr; clip = nullptr; } // la banque précédente peut avoir été libérée
     /** Oublie tout sans rien envoyer : le moteur vient d'être coupé. */
     void clear() { heldCount = soundingCount = 0; for (auto& d : direct) d = -1; pedal = active = false; step = -1; position = -1; }
 
     template <typename Out> void follow (const Setup& next, const Score* s, double bpm, double ppq, bool hostPlays, Out&& out)
     {
-        const auto swapped = ! (next == setup), edited = s != score; const auto wasDirect = passes();
+        const auto swapped = ! (next == setup), edited = s != score; const auto wasDirect = through; // retenu : l'ancien clip n'existe peut-être plus
         setup = next; score = s; arp = s != nullptr ? s->arps[(size_t) std::clamp (next.arp, 0, slotsPerBank - 1)].get() : nullptr; clip = s != nullptr ? s->clips[(size_t) std::clamp (next.clip, 0, slotsPerBank - 1)].get() : nullptr;
         perSample = std::clamp (bpm, 20.0, 999.0) / 60 / rate;
-        const auto recordNow = recording.load(); const auto turned = recordNow != records; records = recordNow; if (turned) recordStarted = false;
+        const auto recordNow = recording.load(); const auto turned = recordNow != records; records = recordNow; if (turned) recordStarted = false; through = passes();
         const auto stopped = playing && ! hostPlays, started = ! playing && hostPlays, jumped = playing && hostPlays && std::abs (ppq - beat) > 0.1;
         const auto shift = hostPlays ? ppq - beat : 0.0; if (hostPlays) beat = ppq; playing = hostPlays;
         if (stopped || started || jumped || swapped || turned) silence (out);
         if (stopped && setup.mode != PlayMode::keys) { releaseDirect (out); heldCount = 0; active = false; }
         if (wasDirect && ! passes()) releaseDirect (out);
+        if (swapped && passes()) prune (out); // un accord retenu par « Hold » ne ressort pas plus tard
         if (started || jumped) { origin += shift; restart(); }
         else if (swapped || turned) restart();
         else if (edited) { prune (out); seek (std::max (fired, beat - 0.5 * perSample)); }
@@ -224,7 +225,7 @@ private:
     Setup setup; const Score* score = nullptr; const Arp* arp = nullptr; const Phrase* clip = nullptr;
     double rate = 48000, beat = 0, perSample = 2.0 / 48000, origin = 0, onset = 1.0e18, fired = 0; int64_t rank = 0; int part = 0;
     Held held[64] {}; int heldCount = 0; Sounding sounding[64] {}; int soundingCount = 0; int direct[128];
-    bool playing = false, active = false, pedal = false, records = false, recordStarted = false;
+    bool playing = false, active = false, pedal = false, records = false, recordStarted = false, through = true;
     std::array<Take, 512> takes {}; std::atomic<uint32_t> writeAt { 0 }, readAt { 0 };
 };
 }

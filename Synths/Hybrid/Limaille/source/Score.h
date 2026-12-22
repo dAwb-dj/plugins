@@ -65,7 +65,7 @@ struct Arp
                 const auto parts = detail::cut (v, '|'); a.length = std::clamp ((int) parts.size(), 1, stepCount);
                 for (int p = 0; p < a.length; ++p)
                 {
-                    auto t = parts[(size_t) p]; auto& to = a.steps[(size_t) p]; if (! t.empty() && t[0] == '-' && (t.size() == 1 || t.find (',') != std::string::npos)) { to.on = false; t = t.substr (1); }
+                    auto t = parts[(size_t) p]; auto& to = a.steps[(size_t) p]; if (! t.empty() && t[0] == '-') { to.on = false; t = t.substr (1); }
                     if (t.empty() || t == "x") continue; const auto f = detail::cut (t, ','); const auto get = [&] (size_t q, float def, float lo, float hi) { return q < f.size() ? std::clamp (number (f[q], def), lo, hi) : def; };
                     to.key = (int) get (0, 0, 0, 8); to.shift = (int) std::lround (get (1, 0, -24, 24)); to.velocity = get (2, 1, 0, 1); to.gate = get (3, 1, 0.05f, 2); to.chance = get (4, 1, 0, 1); to.ratchet = (int) get (5, 1, 1, 8);
                 }

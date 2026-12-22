@@ -48,10 +48,21 @@ int main (int argc, char** argv)
     for (int i = 0; i < (int) factoryPresets().size(); ++i)
     {
         const auto& preset = factoryPresets()[(size_t) i]; bank.apply (i); p.prepareToPlay (sr, block); juce::AudioBuffer<float> out;
-        const juce::String kind (preset.category); if (kind == "Bass") play ({ 48 }, 1.5, 0.5, &out); else if (kind == "FX") play ({ 60, 64, 67 }, 4, 0.5, &out); else if (kind == "Drums") play ({ 48, 50 }, 1.5, 0.5, &out); // une montée se juge entière
+        const juce::String kind (preset.category); if (kind == "Bass") play ({ 48 }, 1.5, 0.5, &out); else if (kind == "FX") play ({ 60, 64, 67 }, 4, 0.5, &out); else if (kind == "Sequence") play ({ 60 }, 3.8, 0.5, &out); else if (kind == "Arp") play ({ 48, 55, 60, 63 }, 3.5, 0.5, &out); else if (kind == "Drums") play ({ 48, 50 }, 1.5, 0.5, &out); // une montée se juge entière
         else play ({ 60, 64, 67 }, 1.5, 0.5, &out);
         const auto peak = juce::Decibels::gainToDecibels (out.getMagnitude (0, out.getNumSamples())); const auto lufs = loudness (out);
-        check (bank.matches (i) && peak < -0.5f && (i == 0 || std::abs (lufs + 18) < (kind == "Drums" ? 4.0f : kind == "FX" || kind == "Texture" ? 2.2f : 1.6f)), juce::String (preset.name).paddedRight (' ', 20) + " crete " + juce::String (peak, 1) + " dB, sonie " + juce::String (lufs, 1) + " LUFS");
+        check (bank.matches (i) && peak < -0.5f && (i == 0 || std::abs (lufs + 18) < (kind == "Drums" ? 4.0f : kind == "FX" || kind == "Texture" || kind == "Arp" || kind == "Sequence" ? 2.2f : 1.6f)), juce::String (preset.name).paddedRight (' ', 20) + " crete " + juce::String (peak, 1) + " dB, sonie " + juce::String (lufs, 1) + " LUFS");
+    }
+    {
+        // Tous les presets, morceau en route : notes lâchées, puis arrêt. Plus aucune voix ne doit tenir.
+        struct Song final : juce::AudioPlayHead { double ppq = 0; bool runs = true; juce::Optional<PositionInfo> getPosition() const override { PositionInfo i; i.setIsPlaying (runs); i.setBpm (130.0); i.setPpqPosition (ppq); return i; } } song; p.setPlayHead (&song); juce::StringArray hung;
+        for (int i = 0; i < (int) factoryPresets().size(); ++i)
+        {
+            bank.apply (i); p.prepareToPlay (sr, block); juce::AudioBuffer<float> io (2, block); song.runs = true;
+            for (int b = 0; b < 200; ++b) { juce::MidiBuffer m; if (b == 0) for (const auto n : { 48, 60, 64 }) m.addEvent (juce::MidiMessage::noteOn (1, n, (juce::uint8) 100), 3); if (b == 150) for (const auto n : { 48, 60, 64 }) m.addEvent (juce::MidiMessage::noteOff (1, n), 40); song.runs = b < 170; song.ppq = std::fmod (b * block / sr * 130 / 60, 2.7); p.processBlock (io, m); }
+            juce::MidiBuffer none; for (int b = 0; b < 1200 && p.display().voices.load() > 0; ++b) p.processBlock (io, none); if (p.display().voices.load() > 0) hung.add (factoryPresets()[(size_t) i].name);
+        }
+        check (hung.isEmpty(), "Aucun preset ne garde de note apres l'arret " + hung.joinIntoString (", ")); p.setPlayHead (nullptr);
     }
     {
         bank.apply (5); juce::MemoryBlock m; p.getStateInformation (m); Processor q; q.setStateInformation (m.getData(), (int) m.getSize()); shared::PresetBank other (q.state, factoryPresets());

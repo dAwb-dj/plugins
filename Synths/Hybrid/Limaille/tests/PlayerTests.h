@@ -5,16 +5,16 @@ struct Event { long at; bool on; int note; float velocity; };
 /** Un hôte en miniature : blocs, tempo, lecture, sauts de position. */
 struct Stage
 {
-    Player p; Score s; Player::Setup set; std::vector<Event> heard; double bpm = 120, ppq = 0; bool plays = false; long now = 0; int block = 256; int down[128] {}; bool wild = false; std::vector<float> lane;
-    Stage() { for (auto& a : s.arps) a = std::make_shared<Arp>(); p.prepare (sr); }
-    void arp (const Arp& a, int slot = 0) { set.mode = PlayMode::arp; s.arps[(size_t) slot] = std::make_shared<Arp> (a); }
-    void clip (Phrase c, int slot = 0) { c.tidy(); set.mode = PlayMode::clip; s.clips[(size_t) slot] = std::make_shared<Phrase> (c); }
+    Player p; std::unique_ptr<Score> bank = std::make_unique<Score>(); Score& s() { return *bank; } Player::Setup set; std::vector<Event> heard; double bpm = 120, ppq = 0; bool plays = false; long now = 0; int block = 256; int down[128] {}; bool wild = false; std::vector<float> lane;
+    Stage() { for (auto& a : s().arps) a = std::make_shared<Arp>(); p.prepare (sr); }
+    void arp (const Arp& a, int slot = 0) { set.mode = PlayMode::arp; s().arps[(size_t) slot] = std::make_shared<Arp> (a); }
+    void clip (Phrase c, int slot = 0) { c.tidy(); set.mode = PlayMode::clip; s().clips[(size_t) slot] = std::make_shared<Phrase> (c); }
     auto out() { return [this] (bool on, int n, float v) { heard.push_back ({ now, on, n, v }); if (n < 0 || n > 127) { wild = true; return; } if (on) ++down[n]; else { if (down[n] == 0) wild = true; down[n] = 0; } }; }
     void run (double beats, std::vector<std::pair<int, float>> keys = {}) // vélocité 0 : touche lâchée ; toutes au début
     {
         for (long left = std::lround (beats * 60 / bpm * sr); left > 0;)
         {
-            const auto n = (int) std::min<long> (left, block); p.follow (set, &s, bpm, ppq, plays, out());
+            const auto n = (int) std::min<long> (left, block); p.follow (set, bank.get(), bpm, ppq, plays, out());
             for (const auto& [k, v] : keys) if (v > 0) p.keyDown (k, v, out()); else p.keyUp (k, out()); keys.clear();
             for (int at = 0; at < n;) { const auto step = p.until (n - at); if (step == 0) { p.fire (out()); continue; } p.advance (step); at += step; now += step; }
             p.show(); if (const auto m = p.macro (0); m >= 0) lane.push_back (m); if (plays) ppq += n * bpm / 60 / sr; left -= n;
@@ -59,16 +59,17 @@ static void arpAndClips()
             { auto x = make(); for (const auto t : { 60.0, 240.0, 33.0, 180.0, 999.0 }) { x->bpm = t; x->run (1.3); } x->plays = false; x->run (0.01); clean (*x, name + ", changements de tempo"); }
             { auto x = make(); x->set.mode = PlayMode::keys; x->run (0.01); clean (*x, name + ", passage au jeu direct"); }
             { auto x = make(); x->set.arp = x->set.clip = 5; x->run (0.01); x->plays = false; x->run (0.01); clean (*x, name + ", changement d'emplacement"); }
-            { auto x = make(); auto next = std::make_unique<Score> (x->s); next->arps[0] = std::make_shared<Arp>(); auto e = c; e.notes.clear(); e.song = kind == 2; next->clips[0] = std::make_shared<Phrase> (e); x->s = *next; x->run (0.5); x->plays = false; x->run (0.01); clean (*x, name + ", modifie pendant la lecture"); }
+            { auto x = make(); auto next = std::make_unique<Score> (x->s()); next->arps[0] = std::make_shared<Arp>(); auto e = c; e.notes.clear(); e.song = kind == 2; next->clips[0] = std::make_shared<Phrase> (e); x->bank = std::move (next); x->run (0.5); x->plays = false; x->run (0.01); clean (*x, name + ", modifie pendant la lecture"); }
             { auto x = make(); x->p.releaseAll (x->out()); clean (*x, name + ", toutes notes coupees"); }
             { auto x = make(); x->set.transpose = 5; x->set.scale = 3; x->run (1.1); x->set.transpose = -7; x->run (0.6); x->plays = false; x->run (0.01); clean (*x, name + ", transposition en route"); }
             if (kind != 2) { auto x = make(); x->run (0.01, up); clean (*x, name + ", touches lachees"); }
         }
         { Stage x; x.arp (longer); x.run (1.1, chord); x.p.setPedal (true, x.out()); x.run (1, up); const auto on = x.stuck(); x.p.setPedal (false, x.out()); check (on > 0 && x.stuck() == 0, "Pedale : l'arpege continue, puis s'arrete avec elle"); }
+        { Stage x; Arp a; a.latch = true; x.arp (a); x.plays = true; x.run (1, chord); x.run (1, up); const auto n = x.notes().size(); x.run (1); check (x.notes().size() > n, "Hold : l'arpege continue sans les touches"); x.set.mode = PlayMode::keys; x.run (0.1); clean (x, "Hold, passage au jeu direct"); x.set.mode = PlayMode::arp; const auto m = x.notes().size(); x.run (1); check (x.notes().size() == m, "Hold : l'accord oublie ne revient pas"); x.run (0.5, chord); x.run (0.5, up); x.plays = false; x.run (1); clean (x, "Hold, arret du morceau"); }
         { Stage x; x.run (0.1, { { 60, 1.0f } }); x.set.transpose = 7; x.run (0.1); x.run (0.1, { { 60, 0.0f } }); clean (x, "Jeu direct transpose pendant la note"); }
         { Stage x; x.run (0.1, chord); x.set.mode = PlayMode::arp; x.run (1); x.run (0.1, up); clean (x, "Accord tenu pendant le passage a l'arpege"); check (x.notes().size() > 4, "L'accord tenu est repris par l'arpege"); }
         { // Hasard : cent mille gestes, aucune fuite
-            Stage x; Random r; for (int i = 0; i < 3; ++i) { Arp a; a.shape = (ArpShape) (i * 3); a.latch = i == 2; a.rate = 9 + i; a.gate = 0.5f + 0.7f * (float) i; a.steps[1].ratchet = 4; x.s.arps[(size_t) i] = std::make_shared<Arp> (a); auto p = c; p.song = i == 1; p.loop = i != 2; p.latch = i == 2; p.launch = i; p.length = 1.5f + (float) i; p.tidy(); x.s.clips[(size_t) i] = std::make_shared<Phrase> (p); }
+            Stage x; Random r; for (int i = 0; i < 3; ++i) { Arp a; a.shape = (ArpShape) (i * 3); a.latch = i == 2; a.rate = 9 + i; a.gate = 0.5f + 0.7f * (float) i; a.steps[1].ratchet = 4; x.s().arps[(size_t) i] = std::make_shared<Arp> (a); auto p = c; p.song = i == 1; p.loop = i != 2; p.latch = i == 2; p.launch = i; p.length = 1.5f + (float) i; p.tidy(); x.s().clips[(size_t) i] = std::make_shared<Phrase> (p); }
             for (int i = 0; i < 100000; ++i)
             {
                 x.block = 1 + (int) (r.bits() % 700); const auto k = 40 + (int) (r.bits() % 40);
