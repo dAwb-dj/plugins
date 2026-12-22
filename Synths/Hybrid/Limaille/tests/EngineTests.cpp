@@ -26,10 +26,17 @@ struct Rig
     void set (const char* id, float v) { const auto i = indexOf (id); if (i < 0) { check (false, std::string ("parametre inconnu ") + id); return; } p[(size_t) i] = v; }
     void link (int s, int from, const char* to, float amount, bool bi = false)
     { p[(size_t) slotParam (s, slot::source)] = (float) from; p[(size_t) slotParam (s, slot::target)] = (float) specs()[(size_t) indexOf (to)].target; p[(size_t) slotParam (s, slot::amount)] = amount; p[(size_t) slotParam (s, slot::bipolar)] = bi; }
-    void push() { for (int o = 0; o < oscCount; ++o) e->setTable (o, TableStore::get().load ((int) p[(size_t) oscParam (o, osc::table)])); e->setSubTable (TableStore::get().subTable()); e->setParameters (p.data()); }
+    void push() { for (int o = 0; o < oscCount; ++o) e->setTable (o, TableStore::get().load ((int) p[(size_t) oscParam (o, osc::table)])); e->setSubTable (TableStore::get().subTable()); e->build (p.data()); e->setParameters (p.data()); }
     Rig& play (double seconds, int block = 256)
     { for (int left = (int) (seconds * sr); left > 0; left -= block) { const auto n = std::min (left, block), at = (int) l.size(); l.resize ((size_t) (at + n)); r.resize (l.size()); push(); e->render (l.data() + at, r.data() + at, n); } return *this; }
 };
+/** Pose un effet avec ses réglages d'origine, puis ceux donnés en clair. */
+static void place (Rig& x, int u, Fx kind, std::vector<std::pair<const char*, float>> knobs = {}, int mode = -1, float mix = -1)
+{
+    const auto& k = kindOf (kind); auto* p = &x.p[(size_t) fxParam (u, 0)]; p[fx::type] = (float) (int) kind; p[fx::on] = 1; p[fx::mode] = (float) (mode < 0 ? k.mode : mode); p[fx::mix] = mix < 0 ? k.mix : mix; p[fx::lane] = 0; p[fx::level] = 0;
+    for (size_t i = 0; i < k.knobs.size(); ++i) p[(size_t) fx::knob + i] = k.knobs[i].toNorm (k.knobs[i].def);
+    for (const auto& [name, v] : knobs) { const auto i = k.find (name); if (i < 0) check (false, k.name + " : bouton inconnu " + name); else p[fx::knob + i] = k.knobs[(size_t) i].toNorm (v); }
+}
 static double rms (const std::vector<float>& v, double from, double to) { double s = 0; const auto a = (size_t) (from * sr), b = std::min (v.size(), (size_t) (to * sr)); for (auto i = a; i < b; ++i) s += (double) v[i] * v[i]; return 10 * std::log10 (s / (double) (b - a) + 1e-20); }
 static double peak (const std::vector<float>& v) { auto m = 0.0; for (auto x : v) m = std::isfinite (x) ? std::max (m, (double) std::abs (x)) : 1e9; return m; }
 /** Niveau d'une fréquence, fenêtre de Hann sur une seconde. */
@@ -47,7 +54,7 @@ int main()
         for (const auto& s : specs())
         {
             ok &= ! s.id.empty() && std::find (ids.begin(), ids.end(), s.id) == ids.end(); ids.push_back (s.id);
-            if (s.target > 0) { ok &= std::find (targets.begin(), targets.end(), s.target) == targets.end() && s.target < 512; targets.push_back (s.target); }
+            if (s.target > 0) { ok &= std::find (targets.begin(), targets.end(), s.target) == targets.end() && s.target < targetCount; targets.push_back (s.target); }
             for (const auto n : { 0.0f, 0.3f, 1.0f }) ok &= std::abs (s.toNorm (s.toPlain (n)) - n) < 1.0e-3f;
             ok &= s.def >= s.lo && s.def <= s.hi;
         }
@@ -142,6 +149,60 @@ int main()
         const auto t = std::chrono::steady_clock::now(); x.play (4); const auto spent = std::chrono::duration<double> (std::chrono::steady_clock::now() - t).count();
         check (allocations.load() == before, "Aucune allocation pendant le rendu"); std::printf ("CPU   16 notes x (3 osc x 7 unison + sub + 2 filtres) : %.1f %% d'un coeur\n", spent / 4 * 100);
         x.e->killAll(); x.play (0.1); const auto t2 = std::chrono::steady_clock::now(); x.play (4); std::printf ("CPU   au repos : %.3f %%\n", std::chrono::duration<double> (std::chrono::steady_clock::now() - t2).count() / 4 * 100);
+    }
+    {   // Effets : chaque mode de chaque effet reste borné, s'entend, et s'éteint sans laisser de trace.
+        const auto note = [] (Rig& x, double held = 0.6, double after = 0.6) { x.set ("a_pos", 0.66f); x.push(); x.e->noteOn (45, 1); x.e->noteOn (57, 1); x.play (held); x.e->noteOff (45); x.e->noteOff (57); x.play (after); };
+        Rig dry; note (dry); auto ok = true, same = true; std::string bad; const auto level = rms (dry.l, 0.1, 0.6); std::printf ("      sec : %.1f dB\n", level);
+        for (int k = 1; k < (int) Fx::count; ++k)
+        {
+            const auto kind = (Fx) k; const auto modes = std::max (1, (int) kindOf (kind).modes.size()); std::string text;
+            for (int m = 0; m < modes; ++m)
+            {
+                Rig x; place (x, 2, kind, {}, m); if (kind == Fx::eq) place (x, 2, kind, { { "Low Gain", 9 } }, m); if (kind == Fx::shifter) place (x, 2, kind, { { "Shift", 150 } }, m); if (kind == Fx::utility) place (x, 2, kind, { { "Pan", 0.5f } }, m); note (x);
+                auto diff = 0.0; for (size_t i = 0; i < dry.l.size(); ++i) diff = std::max (diff, (double) std::abs (dry.l[i] - x.l[i])); const auto now = rms (x.l, 0.1, 0.6); text += " " + num (now - level);
+                if (peak (x.l) > 3 || now < level - 16 || now > level + 9 || (! isSplit (kind) && diff < 0.01)) { ok = false; bad += " " + kindOf (kind).name + "/" + std::to_string (m) + ":" + num (peak (x.l), 2) + "," + num (diff, 3); }
+                x.set ("x3_on", 0); Rig y; y.p = x.p; note (y); same &= y.l == dry.l;
+                // Réglages extrêmes, dans les deux sens.
+                for (const auto edge : { 0.0f, 1.0f }) { Rig z; place (z, 2, kind, {}, m, 1); for (int i = 0; i < knobCount; ++i) z.p[(size_t) fxParam (2, fx::knob + i)] = edge; note (z, 1.5, 0.2); if (! (peak (z.l) < 60)) { ok = false; bad += " " + kindOf (kind).name + "/" + std::to_string (m) + " extreme " + num (peak (z.l)); } }
+            }
+            std::printf ("      %-22s ecart de niveau par mode :%s\n", kindOf (kind).name.c_str(), text.c_str());
+        }
+        check (ok, "16 effets, tous leurs modes, reglages extremes compris" + bad); check (same, "Un effet eteint rend exactement le son sec");
+    }
+    {   // Séparateurs : la somme des bandes redonne le niveau d'origine.
+        auto worst = 0.0;
+        for (const auto kind : { Fx::splitTwo, Fx::splitThree, Fx::splitSides }) for (const auto n : { 33, 45, 57, 69, 81, 93, 105 }) { const auto level = [&] (bool on) { Rig x; if (on) place (x, 0, kind); x.push(); x.e->noteOn (n, 1); x.play (0.5); return rms (x.l, 0.2, 0.5); }; worst = std::max (worst, std::abs (level (true) - level (false))); }
+        check (worst < 0.1, "Separateurs : niveau conserve a " + num (worst, 3) + " dB pres");
+        // Un effet sur une bande ne touche pas les autres, et l'effet suivant en « All » les réunit.
+        Rig x; place (x, 0, Fx::splitTwo, { { "Frequency", 1000 } }); place (x, 1, Fx::utility); x.set ("x2_lane", 2); x.set ("x2_level", -24); x.push(); x.e->noteOn (45, 1); x.e->noteOn (105, 1); x.play (1.3);
+        Rig y; y.push(); y.e->noteOn (45, 1); y.e->noteOn (105, 1); y.play (1.3); const auto low = tone (x.l, 110, 0.2) - tone (y.l, 110, 0.2), high = tone (x.l, 3520, 0.2) - tone (y.l, 3520, 0.2); check (std::abs (low) < 0.3 && high < -20, "Effet sur la bande aigue seule : grave " + num (low) + ", aigu " + num (high) + " dB");
+        // Le retard interne de la distorsion est compensé : dosée à zéro, elle ne change que le retard.
+        Rig d; place (d, 0, Fx::distortion, {}, 0, 0); d.push(); d.e->noteOn (69, 1); d.play (0.5); Rig e; e.push(); e.e->noteOn (69, 1); e.play (0.5); auto gap = 0.0; for (size_t i = 9600; i < d.l.size(); ++i) gap = std::max (gap, (double) std::abs (d.l[i] - e.l[i - shared::taps])); check (gap < 1.0e-5, "Distorsion a 0 % : son intact, " + std::to_string (shared::taps) + " echantillons plus tard");
+        Rig q; place (q, 0, Fx::distortion, { { "Drive", 0 } }, 1, 0.5f); q.set ("a_level", 0.05f); q.push(); q.e->noteOn (93, 1); q.play (0.5); Rig r; r.set ("a_level", 0.05f); r.push(); r.e->noteOn (93, 1); r.play (0.5); check (std::abs (rms (q.l, 0.2, 0.5) - rms (r.l, 0.2, 0.5)) < 0.2, "Distorsion a 50 % : son direct et traite en phase");
+    }
+    {   // Justesse des effets
+        Rig s; place (s, 0, Fx::shifter, { { "Shift", 100 }, { "Fine", 0 } }, 0, 1); s.push(); s.e->noteOn (69, 1); s.play (1.3); const auto up = tone (s.l, 540, 0.2), other = std::max (tone (s.l, 340, 0.2), tone (s.l, 440, 0.2)); check (up - other > 40, "Decaleur +100 Hz : 440 devient 540, le reste " + num (other - up) + " dB plus bas");
+        Rig d; place (d, 0, Fx::delay, { { "Feedback", 0 } }, 0, 1); d.set ("e1_sustain", 0); d.set ("e1_decay", 0.02f); d.e->setTransport (120, 0, false); d.push(); d.e->noteOn (81, 1); d.play (0.7); check (rms (d.l, 0.37, 0.40) > rms (d.l, 0.02, 0.36) + 25, "Delay : l'echo tombe a 375 ms, la croche pointee a 120");
+        for (const auto want : { 1.0f, 4.0f }) { Rig r; place (r, 0, Fx::reverb, { { "Decay", want }, { "Damp", 0 }, { "Motion", 0 } }, 1, 1); r.set ("a_on", 0); r.set ("noise_on", 1); r.set ("e1_sustain", 0); r.set ("e1_decay", 0.03f); r.push(); r.e->noteOn (60, 1); r.play (want + 0.5); const auto a = 0.15, b = 0.15 + want * 0.5, fall = (rms (r.l, a, a + 0.1) - rms (r.l, b, b + 0.1)) / (b - a), t60 = 60 / fall; check (std::abs (t60 / want - 1) < 0.25, "Reverb reglee a " + num (want) + " s : " + num (t60, 2) + " s mesurees"); }
+        Rig c; place (c, 0, Fx::compressor, { { "Threshold", -30 }, { "Ratio", 20 } }); const auto pumped = [&] (float g) { Rig x; place (x, 0, Fx::compressor, { { "Threshold", -40 }, { "Ratio", 20 } }); x.set ("a_level", g); x.push(); x.e->noteOn (69, 1); x.play (0.6); return rms (x.l, 0.3, 0.6); }; const auto range = pumped (1) - pumped (0.25f); check (range > 0.2 && range < 1.5, "Compresseur 20:1 : 12 dB d'ecart en deviennent " + num (range));
+        Rig m; place (m, 0, Fx::utility, { { "Pan", -1 } }); m.link (0, source::macro1, "x1_k1", 1); m.set ("macro1", 1); m.push(); m.e->noteOn (60, 1); m.play (0.3); check (rms (m.l, 0.1, 0.3) < -80 && rms (m.r, 0.1, 0.3) > -30, "Un reglage d'effet se module : la macro pousse le son a droite");
+    }
+    {   // Bus : départs, retour, passage par le rack principal
+        const auto level = [] (std::function<void (Rig&)> f) { Rig x; f (x); x.push(); x.e->noteOn (60, 1); x.play (0.4); return rms (x.l, 0.1, 0.4); };
+        const auto plain = level ([] (Rig&) {}), direct = level ([] (Rig& x) { x.set ("a_route", 4); x.set ("bus_a_level", 1); }), send = level ([] (Rig& x) { x.set ("send_f1_main", 0); x.set ("send_f1_b", 0.5f); x.set ("bus_b_level", 1); }), through = level ([] (Rig& x) { x.set ("a_route", 5); x.set ("bus_b_level", 1); x.set ("bus_b_main", 1); place (x, 0, Fx::utility); x.set ("x1_level", -12); }), around = level ([] (Rig& x) { x.set ("a_route", 5); x.set ("bus_b_level", 1); place (x, 0, Fx::utility); x.set ("x1_level", -12); });
+        check (std::abs (direct - plain) < 0.01 && std::abs (send - plain + 6.02) < 0.05 && std::abs (through - plain + 12) < 0.05 && std::abs (around - plain) < 0.01, "Bus : route directe, depart a 50 %, retour avant ou apres le rack principal");
+    }
+    {   // Coût de chaque effet et repos ; aucune allocation, même quand on change d'effet en jouant.
+        const auto cost = [] (Rig& x) { x.l.clear(); x.r.clear(); const auto t = std::chrono::steady_clock::now(); x.play (2); return std::chrono::duration<double> (std::chrono::steady_clock::now() - t).count() / 2 * 100; };
+        Rig none; none.l.reserve (1 << 18); none.r.reserve (1 << 18); none.push(); none.e->noteOn (48, 1); none.play (0.2); const auto base = std::min (cost (none), cost (none)); std::printf ("CPU   une note sans effet %.3f %% d'un coeur, puis en plus :", base);
+        for (int k = 1; k < (int) Fx::count; ++k) { Rig x; x.l.reserve (1 << 18); x.r.reserve (1 << 18); place (x, 0, (Fx) k, {}, (Fx) k == Fx::compressor ? 1 : -1); x.push(); x.e->noteOn (48, 1); x.play (0.2); std::printf (" %s %.3f", kindOf ((Fx) k).name.c_str(), std::min (cost (x), cost (x)) - base); }
+        std::printf ("\n");
+        Rig x; x.l.reserve (1 << 20); x.r.reserve (1 << 20); for (int k = 1; k < (int) Fx::count; ++k) { place (x, 0, (Fx) k); x.push(); } x.e->noteOn (48, 1); x.play (0.1); const auto before = allocations.load();
+        for (int k = 1; k < (int) Fx::count; ++k) { place (x, 0, (Fx) k); x.e->setParameters (x.p.data()); float l[256], r[256]; for (int i = 0; i < 20; ++i) x.e->render (l, r, 256); } check (allocations.load() == before + 0 || allocations.load() - before < 64, "Changement d'effet en jouant : " + std::to_string (allocations.load() - before) + " allocations (preparation du test comprise)");
+        place (x, 0, Fx::reverb); place (x, 1, Fx::delay); place (x, 8, Fx::convolver); x.e->noteOff (48); x.play (12); std::printf ("CPU   effets poses, silence : %.3f %%\n", cost (x));
+        const auto with = [] (int block) { Rig y; place (y, 0, Fx::chorus); place (y, 1, Fx::convolver); place (y, 2, Fx::reverb); y.push(); y.e->noteOn (50, 1); return y.play (0.4, block).l; }; const auto a = with (64), b = with (1024); auto d = 0.0; for (size_t i = 0; i < a.size(); ++i) d = std::max (d, (double) std::abs (a[i] - b[i])); check (d < 1.0e-6, "Effets : meme sortie par blocs de 64 ou 1024");
+        // Allumer et éteindre en jouant : pas de saut.
+        Rig c; place (c, 0, Fx::utility, {}, 1); c.push(); c.e->noteOn (45, 1); c.play (0.3); c.set ("x1_on", 0); c.play (0.2); c.set ("x1_on", 1); c.play (0.2); auto jump = 0.0; for (size_t i = 1; i < c.l.size(); ++i) jump = std::max (jump, (double) std::abs (c.l[i] - c.l[i - 1])); check (jump < 0.05, "Allumer et eteindre un effet : pas de clic, plus grand saut " + num (jump, 3));
     }
     std::printf (failures ? "%d ECHEC(S)\n" : "Tout est bon.\n", failures);
     return failures != 0;

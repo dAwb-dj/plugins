@@ -1,15 +1,16 @@
 #pragma once
 #include <atomic>
 #include <cstring>
-#include "Filter.h"
+#include "Effects.h"
 #include "Modulators.h"
 #include "Oscillator.h"
 
 /** Moteur de Limaille, sans dépendance à JUCE.
 
-    Chemin d'une voix : sources (oscillateurs, sub, bruit) -> départs « filtre 1 », « filtre 2 », « direct » -> filtres -> enveloppe 1.
+    Chemin d'une voix : sources (oscillateurs, sub, bruit) -> chemins « filtre 1 », « filtre 2 », « direct » -> filtres -> enveloppe 1
+    -> départs vers le rack principal et les bus A et B. Les effets passent après la somme des voix (Effects.h).
     Pour la suite : un autre genre de source (échantillon, granulaire, spectral) se branche dans Voice::sources, à côté de
-    WavetableOscillator ; les effets et les bus viendront dans Engine::render, après la somme des voix. */
+    WavetableOscillator. */
 namespace limaille
 {
 struct Link { int source, via; float amount, curve; bool bipolar; };
@@ -20,12 +21,13 @@ struct Target { int param, first, count; };
 struct Context
 {
     float rate = 48000, bpm = 120;
-    float base[soundCount] {}, norm[soundCount] {};       // réglages lissés, en clair et de 0 à 1
+    float base[liveCount] {}, norm[liveCount] {};       // réglages lissés, en clair et de 0 à 1
     const Wavetable* tables[oscCount] {}; const Wavetable* subTable = nullptr;
     LfoTables lfoTables[lfoCount];
     float lfoX[lfoCount] {}, lfoY[lfoCount] {};           // LFO communs (libres ou mono)
     bool lfoUsed[lfoCount] {}, lfoShared[lfoCount] {}, envUsed[envCount] {};
-    Link links[slotCount] {}; Target targets[slotCount] {}; int targetCount = 0;
+    Link links[slotCount] {}; Target targets[slotCount] {}; int targetCount = 0; // réglages visés dans les voix
+    Target after[slotCount] {}; int afterCount = 0;                                  // et dans les effets
     float wheel = 0, bend = 0, pressure = 0;
     int order[oscCount] { 0, 1, 2 }; bool heard[oscCount] {}; bool subHeard = false, noiseHeard = false;
 };
@@ -50,7 +52,7 @@ public:
         for (int o = 0; o < oscCount; ++o) oscs[o].start (value + oscParam (o, 0), random);
         subOsc.start(); noiseGen.start (random);
         for (auto& f : filters) f.reset();
-        std::memset (mono, 0, sizeof mono);
+        std::memset (mono, 0, sizeof mono); for (auto& p : sent) for (auto& v : p) v = -1;
     }
     /** Change de note sans couper le son. */
     void move (int midiNote, float velocity, bool retrigger)
@@ -62,8 +64,8 @@ public:
     void kill() { dying = true; }
     void silence() { active = false; }
 
-    /** Ajoute n échantillons (32 au plus) à left/right. */
-    void render (const Context& c, int n, float* left, float* right)
+    /** Ajoute n échantillons (32 au plus) aux trois sorties : principale, bus A, bus B. */
+    void render (const Context& c, int n, float (&out)[3][2][chunk])
     {
         const auto seconds = (float) n / c.rate;
         modulate (c, seconds);
@@ -78,7 +80,7 @@ public:
         const auto bendRange = c.bend >= 0 ? c.base[globalAt + global::bendUp] : c.base[globalAt + global::bendDown];
         const auto tuned = pitch + c.bend * bendRange + 0.01f * (value[globalAt + global::tune] + 12 * value[globalAt + global::drift] * drift);
 
-        float in[3][2][chunk]; std::memset (in, 0, sizeof in); // filtre 1, filtre 2, direct
+        float in[5][2][chunk]; std::memset (in, 0, sizeof in); // filtre 1, filtre 2, direct, puis droit vers chaque bus
         sources (c, tuned, n, in);
 
         const auto* f1 = value + filterParam (0, 0); const auto* f2 = value + filterParam (1, 0);
@@ -93,13 +95,17 @@ public:
         const auto sensitivity = c.base[globalAt + global::velocity];
         auto goal = envs[0].level() * (1 - sensitivity + sensitivity * strike * strike);
         if (dying) { fade = std::max (0.0f, fade - seconds / 0.003f); goal *= fade; }
-        const auto step = (goal - gain) / (float) n;
-        for (int s = 0; s < n; ++s)
-        {
-            gain += step;
-            left[s] += gain * (in[0][0][s] + in[1][0][s] + in[2][0][s]);
-            right[s] += gain * (in[0][1][s] + in[1][1][s] + in[2][1][s]);
-        }
+        const auto step = (goal - gain) / (float) n; float loud[chunk]; for (int s = 0; s < n; ++s) loud[s] = gain += step;
+        const auto add = [&] (int path, int end, float from, float to)
+        { const auto d = (to - from) / (float) n; for (int ch = 0; ch < 2; ++ch) for (int s = 0; s < n; ++s) out[end][ch][s] += loud[s] * (from + d * (float) (s + 1)) * in[path][ch][s]; };
+        for (int path = 0; path < pathCount; ++path)
+            for (int end = 0; end < send::count; ++end)
+            {
+                const auto to = value[sendParam (path, end)]; auto& from = sent[path][end]; if (from < 0) from = to;
+                if (feeds[path] && (from > 0 || to > 0)) add (path, end, from, to);
+                from = to;
+            }
+        for (int b = 0; b < busCount; ++b) if (feeds[3 + b]) add (3 + b, 1 + b, 1, 1);
         gain = goal;
         if ((envs[0].idle() || (dying && fade <= 0))) active = false;
     }
@@ -113,9 +119,9 @@ public:
     int note = 60; uint64_t order = 0; float pitch = 60;
 
 private:
-    void sources (const Context& c, float tuned, int n, float (&in)[3][2][chunk])
+    void sources (const Context& c, float tuned, int n, float (&in)[5][2][chunk])
     {
-        feeds[0] = feeds[1] = false;
+        for (auto& f : feeds) f = false;
         const auto cycles = [&] (float semitones) { return std::min (0.49f, 440.0f * std::exp2 ((semitones - 69) / 12) / c.rate); };
         const auto send = [&] (int route, auto&& render)
         {
@@ -125,7 +131,7 @@ private:
                 float l[chunk] {}, rr[chunk] {}; render (l, rr); feeds[0] = feeds[1] = true;
                 for (int f = 0; f < 2; ++f) for (int s = 0; s < n; ++s) { in[f][0][s] += l[s]; in[f][1][s] += rr[s]; }
             }
-            else { const auto k = r == Route::direct ? 2 : route; if (k < 2) feeds[k] = true; render (in[k][0], in[k][1]); }
+            else { const auto k = r < Route::both ? route : route - 1; feeds[k] = true; render (in[k][0], in[k][1]); }
         };
         if (c.noiseHeard) { const auto* p = value + noiseAt; send ((int) p[noise::route], [&] (float* l, float* r) { noiseGen.render (p, cycles (tuned), c.rate, n, l, r, mono[4]); }); }
         if (c.subHeard && c.subTable != nullptr)
@@ -140,6 +146,8 @@ private:
         }
     }
 
+public:
+    /** Valeur d'une source de modulation, entendue par cette voix. */
     float read (const Context& c, int s) const
     {
         using namespace source;
@@ -159,7 +167,23 @@ private:
             default: return 0;
         }
     }
+    /** Réglage modulé : sa valeur de 0 à 1, plus ses liaisons. */
+    float total (const Context& c, const Target& target) const
+    {
+        auto sum = c.norm[target.param];
+        for (int i = target.first; i < target.first + target.count; ++i)
+        {
+            const auto& link = c.links[i];
+            auto v = read (c, link.source);
+            if (link.curve != 0) v = curved (v, link.curve);
+            if (link.bipolar) v = 2 * v - 1;
+            if (link.via != source::none) v *= read (c, link.via);
+            sum += link.amount * v;
+        }
+        return sum;
+    }
 
+private:
     void modulate (const Context& c, float seconds)
     {
         // Les réglages modulés d'une enveloppe ou d'un LFO viennent du morceau précédent : 0,7 ms de retard au plus.
@@ -170,24 +194,14 @@ private:
         for (int t = 0; t < c.targetCount; ++t)
         {
             const auto& target = c.targets[t];
-            auto sum = c.norm[target.param];
-            for (int i = target.first; i < target.first + target.count; ++i)
-            {
-                const auto& link = c.links[i];
-                auto v = read (c, link.source);
-                if (link.curve != 0) v = curved (v, link.curve);
-                if (link.bipolar) v = 2 * v - 1;
-                if (link.via != source::none) v *= read (c, link.via);
-                sum += link.amount * v;
-            }
-            value[target.param] = specs()[(size_t) target.param].toPlain (sum);
+            value[target.param] = specs()[(size_t) target.param].toPlain (total (c, target));
         }
     }
 
     float value[soundCount] {}, mono[5][chunk] {};
     WavetableOscillator oscs[oscCount]; SubOscillator subOsc; NoiseSource noiseGen;
     VoiceFilter filters[filterCount]; Envelope envs[envCount]; LfoState lfos[lfoCount];
-    Random random; bool feeds[2] {};
+    Random random; bool feeds[5] {}; float sent[pathCount][send::count] {};
     float strike = 1, chance = 0, swing = 0, gain = 0, fade = 1, glideLeft = 0, drift = 0, driftGoal = 0, driftAt = 0;
 };
 
@@ -203,8 +217,10 @@ public:
         std::atomic<int> voices { 0 };
     };
 
-    void prepare (double sampleRate) { context.rate = (float) sampleRate; for (auto& v : voices) v.prepare (context.rate); settled = false; reset(); }
-    void reset() { for (auto& v : voices) v.silence(); keyCount = 0; pedal = false; context.bend = context.wheel = context.pressure = 0; for (auto& l : shared) l.start (random); }
+    void prepare (double sampleRate) { context.rate = (float) sampleRate; for (auto& v : voices) v.prepare (context.rate); racks.prepare (context.rate); settled = false; reset(); }
+    /** Hors du thread audio : crée les effets demandés et calcule leurs réponses. */
+    void build (const float* plain) { racks.build (plain); }
+    void reset() { for (auto& v : voices) v.silence(); keyCount = 0; pedal = false; context.bend = context.wheel = context.pressure = 0; for (auto& l : shared) l.start (random); racks.reset(); }
 
     void setLfo (int l, const LfoTables& t) { context.lfoTables[l] = t; }
     void setTransport (double bpm, double ppq, bool playing) { context.bpm = (float) std::clamp (bpm, 20.0, 999.0); song = ppq; songRuns = playing; }
@@ -213,7 +229,7 @@ public:
     void setParameters (const float* plain)
     {
         const auto& all = specs();
-        for (int i = 0; i < soundCount; ++i)
+        for (int i = 0; i < liveCount; ++i)
         {
             if (wanted[i] == plain[i] && settled) continue;
             wanted[i] = plain[i];
@@ -233,7 +249,7 @@ public:
             if (s >= source::lfo1 && s < source::macro1) c.lfoUsed[s - source::lfo1] = true;
             if (s >= source::lfoY1) c.lfoUsed[s - source::lfoY1] = true;
         };
-        int slotTarget[slotCount], links = 0; c.targetCount = 0;
+        int slotTarget[slotCount], links = 0; c.targetCount = c.afterCount = 0;
         for (int s = 0; s < slotCount; ++s)
         {
             const auto* p = plain + slotParam (s, 0);
@@ -244,7 +260,7 @@ public:
         {
             if (slotTarget[s] < 0) continue;
             const auto param = slotTarget[s];
-            auto& t = c.targets[c.targetCount++]; t = { param, links, 0 };
+            auto& t = param < soundCount ? c.targets[c.targetCount++] : c.after[c.afterCount++]; t = { param, links, 0 };
             for (int k = s; k < slotCount; ++k)
                 if (slotTarget[k] == param)
                 {
@@ -329,14 +345,27 @@ public:
     /** Remplace left/right par le son du synthé. */
     void render (float* left, float* right, int count)
     {
-        std::memset (left, 0, sizeof (float) * (size_t) count); std::memset (right, 0, sizeof (float) * (size_t) count);
         for (int done = 0; done < count;)
         {
-            const auto n = std::min (chunk, count - done);
+            const auto n = std::min (chunk, count - done); auto& c = context;
             advanceShared (n);
-            for (auto& v : voices) if (v.active) v.render (context, n, left + done, right + done);
-            const auto next = std::pow (10.0f, context.base[globalAt + global::volume] / 20) * 0.5f, step = (next - volume) / (float) n;
-            for (int s = done; s < done + n; ++s) { volume += step; left[s] *= volume; right[s] *= volume; }
+            float out[3][2][chunk]; std::memset (out, 0, sizeof out);
+            for (auto& v : voices) if (v.active) { v.render (c, n, out); if (v.order == newest) leader = &v; }
+
+            // Effets : leurs modulations suivent la dernière note jouée.
+            for (auto& o : out) for (auto& ch : o) for (int s = 0; s < n; ++s) ch[s] *= 0.5f;
+            std::memcpy (live + fxAt, c.base + fxAt, sizeof (float) * (liveCount - fxAt));
+            for (int t = 0; t < c.afterCount; ++t) { const auto k = c.after[t].param; live[k] = specs()[(size_t) k].toPlain (leader->total (c, c.after[t])); }
+            const auto run = [&] (int rack) { return racks.process (rack, live, c.bpm, out[rack][0], out[rack][1], n); };
+            for (int b = 0; b < busCount; ++b)
+            {
+                const auto to = live[busAt + bus::levelA + b], step = (to - returned[b]) / (float) n; auto* end = out[live[busAt + bus::insertA + b] > 0.5f ? 0 : 1 + b][0];
+                if (run (1 + b)) for (int ch = 0; ch < 2; ++ch) { auto* o = out[1 + b][ch]; auto g = returned[b]; for (int s = 0; s < n; ++s) { g += step; o[s] *= g; } if (end == out[0][0]) for (int s = 0; s < n; ++s) { out[0][ch][s] += o[s]; o[s] = 0; } }
+                returned[b] = to;
+            }
+            run (0);
+            const auto next = std::pow (10.0f, c.base[globalAt + global::volume] / 20), step = (next - volume) / (float) n;
+            for (int s = 0; s < n; ++s) { volume += step; left[done + s] = volume * (out[0][0][s] + out[1][0][s] + out[2][0][s]); right[done + s] = volume * (out[0][1][s] + out[1][1][s] + out[2][1][s]); }
             volume = next; done += n;
         }
         publish();
@@ -377,7 +406,7 @@ private:
         {
             // Lissage des boutons, fait une fois pour toutes les voix.
             const auto k = std::min (1.0f, (float) n / (0.004f * c.rate)); moving = false;
-            for (int i = 0; i < soundCount; ++i)
+            for (int i = 0; i < liveCount; ++i)
             {
                 const auto gap = goal[i] - c.norm[i]; if (gap == 0) continue;
                 if (std::abs (gap) < 1.0e-4f) { c.norm[i] = goal[i]; c.base[i] = wanted[i]; }
@@ -417,7 +446,8 @@ private:
 
     Context context;
     Voice voices[voiceCount]; LfoState shared[lfoCount]; Random random;
-    float wanted[soundCount] {}, goal[soundCount] {}, volume = 0;
+    Racks racks; const Voice* leader = voices; float live[liveCount] {}, returned[busCount] {};
+    float wanted[liveCount] {}, goal[liveCount] {}, volume = 0;
     Key keys[128] {}; int keyCount = 0, lastNote = -1; uint64_t clock = 0, newest = 0;
     double song = 0; bool songRuns = false, pedal = false, swing = false, settled = false, moving = false;
 };

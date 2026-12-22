@@ -10,6 +10,8 @@
 namespace limaille
 {
 constexpr int oscCount = 3, filterCount = 2, envCount = 4, lfoCount = 10, macroCount = 8, slotCount = 32;
+/** Effets : huit places dans le rack principal, puis quatre par bus. */
+constexpr int fxCount = 16, busCount = 2, pathCount = 3, knobCount = 8; constexpr int rackStart[] { 0, 8, 12, 16 };
 
 namespace osc { enum { on, table, pos, oct, semi, fine, coarse, level, pan, phase, random, unison, detune, blend, width, warp1, amount1, warp2, amount2, from, route, spread, stack, posSpread, warpSpread, count }; }
 namespace sub { enum { on, shape, oct, level, pan, route, count }; }
@@ -18,17 +20,25 @@ namespace filter { enum { on, type, cut, res, drive, shape, mix, key, level, spl
 namespace env { enum { delay, attack, hold, decay, sustain, release, attackCurve, decayCurve, releaseCurve, count }; }
 namespace lfo { enum { rate, sync, division, mode, delay, rise, smooth, phase, type, mono, count }; }
 namespace global { enum { volume, series, voices, mode, glide, glideAlways, bendUp, bendDown, drift, velocity, tune, count }; }
+namespace send { enum { main, busA, busB, count }; }
+namespace fx { enum { type, on, mode, lane, mix, level, knob, count = knob + knobCount }; }
+namespace bus { enum { levelA, levelB, insertA, insertB, count }; }
 namespace slot { enum { source, target, amount, via, bipolar, curve, on, count }; }
 
-// Position de chaque bloc dans la liste. La matrice est à la fin : le reste seul est copié par voix.
+// Position de chaque bloc dans la liste. Les voix copient le début (jusqu'à soundCount) ; effets et bus existent une fois pour toutes ;
+// la matrice, à la fin, ne se lisse pas.
 constexpr int oscAt = 0, subAt = oscAt + oscCount * osc::count, noiseAt = subAt + sub::count, filterAt = noiseAt + noise::count,
               envAt = filterAt + filterCount * filter::count, lfoAt = envAt + envCount * env::count, macroAt = lfoAt + lfoCount * lfo::count,
-              globalAt = macroAt + macroCount, soundCount = globalAt + global::count, slotAt = soundCount, paramCount = slotAt + slotCount * slot::count;
+              globalAt = macroAt + macroCount, sendAt = globalAt + global::count, soundCount = sendAt + pathCount * send::count,
+              fxAt = soundCount, busAt = fxAt + fxCount * fx::count, liveCount = busAt + bus::count, slotAt = liveCount, paramCount = slotAt + slotCount * slot::count;
 
 constexpr int oscParam (int o, int k) { return oscAt + o * osc::count + k; }
 constexpr int filterParam (int f, int k) { return filterAt + f * filter::count + k; }
 constexpr int envParam (int e, int k) { return envAt + e * env::count + k; }
 constexpr int lfoParam (int l, int k) { return lfoAt + l * lfo::count + k; }
+constexpr int sendParam (int path, int k) { return sendAt + path * send::count + k; }
+constexpr int fxParam (int u, int k) { return fxAt + u * fx::count + k; }
+constexpr int rackOf (int u) { return u < rackStart[1] ? 0 : u < rackStart[2] ? 1 : 2; }
 constexpr int slotParam (int s, int k) { return slotAt + s * slot::count + k; }
 
 namespace source
@@ -37,7 +47,7 @@ enum { none, env1, lfo1 = env1 + envCount, macro1 = lfo1 + lfoCount, velocity = 
 }
 enum class Warp { off, sync, softSync, bendIn, bendOut, squeeze, skew, mirror, stairs, fold, fm, pd, am, rm };
 enum class FilterType { low12, low24, ladder, high12, high24, band12, band24, notch, peak, comb, vowel };
-enum class Route { filter1, filter2, both, direct };
+enum class Route { filter1, filter2, both, direct, busA, busB };
 enum class Play { poly, mono, legato };
 enum class LfoMode { retrigger, free, once };
 enum class LfoType { drawn, path, chaos1, chaos2, hold };
@@ -45,7 +55,7 @@ enum class Spread { linear, super, exponential, inverse, random };
 
 struct Spec
 {
-    enum class Law { linear, log, square, choice, toggle };
+    enum class Law { linear, log, square, choice, toggle, cube }; // cube : fin autour du centre, large aux bords
     std::string id, name;
     float lo = 0, hi = 1, def = 0;
     Law law = Law::linear;
@@ -62,6 +72,7 @@ struct Spec
         {
             case Law::log: return lo * std::exp2 (n * std::log2 (hi / lo));
             case Law::square: return lo + (hi - lo) * n * n;
+            case Law::cube: { const auto x = 2 * n - 1; return hi * x * x * x; }
             default: return lo + (hi - lo) * n;
         }
     }
@@ -72,6 +83,7 @@ struct Spec
         {
             case Law::log: return std::log2 (v / lo) / std::log2 (hi / lo);
             case Law::square: return std::sqrt ((v - lo) / (hi - lo));
+            case Law::cube: return 0.5f + 0.5f * std::cbrt (v / hi);
             default: return hi > lo ? (v - lo) / (hi - lo) : 0.0f;
         }
     }
@@ -88,6 +100,11 @@ struct Division { const char* name; float beats; };
 inline constexpr Division divisions[] { { "8 bars", 32 }, { "4 bars", 16 }, { "2 bars", 8 }, { "1 bar", 4 }, { "1/2", 2 }, { "1/4 D", 1.5f }, { "1/4", 1 }, { "1/4 T", 2.0f / 3 }, { "1/8 D", 0.75f },
                                         { "1/8", 0.5f }, { "1/8 T", 1.0f / 3 }, { "1/16 D", 0.375f }, { "1/16", 0.25f }, { "1/16 T", 1.0f / 6 }, { "1/32", 0.125f }, { "1/64", 0.0625f } };
 
+constexpr int targetCount = 1024;
+}
+#include "FxSpec.h"
+namespace limaille
+{
 inline std::vector<Spec> buildSpecs()
 {
     using Law = Spec::Law;
@@ -97,7 +114,7 @@ inline std::vector<Spec> buildSpecs()
     const auto pick = [&] (int index, std::string id, std::string name, std::vector<std::string> choices, int def)
     { const auto last = (float) choices.size() - 1; put (index, std::move (id), std::move (name), 0, last, (float) def, Law::choice, "", 1, 0, std::move (choices)); };
     const auto toggle = [&] (int index, std::string id, std::string name, bool def) { put (index, std::move (id), std::move (name), 0, 1, def ? 1.0f : 0.0f, Law::toggle, "", 1, 0); };
-    const std::vector<std::string> routes { "Filter 1", "Filter 2", "Both", "Direct" };
+    const std::vector<std::string> routes { "Filter 1", "Filter 2", "Both", "Direct", "Bus A", "Bus B" };
 
     for (int o = 0; o < oscCount; ++o)
     {
@@ -206,11 +223,34 @@ inline std::vector<Spec> buildSpecs()
     put (globalAt + global::velocity, "velocity", "Velocity to volume", 0, 1, 0.5f, Law::linear, "%", 0, 0);
     put (globalAt + global::tune, "tune", "Master tune", -100, 100, 0, Law::linear, "ct", 0, 352 + global::tune);
 
+    const char* paths[] { "Filter 1", "Filter 2", "Direct" }; const char* pathIds[] { "f1", "f2", "direct" }; const char* ends[] { "main", "bus A", "bus B" }; const char* endIds[] { "main", "a", "b" };
+    for (int i = 0; i < pathCount; ++i) for (int k = 0; k < send::count; ++k)
+        put (sendParam (i, k), std::string ("send_") + pathIds[i] + "_" + endIds[k], std::string (paths[i]) + " to " + ends[k], 0, 1, k == send::main ? 1.0f : 0.0f, Law::linear, "%", 0, 368 + i * send::count + k);
+    std::vector<std::string> kinds; for (const auto& k : fxKinds()) kinds.push_back (k.name);
+    for (int u = 0; u < fxCount; ++u)
+    {
+        // Le sens des huit boutons dépend de l'effet choisi : l'hôte les voit de 0 à 1, « fxKinds » dit ce qu'ils valent.
+        const auto num = std::to_string (u + 1), p = "x" + num + "_", n = "FX " + num + " ";
+        const auto at = [&] (int k) { return fxParam (u, k); };
+        const auto to = [&] (int k) { return 512 + u * 16 + k; };
+        pick (at (fx::type), p + "type", n + "type", kinds, 0);
+        toggle (at (fx::on), p + "on", n + "on", true);
+        put (at (fx::mode), p + "mode", n + "mode", 0, 15, 0, Law::linear, "", 1, 0);
+        put (at (fx::lane), p + "lane", n + "band", 0, 3, 0, Law::linear, "", 1, 0);
+        put (at (fx::mix), p + "mix", n + "mix", 0, 1, 1, Law::linear, "%", 0, to (fx::mix));
+        put (at (fx::level), p + "level", n + "level", -24, 24, 0, Law::linear, "dB", 0, to (fx::level));
+        for (int k = 0; k < knobCount; ++k) put (at (fx::knob + k), p + "k" + std::to_string (k + 1), n + "control " + std::to_string (k + 1), 0, 1, 0.5f, Law::linear, "fx", 0, to (fx::knob + k));
+    }
+    put (busAt + bus::levelA, "bus_a_level", "Bus A level", 0, 1, 0.8f, Law::linear, "%", 0, 768 + bus::levelA);
+    put (busAt + bus::levelB, "bus_b_level", "Bus B level", 0, 1, 0.8f, Law::linear, "%", 0, 768 + bus::levelB);
+    toggle (busAt + bus::insertA, "bus_a_main", "Bus A into main effects", false);
+    toggle (busAt + bus::insertB, "bus_b_main", "Bus B into main effects", false);
+
     for (int s = 0; s < slotCount; ++s)
     {
         const auto num = std::to_string (s + 1), p = "m" + num + "_", n = "Mod " + num + " ";
         pick (slotParam (s, slot::source), p + "src", n + "source", sourceNames, 0);
-        put (slotParam (s, slot::target), p + "dst", n + "target", 0, 511, 0, Law::linear, "", 1, 0);
+        put (slotParam (s, slot::target), p + "dst", n + "target", 0, targetCount - 1, 0, Law::linear, "", 1, 0);
         put (slotParam (s, slot::amount), p + "amt", n + "amount", -1, 1, 0, Law::linear, "%", 0, 0);
         pick (slotParam (s, slot::via), p + "via", n + "via", sourceNames, 0);
         toggle (slotParam (s, slot::bipolar), p + "bi", n + "bipolar", false);
@@ -231,7 +271,7 @@ inline int indexOf (const std::string& id)
 /** Adresse de modulation vers position du paramètre, -1 si elle n'existe pas. */
 inline int paramAt (int target)
 {
-    static const auto map = [] { std::array<int, 512> m; m.fill (-1); for (int i = 0; i < soundCount; ++i) if (const auto t = specs()[(size_t) i].target; t > 0) m[(size_t) t] = i; return m; }();
-    return target > 0 && target < 512 ? map[(size_t) target] : -1;
+    static const auto map = [] { std::array<int, targetCount> m; m.fill (-1); for (int i = 0; i < liveCount; ++i) if (const auto t = specs()[(size_t) i].target; t > 0) m[(size_t) t] = i; return m; }();
+    return target > 0 && target < targetCount ? map[(size_t) target] : -1;
 }
 }
