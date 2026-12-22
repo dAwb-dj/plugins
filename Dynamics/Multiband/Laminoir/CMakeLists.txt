@@ -13,7 +13,7 @@ juce_add_plugin(Laminoir
     NEEDS_MIDI_INPUT FALSE
     NEEDS_MIDI_OUTPUT FALSE
     VST3_CATEGORIES Fx Dynamics
-    COPY_PLUGIN_AFTER_BUILD TRUE)
+    COPY_PLUGIN_AFTER_BUILD FALSE)
 target_sources(Laminoir PRIVATE source/Processor.cpp source/Editor.cpp)
 apply_plugin_defaults(Laminoir)
 target_link_libraries(Laminoir PRIVATE juce::juce_dsp)

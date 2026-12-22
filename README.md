@@ -24,13 +24,16 @@ You need Apple's Command Line Tools (`xcode-select --install`) and CMake 3.22 or
 git clone https://github.com/dAwb-dj/plugins.git dAwbPlugins
 cd dAwbPlugins
 scripts/build.sh
+scripts/install.sh all
 ```
 
-`scripts/build.sh` runs the engine tests, builds every plugin, installs them to `~/Library/Audio/Plug-Ins` and validates the AUs with `auval`. It runs at low priority on half the cores. JUCE 9.0.7 is used from `external/JUCE` if present, otherwise CMake downloads it on the first build.
+`scripts/build.sh` runs the engine tests and builds every plugin. It installs nothing and runs at low priority on half the cores. JUCE 9.0.7 is used from `external/JUCE` if present, otherwise CMake downloads it on the first build.
 
 `scripts/test.sh` runs only the audio engine tests; it needs nothing but the compiler.
 
-To build a single plugin: `cmake --build build/cmake --target Vernis_AU` (or `_VST3`).
+`scripts/install.sh Vernis` builds one plugin, installs that one only to `~/Library/Audio/Plug-Ins` and validates it with `auval`. You can name several, or `all`. The copies it replaces are kept in `build/replaced`.
+
+To build a single plugin without installing it: `cmake --build build/cmake --target Vernis_AU` (or `_VST3`).
 
 ## Layout
 

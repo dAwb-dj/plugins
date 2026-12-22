@@ -13,7 +13,7 @@ juce_add_plugin(Vernis
     NEEDS_MIDI_INPUT FALSE
     NEEDS_MIDI_OUTPUT FALSE
     VST3_CATEGORIES Fx Mastering
-    COPY_PLUGIN_AFTER_BUILD TRUE)
+    COPY_PLUGIN_AFTER_BUILD FALSE)
 target_sources(Vernis PRIVATE source/Processor.cpp source/Reference.cpp source/Assistant.cpp source/Autopilot.cpp source/Editor.cpp source/Views.cpp)
 target_link_libraries(Vernis PRIVATE juce::juce_dsp)
 apply_plugin_defaults(Vernis)

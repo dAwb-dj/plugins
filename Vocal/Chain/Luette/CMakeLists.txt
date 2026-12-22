@@ -13,7 +13,7 @@ juce_add_plugin(Luette
     NEEDS_MIDI_INPUT FALSE
     NEEDS_MIDI_OUTPUT FALSE
     VST3_CATEGORIES Fx Dynamics EQ
-    COPY_PLUGIN_AFTER_BUILD TRUE)
+    COPY_PLUGIN_AFTER_BUILD FALSE)
 target_sources(Luette PRIVATE source/Processor.cpp source/Assistant.cpp source/Editor.cpp source/Views.cpp)
 target_link_libraries(Luette PRIVATE juce::juce_dsp)
 apply_plugin_defaults(Luette)

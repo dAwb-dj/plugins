@@ -16,7 +16,7 @@ juce_add_plugin(${SYNTH_NAME}
     NEEDS_MIDI_INPUT TRUE
     NEEDS_MIDI_OUTPUT FALSE
     VST3_CATEGORIES Instrument Synth
-    COPY_PLUGIN_AFTER_BUILD TRUE)
+    COPY_PLUGIN_AFTER_BUILD FALSE)
 target_sources(${SYNTH_NAME} PRIVATE source/Processor.cpp source/Import.cpp source/Editor.cpp source/Views.cpp source/FxView.cpp source/SoundView.cpp source/PlayView.cpp source/TableEditor.cpp)
 target_compile_definitions(${SYNTH_NAME} PRIVATE SYNTH_ROLE="${SYNTH_ROLE}")
 apply_plugin_defaults(${SYNTH_NAME})

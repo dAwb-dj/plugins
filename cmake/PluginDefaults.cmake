@@ -1,4 +1,5 @@
 # Réglages partagés par tous les plugins.
+# Aucun plugin ne s'installe en compilant (COPY_PLUGIN_AFTER_BUILD FALSE) : seul scripts/install.sh le fait, plugin par plugin.
 function(apply_plugin_defaults target)
     target_include_directories(${target} PRIVATE ${CMAKE_SOURCE_DIR}/shared)
     target_compile_definitions(${target} PUBLIC
