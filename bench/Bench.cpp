@@ -5,9 +5,12 @@
 #include "Processor.h"
 #include "Presets.h"
 #if BENCH_PLUGIN_LIMAILLE
- #include "Views.h"
+ #include "Editor.h"
 #endif
 #include <chrono>
+#include <libproc.h>
+#include <pthread.h>
+#include <unistd.h>
 #include <thread>
 #include <iostream>
 
@@ -86,6 +89,9 @@ static juce::AudioBuffer<float> makeSource()
     return b;
 }
 
+/** Cycles du processus entier : contrairement au temps, ils ne dépendent pas de la fréquence que macOS donne au cœur. */
+static double gigacycles() { rusage_info_v4 r {}; proc_pid_rusage (getpid(), RUSAGE_INFO_V4, (rusage_info_t*) &r); return (double) r.ri_cycles * 1.0e-9; }
+
 /** Faux écran : retient les zones à redessiner, puis les dessine d'un coup, comme la fenêtre d'un hôte. */
 struct Screen final : juce::CachedComponentImage
 {
@@ -100,11 +106,15 @@ struct Screen final : juce::CachedComponentImage
         if (std::getenv ("BENCH_DIRTY")) for (auto r : dirty) std::cerr << "DIRTY " << r.toString() << std::endl;
         if (image.getWidth() != owner.getWidth() * 2 || image.getHeight() != owner.getHeight() * 2)
             image = juce::Image (juce::Image::ARGB, owner.getWidth() * 2, owner.getHeight() * 2, true);
-        juce::Graphics g (image);
-        g.addTransform (juce::AffineTransform::scale (2.0f));
-        g.reduceClipRegion (dirty);
+        // Une passe par zone, comme la fenêtre Metal de JUCE sur macOS : ce qui sépare deux zones n'est pas redessiné.
+        for (const auto& zone : dirty)
+        {
+            juce::Graphics g (image);
+            g.addTransform (juce::AffineTransform::scale (2.0f));
+            g.reduceClipRegion (zone);
+            owner.paintEntireComponent (g, true);
+        }
         dirty.clear();
-        owner.paintEntireComponent (g, true);
         ++frames;
     }
     juce::Component& owner;
@@ -198,13 +208,30 @@ int main (int argc, char** argv)
     bank.apply (0);
 #if BENCH_PLUGIN_LIMAILLE
     limaille::View::forced = true; // sans vraie fenêtre, les vues se croiraient cachées
-    bank.apply (5);                // un son où l'onde, le filtre et le LFO bougent sans arrêt
+    bank.apply (5);                // le pire cas : trois ondes, deux filtres, enveloppe et LFO bougent sans arrêt
+    for (const auto* id : { "b_on", "c_on", "f1_on", "f2_on" }) p.change (limaille::indexOf (id), 1);
+    p.change (limaille::indexOf ("b_route"), 1); p.change (limaille::indexOf ("b_table"), 3); p.change (limaille::indexOf ("c_table"), 6);
+    for (const auto* id : { "b_pos", "c_pos", "f1_cut", "f2_cut" }) p.connect (limaille::source::lfo1, limaille::specs()[(size_t) limaille::indexOf (id)].target, 0.4f);
 #endif
     p.prepareToPlay (sr, block);
+    pthread_set_qos_class_self_np (QOS_CLASS_USER_INTERACTIVE, 0); // la priorité du thread d'interface d'un hôte ; sinon macOS ralentit les minuteries
     std::unique_ptr<juce::AudioProcessorEditor> editor (p.createEditor());
     auto* screen = new Screen (*editor);
     editor->setCachedComponentImage (screen);
     editor->setVisible (true);
+#if BENCH_PLUGIN_LIMAILLE
+    {
+        // Coût d'une image sans dépendre des minuteries : son et interface avancent ensemble, sur une minute de musique.
+        auto& window = dynamic_cast<limaille::Editor&> (*editor); juce::AudioBuffer<float> io (channels, block); juce::MidiBuffer midi; auto start = 0; double spent = 0; const int frames = std::getenv ("BENCH_FRAMES") ? std::atoi (std::getenv ("BENCH_FRAMES")) : 1500;
+        for (int f = -30; f < frames; ++f)
+        {
+            for (int i = 0; i < 4; ++i, start += block) { head.ppq = start * 128.0 / (60.0 * sr); addNotes (midi, start); p.processBlock (io, midi); }
+            timespec a {}, b {}; clock_gettime (CLOCK_THREAD_CPUTIME_ID, &a); window.tick(); screen->flush(); clock_gettime (CLOCK_THREAD_CPUTIME_ID, &b);
+            if (f >= 0) spent += (double) (b.tv_sec - a.tv_sec) + 1.0e-9 * (double) (b.tv_nsec - a.tv_nsec);
+        }
+        std::cout << "Interface, tout bouge, image par image : " << juce::String (1000 * spent / frames, 2) << " ms, soit " << juce::String (100 * spent / frames * limaille::Editor::rate, 1) << " % d'un coeur a " << limaille::Editor::rate << " images/s" << std::endl;
+    }
+#endif
     for (const bool playing : { true, false })
     {
         std::atomic<bool> stop { false };
@@ -226,19 +253,24 @@ int main (int argc, char** argv)
         });
         const auto run = [&] (double secondsToRun)
         {
-            const auto end = juce::Time::getMillisecondCounterHiRes() + 1000 * secondsToRun;
+            const auto end = juce::Time::getMillisecondCounterHiRes() + 1000 * secondsToRun; [[maybe_unused]] auto due = 0.0;
             while (juce::Time::getMillisecondCounterHiRes() < end)
             {
                 juce::MessageManager::getInstance()->runDispatchLoopUntil (16);
+#if BENCH_PLUGIN_LIMAILLE
+                // macOS retarde les minuteries d'un programme sans fenêtre : on tient nous-mêmes la cadence de l'interface.
+                if (const auto now = juce::Time::getMillisecondCounterHiRes(); now >= due) { due = juce::jmax (due + 1000.0 / limaille::Editor::rate, now); dynamic_cast<limaille::Editor&> (*editor).tick(); }
+#endif
                 screen->flush();
             }
         };
         run (1);
-        timespec t0 {}; clock_gettime (CLOCK_THREAD_CPUTIME_ID, &t0);
+        const auto cycles0 = gigacycles(); timespec t0 {}; clock_gettime (CLOCK_THREAD_CPUTIME_ID, &t0);
         const auto frames0 = screen->frames;
         constexpr double span = 8;
         run (span);
         timespec t1 {}; clock_gettime (CLOCK_THREAD_CPUTIME_ID, &t1);
+        const auto cycles = gigacycles() - cycles0;
         stop = true; feeder.join();
         const auto spent = (double) (t1.tv_sec - t0.tv_sec) + 1.0e-9 * (double) (t1.tv_nsec - t0.tv_nsec);
         if (folder != juce::File())
@@ -251,7 +283,7 @@ int main (int argc, char** argv)
         }
         std::cout << "Interface " << (playing ? "en lecture : " : "a l'arret  : ") << juce::String (100 * spent / span, 2) << " % d'un coeur, "
                   << juce::String ((double) (screen->frames - frames0) / span, 1) << " images/s, "
-                  << juce::String (1000 * spent / juce::jmax (1.0, (double) (screen->frames - frames0)), 1) << " ms par image" << std::endl;
+                  << juce::String (1000 * spent / juce::jmax (1.0, (double) (screen->frames - frames0)), 1) << " ms par image, " << juce::String (cycles / span, 3) << " milliard de cycles/s son compris" << std::endl;
     }
     return 0;
 }

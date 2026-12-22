@@ -1,21 +1,26 @@
 #pragma once
-#include "Widgets.h"
+#include "Canvas.h"
+#include <optional>
 
 namespace limaille
 {
-/** Affichage animé : « tick » passe 30 fois par seconde au plus et ne redessine que si la clé change. */
+/** Affichage animé : « tick » passe 30 fois par seconde au plus et ne redessine que si la clé change, et seulement la zone qui a bougé.
+    Une vue est opaque : ce qui se trouve dessous n'est pas repeint avec elle. */
 class View : public juce::Component, public juce::SettableTooltipClient
 {
 public:
-    explicit View (Processor& p) : plugin (p) { setOpaque (false); }
-    void tick() { if (! isShowing() && ! forced) return; const auto k = state(); if (k != shown) { shown = k; repaint(); } }
+    explicit View (Processor& p) : plugin (p) { setOpaque (true); }
+    void tick() { if (! isShowing() && ! forced) return; const auto k = state(); if (k != shown) { shown = k; repaint(); } else follow(); }
     static inline bool forced = false; // pour les images hors écran
 protected:
-    void drawBack (juce::Graphics& g) { back.paint (g, getLocalBounds(), 0, [this] (juce::Graphics& b) { shared::style::drawScreen (b, getLocalBounds().toFloat(), palette); }); }
+    void drawBack (juce::Graphics& g) const { g.fillAll (palette.panelTop.interpolatedWith (palette.panel, 0.4f)); shared::style::drawScreen (g, getLocalBounds().toFloat(), palette); }
     virtual juce::int64 state() const = 0;
+    /** Ce qui bouge par-dessus un dessin fixe : à redessiner par petites zones. */
+    virtual void follow() {}
+    void moveMark (juce::Rectangle<float> to) { const auto now = to.getSmallestIntegerContainer(); if (now == mark) return; repaint (mark); repaint (now); mark = now; }
     Processor& plugin;
 private:
-    juce::int64 shown = -1; shared::style::Layer back;
+    juce::int64 shown = -1; juce::Rectangle<int> mark;
 };
 
 /** L'onde lue par un oscillateur, dans un champ de grains de métal qui s'alignent sur elle. */
@@ -29,6 +34,7 @@ public:
     void mouseUp (const juce::MouseEvent&) override { plugin.parameter (oscParam (index, osc::pos)).endChangeGesture(); }
 private:
     juce::int64 state() const override;
+    Canvas canvas; std::vector<float> heights;
     const int index; float start = 0;
 };
 
@@ -41,6 +47,7 @@ public:
 private:
     juce::int64 state() const override;
     float response (float hz) const;
+    Canvas canvas; std::vector<float> heights;
     const int index;
 };
 
@@ -52,6 +59,8 @@ public:
     void paint (juce::Graphics&) override;
 private:
     juce::int64 state() const override;
+    void follow() override;
+    juce::Rectangle<float> level() const;
     void drawCurve (juce::Graphics&) const;
     shared::style::Layer drawing;
     int index = 0;
@@ -72,6 +81,8 @@ public:
     int grid = 8;
 private:
     juce::int64 state() const override;
+    void follow() override;
+    std::optional<juce::Point<float>> runner() const;
     LfoType type() const { return (LfoType) (int) plugin.plain (lfoParam (index, lfo::type)); }
     juce::Rectangle<float> screen() const { return getLocalBounds().toFloat().reduced (8); }
     juce::Point<float> place (float x, float y) const { const auto s = screen(); return { s.getX() + x * s.getWidth(), s.getBottom() - y * s.getHeight() }; }
@@ -80,5 +91,20 @@ private:
     void drawShape (juce::Graphics&, LfoType) const;
     shared::style::Layer drawing; // grille et tracé : seul le point qui court est redessiné
     int index = 0, held = -1, bent = -1; float bentFrom = 0;
+};
+
+/** Niveaux de sortie. Les deux états des segments sont peints d'avance ; seuls les segments qui changent sont recopiés. */
+class LevelView final : public juce::Component
+{
+public:
+    LevelView (shared::style::Peak& l, shared::style::Peak& r) : rows { Row { l }, Row { r } } { setOpaque (true); }
+    void paint (juce::Graphics&) override;
+    void tick();
+private:
+    static constexpr float floorDb = -48; static constexpr int segments = 60;
+    struct Row { shared::style::Peak& source; float level = floorDb, peak = floorDb; int hold = 0, lit = 0, mark = 0; juce::String text { "-inf" }; };
+    juce::Rectangle<int> bars() const { return getLocalBounds().withTrimmedLeft (14).withTrimmedRight (56); }
+    int xOf (int segment) const { return bars().getX() + bars().getWidth() * segment / segments; }
+    std::array<Row, 2> rows; shared::style::Layer dim, lit; int wait = 0;
 };
 }

@@ -78,13 +78,14 @@ public:
     void tick();
     void refreshPreset() { presets.refresh(); }
 
+    static constexpr int rate = 24; // images par seconde, au plus
     static constexpr int pageCount = 4;
     static constexpr const char* pageNames[pageCount] { "Osc", "Mix", "Matrix", "Global" }; // « FX » s'ajoutera ici avec ses effets
 
 private:
     void timerCallback() override { tick(); }
     Processor& plugin; Look look; juce::TooltipWindow tooltips { this, 700 };
-    shared::PresetBar presets; std::array<juce::TextButton, pageCount> tabs; Control volume; shared::style::Meters meters; juce::Label voices;
+    shared::PresetBar presets; std::array<juce::TextButton, pageCount> tabs; Control volume; LevelView meters; juce::Label voices;
     std::array<std::vector<std::unique_ptr<Card>>, pageCount> pages; std::vector<std::unique_ptr<Card>> common;
     juce::MidiKeyboardComponent keys; shared::style::Layer background; int page = -1, shownVoices = -1; juce::int64 matrix = -1;
 

@@ -192,47 +192,49 @@ juce::int64 WaveView::state() const
 
 void WaveView::paint (juce::Graphics& g)
 {
-    const auto area = getLocalBounds().toFloat(); drawBack (g);
+    const auto area = getLocalBounds().toFloat();
     const auto on = plugin.plain (oscParam (index, osc::on)) > 0.5f; const auto t = (int) plugin.plain (oscParam (index, osc::table));
     const auto* table = TableStore::get().ready (t);
-    const auto pos = plugin.display().voices.load() > 0 ? plugin.display().pos[index].load() : plugin.plain (oscParam (index, osc::pos));
+    const auto pos = juce::jlimit (0.0f, 1.0f, plugin.display().voices.load() > 0 ? plugin.display().pos[index].load() : plugin.plain (oscParam (index, osc::pos)));
     const auto inner = area.reduced (6); const auto middle = inner.getCentreY(), tall = inner.getHeight() * 0.43f;
 
-    // L'onde, relue dans une version peu riche : le trait reste net sans crénelage.
-    constexpr int points = 160; std::array<float, points + 1> wave {};
-    if (on && table != nullptr)
+    canvas.paint (g, getLocalBounds(), 0, [this] (juce::Graphics& b) { drawBack (b); }, [&] (Canvas& c)
     {
-        constexpr int level = 6; const auto where = juce::jlimit (0.0f, 1.0f, pos) * (float) (table->frameCount() - 1); const auto f = juce::jmin ((int) where, table->frameCount() - 2);
-        const auto *a = table->frame (level, f), *b = table->frame (level, f + 1); const auto m = where - (float) f; const auto length = table->lengthOf (level);
-        for (int i = 0; i <= points; ++i) { const auto k = i * length / points; wave[(size_t) i] = a[k] + m * (b[k] - a[k]); }
-    }
-
-    // Les grains : près de l'onde ils prennent sa pente et s'éclairent, plus loin ils retombent à l'horizontale.
-    juce::Path faint, medium, bright;
-    constexpr int columns = 34; const auto rows = juce::jmax (4, (int) (inner.getHeight() / 9));
-    const auto dx = inner.getWidth() / (float) columns, dy = inner.getHeight() / (float) rows;
-    for (int c = 0; c < columns; ++c)
-    {
-        const auto x = ((float) c + 0.5f) / (float) columns; const auto i = juce::jlimit (1, points - 1, (int) (x * points));
-        const auto y = middle - tall * wave[(size_t) i]; const auto slope = std::atan2 (-tall * (wave[(size_t) (i + 1)] - wave[(size_t) (i - 1)]), 2 * inner.getWidth() / points);
-        for (int r = 0; r < rows; ++r)
+        // L'onde, relue dans une version peu riche : le trait reste net sans crénelage.
+        const auto count = c.columns(); heights.assign ((size_t) count, middle);
+        if (on && table != nullptr)
         {
-            const auto py = inner.getY() + ((float) r + 0.5f + (c % 2 ? 0.22f : -0.22f)) * dy, away = std::abs (py - y) / (inner.getHeight() * 0.22f), pull = on ? std::exp (-away * away) : 0.0f;
-            const auto angle = slope * pull; const juce::Point<float> at { inner.getX() + x * inner.getWidth(), py }, way { std::cos (angle), std::sin (angle) };
-            const auto half = dx * (0.22f + 0.2f * pull);
-            (pull > 0.6f ? bright : pull > 0.15f ? medium : faint).addLineSegment ({ at - way * half, at + way * half }, 1.0f + 0.5f * pull);
+            constexpr int level = 6; const auto where = pos * (float) (table->frameCount() - 1); const auto f = juce::jmin ((int) where, table->frameCount() - 2);
+            const auto *a = table->frame (level, f), *b = table->frame (level, f + 1); const auto m = where - (float) f, length = (float) table->lengthOf (level);
+            for (int i = 0; i < count; ++i)
+            {
+                const auto k = juce::jlimit (0.0f, length - 0.01f, length * (c.toPoints (i) - inner.getX()) / inner.getWidth()); const auto j = (int) k; const auto x = k - (float) j;
+                const auto read = [&] (const float* w) { return w[j] + x * (w[j + 1] - w[j]); }; heights[(size_t) i] = middle - tall * (read (a) + m * (read (b) - read (a)));
+            }
         }
-    }
-    g.setColour (palette.edge.withAlpha (0.7f)); g.fillPath (faint);
-    g.setColour (palette.edge.interpolatedWith (palette.accent, 0.45f)); g.fillPath (medium);
-    g.setColour (palette.accent.withAlpha (0.8f)); g.fillPath (bright);
-    if (! on) return;
 
-    juce::Path line; for (int i = 0; i <= points; ++i) { const juce::Point<float> p { inner.getX() + inner.getWidth() * (float) i / points, middle - tall * wave[(size_t) i] }; if (i == 0) line.startNewSubPath (p); else line.lineTo (p); }
-    glow (g, line, palette.text.interpolatedWith (palette.accent, 0.35f), 1.6f);
-    // Position dans la table, en bas.
-    g.setColour (palette.seam); g.fillRoundedRectangle (inner.getX(), area.getBottom() - 5, inner.getWidth(), 2, 1);
-    g.setColour (palette.accent); g.fillRoundedRectangle (inner.getX() + (inner.getWidth() - 14) * juce::jlimit (0.0f, 1.0f, pos), area.getBottom() - 6, 14, 4, 2);
+        // Les grains : près de l'onde ils prennent sa pente et s'éclairent, plus loin ils retombent à l'horizontale.
+        constexpr int columns = 34; const auto rows = juce::jmax (4, (int) (inner.getHeight() / 9));
+        const auto dx = inner.getWidth() / (float) columns, dy = inner.getHeight() / (float) rows;
+        const juce::Colour faint = palette.edge.withAlpha (0.7f), medium = palette.edge.interpolatedWith (palette.accent, 0.45f), bright = palette.accent.withAlpha (0.8f);
+        const auto columnOf = [&] (float x) { return heights[(size_t) juce::jlimit (0, count - 1, (int) (x / area.getWidth() * (float) count))]; };
+        for (int k = 0; k < columns; ++k)
+        {
+            const auto x = inner.getX() + ((float) k + 0.5f) * dx, y = columnOf (x), slope = std::atan2 (columnOf (x + 1.5f) - columnOf (x - 1.5f), 3.0f);
+            for (int r = 0; r < rows; ++r)
+            {
+                const auto py = inner.getY() + ((float) r + 0.5f + (k % 2 ? 0.22f : -0.22f)) * dy, away = std::abs (py - y) / (inner.getHeight() * 0.22f), pull = on ? std::exp (-away * away) : 0.0f;
+                const auto half = dx * (0.22f + 0.2f * pull), angle = slope * pull;
+                if (pull < 0.01f) c.grain (x, py, half, 0, 1, faint);
+                else c.grain (x, py, half * std::cos (angle), half * std::sin (angle), 1 + 0.5f * pull, pull > 0.6f ? bright : pull > 0.15f ? medium : faint);
+            }
+        }
+        if (! on) return;
+        c.curve (heights, 1.6f, palette.text.interpolatedWith (palette.accent, 0.35f), 6);
+        // Position dans la table, en bas.
+        c.rect ({ inner.getX(), area.getBottom() - 5, inner.getWidth(), 2 }, palette.seam);
+        c.rect ({ inner.getX() + (inner.getWidth() - 14) * pos, area.getBottom() - 6, 14, 4 }, palette.accent);
+    });
 }
 
 //==============================================================================
@@ -279,33 +281,35 @@ float FilterView::response (float hz) const
 
 void FilterView::paint (juce::Graphics& g)
 {
-    const auto area = getLocalBounds().toFloat(); drawBack (g);
-    const auto on = plugin.plain (filterParam (index, filter::on)) > 0.5f; const auto inner = area.reduced (2);
-    const auto xOf = [&] (float hz) { return inner.getX() + inner.getWidth() * std::log2 (hz / 20) / std::log2 (1000.0f); };
-    g.setColour (palette.seam.withAlpha (0.5f)); for (const auto hz : { 100.0f, 1000.0f, 10000.0f }) g.fillRect (xOf (hz), inner.getY(), 1.0f, inner.getHeight());
-    juce::Path line; const auto steps = juce::jmax (2, (int) inner.getWidth() / 2);
-    for (int i = 0; i <= steps; ++i)
+    const auto on = plugin.plain (filterParam (index, filter::on)) > 0.5f; const auto inner = getLocalBounds().toFloat().reduced (2);
+    canvas.paint (g, getLocalBounds(), 0, [&] (juce::Graphics& b)
     {
-        const auto n = (float) i / (float) steps, db = juce::jlimit (-42.0f, 21.0f, response (20 * std::exp2 (n * std::log2 (1000.0f))));
-        const juce::Point<float> p { inner.getX() + n * inner.getWidth(), inner.getY() + inner.getHeight() * (18 - db) / 58 }; if (i == 0) line.startNewSubPath (p); else line.lineTo (p);
-    }
-    juce::Graphics::ScopedSaveState keep (g); g.reduceClipRegion (getLocalBounds().reduced (2));
-    const auto colour = on ? palette.accent : palette.edge; auto fill = line; fill.lineTo (inner.getBottomRight()); fill.lineTo (inner.getBottomLeft()); fill.closeSubPath();
-    g.setGradientFill (juce::ColourGradient::vertical (colour.withAlpha (0.28f), inner.getY(), colour.withAlpha (0.02f), inner.getBottom())); g.fillPath (fill);
-    if (on) glow (g, line, colour, 1.6f); else { g.setColour (colour); g.strokePath (line, juce::PathStrokeType (1.4f)); }
+        drawBack (b); b.setColour (palette.seam.withAlpha (0.5f));
+        for (const auto hz : { 100.0f, 1000.0f, 10000.0f }) b.fillRect (inner.getX() + inner.getWidth() * std::log2 (hz / 20) / std::log2 (1000.0f), inner.getY(), 1.0f, inner.getHeight());
+    },
+    [&] (Canvas& c)
+    {
+        // Un calcul toutes les quatre colonnes suffit à une courbe aussi lisse ; le peigne, lui, a besoin de toutes.
+        const auto count = c.columns(), step = (int) plugin.plain (filterParam (index, filter::type)) == (int) FilterType::comb ? 1 : 4; heights.assign ((size_t) count, 0);
+        const auto at = [&] (int i) { const auto n = juce::jlimit (0.0f, 1.0f, (c.toPoints (i) - inner.getX()) / inner.getWidth()); return inner.getY() + inner.getHeight() * (18 - juce::jlimit (-42.0f, 21.0f, response (20 * std::exp2 (n * std::log2 (1000.0f))))) / 58; };
+        auto last = at (0);
+        for (int i = 0; i < count; i += step) { const auto next = at (juce::jmin (count - 1, i + step)); for (int k = 0; k < step && i + k < count; ++k) heights[(size_t) (i + k)] = last + (next - last) * (float) k / (float) step; last = next; }
+        const auto colour = on ? palette.accent : palette.edge; c.below (heights, 0.28f, 0.02f, colour); c.curve (heights, on ? 1.6f : 1.0f, colour);
+    });
 }
 
 //==============================================================================
 juce::int64 EnvelopeView::state() const
-{ juce::int64 k = index; for (int i = 0; i < env::count; ++i) k = keyOf (k, plugin.plain (envParam (index, i))); return keyOf (k, juce::roundToInt (plugin.display().env[index].load() * 200)); }
+{ juce::int64 k = index; for (int i = 0; i < env::count; ++i) k = keyOf (k, plugin.plain (envParam (index, i))); return k; }
+
+juce::Rectangle<float> EnvelopeView::level() const
+{ const auto inner = getLocalBounds().toFloat().reduced (8); const auto tall = std::round (inner.getHeight() * plugin.display().env[index].load()); return { (float) getWidth() - 6, inner.getBottom() - tall, 3, tall }; }
+void EnvelopeView::follow() { moveMark (level()); }
 
 void EnvelopeView::paint (juce::Graphics& g)
 {
-    const auto area = getLocalBounds().toFloat();
-    juce::int64 key = index; for (int i = 0; i < env::count; ++i) key = keyOf (key, plugin.plain (envParam (index, i)));
-    drawing.paint (g, getLocalBounds(), key, [&] (juce::Graphics& layer) { drawBack (layer); drawCurve (layer); });
-    const auto now = plugin.display().env[index].load(); const auto inner = area.reduced (8);
-    if (now > 0.002f) { g.setColour (spark); g.fillRoundedRectangle (area.getRight() - 6, inner.getBottom() - inner.getHeight() * now, 3, inner.getHeight() * now, 1.5f); }
+    drawing.paint (g, getLocalBounds(), state(), [&] (juce::Graphics& layer) { drawBack (layer); drawCurve (layer); });
+    g.setColour (spark); g.fillRect (level());
 }
 
 void EnvelopeView::drawCurve (juce::Graphics& g) const
@@ -329,19 +333,26 @@ void EnvelopeView::drawCurve (juce::Graphics& g) const
 juce::int64 LfoView::state() const
 {
     juce::int64 k = index; for (const auto i : { lfo::type, lfo::phase, lfo::mode }) k = keyOf (k, plugin.plain (lfoParam (index, i)));
-    return keyOf (k, plugin.drawings.load(), grid, juce::roundToInt (plugin.display().lfoPhase[index].load() * 300), juce::roundToInt (plugin.display().lfoX[index].load() * 100), juce::roundToInt (plugin.display().lfoY[index].load() * 100));
+    return keyOf (k, plugin.drawings.load(), grid);
 }
 
 static void dot (juce::Graphics& g, juce::Point<float> p, float r, juce::Colour c)
 { g.setColour (c.withAlpha (0.3f)); g.fillEllipse (juce::Rectangle<float> (4 * r, 4 * r).withCentre (p)); g.setColour (c); g.fillEllipse (juce::Rectangle<float> (2 * r, 2 * r).withCentre (p)); }
 
+/** Le point qui court sur le dessin, s'il y en a un. */
+std::optional<juce::Point<float>> LfoView::runner() const
+{
+    const auto& d = plugin.display(); const auto phase = d.lfoPhase[index].load(), x = d.lfoX[index].load(), y = d.lfoY[index].load(); const auto kind = type();
+    if (phase < 0) return {};
+    return kind == LfoType::drawn ? place (phase, x) : kind == LfoType::path ? place (x, y) : place (1, x);
+}
+void LfoView::follow() { const auto p = runner(); moveMark (p ? juce::Rectangle<float> (16, 16).withCentre (*p) : juce::Rectangle<float>()); }
+
 void LfoView::paint (juce::Graphics& g)
 {
     const auto kind = type();
     drawing.paint (g, getLocalBounds(), keyOf (index, (int) kind, grid, plugin.drawings.load()), [&] (juce::Graphics& b) { drawBack (b); drawShape (b, kind); });
-    const auto& d = plugin.display(); const auto phase = d.lfoPhase[index].load(), x = d.lfoX[index].load(), y = d.lfoY[index].load();
-    if (phase < 0) return;
-    dot (g, kind == LfoType::drawn ? place (phase, x) : kind == LfoType::path ? place (x, y) : place (1, x), 3.5f, spark);
+    if (const auto p = runner()) dot (g, *p, 3.5f, spark);
 }
 
 void LfoView::drawShape (juce::Graphics& g, LfoType kind) const
@@ -443,6 +454,48 @@ void LfoView::mouseDoubleClick (const juce::MouseEvent& e)
             p.points.insert (p.points.begin() + (int) best + 1, { at.x, at.y });
         }
         plugin.setPath (index, p);
+    }
+}
+
+//==============================================================================
+void LevelView::paint (juce::Graphics& g)
+{
+    const auto draw = [this] (bool on)
+    {
+        return [this, on] (juce::Graphics& b)
+        {
+            // Le fond du bandeau, repris au même endroit de son dégradé : la vue est opaque et rien n'est repeint dessous.
+            const auto top = 12.0f - (float) getY(); b.setGradientFill (juce::ColourGradient::vertical (palette.panelTop, top, palette.panel, top + shared::style::headerHeight)); b.fillAll();
+            for (int i = 0; i < 2; ++i) for (int s = 0; s < segments; ++s)
+            {
+                b.setColour (on ? palette.accent.withMultipliedAlpha (0.55f + 0.45f * (float) s / segments) : palette.seam.withAlpha (0.45f));
+                b.fillRoundedRectangle ((float) xOf (s), (float) (i * getHeight() / 2) + 1, (float) (xOf (s + 1) - xOf (s)) - 1.5f, (float) getHeight() / 2 - 3, 1);
+            }
+        };
+    };
+    for (int i = 0; i < 2; ++i)
+    {
+        auto& r = rows[(size_t) i]; const auto y = i * getHeight() / 2, h = getHeight() / 2; const auto split = xOf (r.lit);
+        { juce::Graphics::ScopedSaveState keep (g); if (g.reduceClipRegion (0, y, split, h)) lit.paint (g, getLocalBounds(), 1, draw (true)); }
+        { juce::Graphics::ScopedSaveState keep (g); if (g.reduceClipRegion (split, y, getWidth() - split, h)) dim.paint (g, getLocalBounds(), 0, draw (false)); }
+        if (r.mark > 0) { g.setColour (palette.text); g.fillRect (xOf (r.mark) - 2, y, 2, h - 1); }
+        if (const juce::Rectangle<int> t (0, y, 12, h); g.clipRegionIntersects (t)) { g.setColour (palette.soft); g.setFont (font (11.0f)); g.drawText (i == 0 ? "L" : "R", t, juce::Justification::centredLeft); }
+        if (const juce::Rectangle<int> t (getWidth() - 54, y, 54, h); g.clipRegionIntersects (t)) { g.setColour (palette.text); g.setFont (font (11.0f)); g.drawText (r.text, t, juce::Justification::centredRight); }
+    }
+}
+
+void LevelView::tick()
+{
+    const auto write = --wait <= 0; if (write) wait = 6; // les chiffres ne changent que cinq fois par seconde : au-delà ils sont illisibles
+    for (int i = 0; i < 2; ++i)
+    {
+        auto& r = rows[(size_t) i]; const auto y = i * getHeight() / 2, h = getHeight() / 2;
+        const auto db = juce::Decibels::gainToDecibels (r.source.take(), floorDb); r.level = juce::jmax (db, r.level - 1.2f);
+        if (db >= r.peak) { r.peak = db; r.hold = 45; } else if (--r.hold < 0) r.peak = juce::jmax (floorDb, r.peak - 0.8f);
+        const auto place = [] (float v) { return juce::jlimit (0, segments, juce::roundToInt (segments * (1 - v / floorDb))); };
+        const auto change = [&] (int& held, int now) { if (now == held) return; const auto a = xOf (juce::jmin (held, now)) - 2, b = xOf (juce::jmax (held, now)) + 1; held = now; repaint (a, y, b - a, h); };
+        change (r.lit, place (r.level)); change (r.mark, place (r.peak));
+        if (write) { const auto t = r.peak <= floorDb ? juce::String ("-inf") : juce::String (r.peak, 1) + " dB"; if (t != r.text) { r.text = t; repaint (getWidth() - 54, y, 54, h); } }
     }
 }
 }

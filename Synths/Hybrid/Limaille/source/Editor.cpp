@@ -207,7 +207,7 @@ static juce::Path emblem()
     return p;
 }
 
-Editor::Editor (Processor& p) : AudioProcessorEditor (p), plugin (p), presets (p.state, factoryPresets()), volume (p, globalAt + global::volume, "Volume", Control::Kind::bar), meters (p.peakLeft, p.peakRight, palette, "L", "R"), keys (p.keyboard, juce::MidiKeyboardComponent::horizontalKeyboard)
+Editor::Editor (Processor& p) : AudioProcessorEditor (p), plugin (p), presets (p.state, factoryPresets()), volume (p, globalAt + global::volume, "Volume", Control::Kind::bar), meters (p.peakLeft, p.peakRight), keys (p.keyboard, juce::MidiKeyboardComponent::horizontalKeyboard)
 {
     setLookAndFeel (&look); setWantsKeyboardFocus (false);
     addAndMakeVisible (presets); addAndMakeVisible (volume); addAndMakeVisible (meters); addAndMakeVisible (voices);
@@ -220,7 +220,7 @@ Editor::Editor (Processor& p) : AudioProcessorEditor (p), plugin (p), presets (p
     for (auto [id, c] : std::initializer_list<std::pair<int, juce::Colour>> { { K::whiteNoteColourId, juce::Colour (0xffc9d1d9) }, { K::blackNoteColourId, juce::Colour (0xff1b2026) }, { K::keySeparatorLineColourId, palette.edge }, { K::mouseOverKeyOverlayColourId, palette.accent.withAlpha (0.4f) },
                                                                                  { K::keyDownOverlayColourId, palette.accent }, { K::textLabelColourId, palette.panel }, { K::shadowColourId, juce::Colours::transparentBlack }, { K::upDownButtonBackgroundColourId, palette.panel }, { K::upDownButtonArrowColourId, palette.soft } }) keys.setColour (id, c);
     keys.setAvailableRange (24, 108); keys.setScrollButtonsVisible (false); keys.setOctaveForMiddleC (3); addAndMakeVisible (keys);
-    setSize (1320, 848); show (0); startTimerHz (30);
+    setSize (1320, 848); show (0); startTimerHz (rate);
 }
 Editor::~Editor() { setLookAndFeel (nullptr); }
 
@@ -252,6 +252,7 @@ void Editor::tick()
     const auto changed = now != matrix; matrix = now;
     if (page >= 0) for (auto& c : pages[(size_t) page]) c->tick (changed);
     for (auto& c : common) c->tick (changed);
+    meters.tick();
     if (const auto n = plugin.display().voices.load(); n != shownVoices) { shownVoices = n; voices.setText (juce::String (n) + (n == 1 ? " voice" : " voices"), juce::dontSendNotification); }
 }
 
