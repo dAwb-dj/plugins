@@ -242,15 +242,15 @@ void Processor::adopt()
 {
     for (int o = 0; o < oscCount; ++o)
     {
-        if (! adopting[(size_t) o] || sources.busy (o)) continue;
-        adopting[(size_t) o] = false; const auto m = sources.hold (o); if (m == nullptr || engineOf (o) == Kind::wavetable) continue;
+        auto& waited = adopting[(size_t) o]; if (waited.isEmpty()) continue; if (waited != soundOf (o)) { waited.clear(); continue; } if (sources.busy (o)) continue;
+        waited.clear(); const auto m = sources.hold (o); if (m == nullptr || engineOf (o) == Kind::wavetable) continue;
         const auto put = [&] (int k, float v) { change (srcParam (o, k), v); }; put (src::start, 0); put (src::end, 1); put (src::loopStart, m->loopStart); put (src::loopEnd, m->loopEnd); put (src::root, std::round (m->root));
         if (engineOf (o) == Kind::sample) { put (src::loop, m->hasLoop ? 1.0f : 0.0f); put (src::fade, m->hasLoop ? 0.0f : 0.1f); } else if (engineOf (o) != Kind::multisample) put (src::loop, 1);
     }
 }
 
 //==============================================================================
-void Processor::setSound (int o, const juce::String& r) { change (oscParam (o, osc::on), 1); state.state.setProperty (key ("sample", o), r, nullptr); adopting[(size_t) o] = true; }
+void Processor::setSound (int o, const juce::String& r) { change (oscParam (o, osc::on), 1); state.state.setProperty (key ("sample", o), r, nullptr); adopting[(size_t) o] = r; }
 void Processor::setWave (int o, const juce::String& r) { if (r.isEmpty()) state.state.removeProperty (key ("wave", o), nullptr); else state.state.setProperty (key ("wave", o), r, nullptr); }
 
 void Processor::openFile (int o, const juce::File& f, bool asTable)
@@ -266,7 +266,7 @@ void Processor::setEngine (int o, Kind k)
     if (engineOf (o) == k) return;
     change (srcParam (o, src::kind), (float) (int) k); if (k == Kind::wavetable) return;
     const auto now = soundOf (o); const auto index = now.startsWith ("factory:") ? soundNamed (now.substring (8).toStdString()) : -1; const auto instrument = index >= 0 ? factorySounds[index].instrument : now.endsWithIgnoreCase (".sfz");
-    if (now.isEmpty() || (k == Kind::multisample) != instrument) setSound (o, k == Kind::multisample ? "factory:Hammered Rods" : k == Kind::sample ? "factory:Struck Tin" : "factory:Glass Choir"); else adopting[(size_t) o] = true;
+    if (now.isEmpty() || (k == Kind::multisample) != instrument) setSound (o, k == Kind::multisample ? "factory:Hammered Rods" : k == Kind::sample ? "factory:Struck Tin" : "factory:Glass Choir"); else adopting[(size_t) o] = now;
 }
 
 juce::String Processor::nameOfSound (int o) const

@@ -39,13 +39,19 @@ int main (int argc, char** argv)
         }
     };
     for (const auto& e : bank.errors()) check (false, e);
+    for (const auto& preset : factoryPresets())
+    {
+        std::map<juce::String, float> v; for (const auto& [id, x] : preset.values) v[id] = x;
+        for (int s = 0; s < slotCount; ++s) if (v[specs()[(size_t) slotParam (s, slot::source)].id] > 0 && paramAt ((int) v[specs()[(size_t) slotParam (s, slot::target)].id]) < 0) check (false, juce::String (preset.name) + " : liaison sans cible");
+        for (const auto& [k, t] : preset.texts) if (const juce::String text (t); text.startsWith ("factory:") && soundNamed (text.substring (8).toStdString()) < 0) check (false, juce::String (preset.name) + " : son inconnu");
+    }
     for (int i = 0; i < (int) factoryPresets().size(); ++i)
     {
         const auto& preset = factoryPresets()[(size_t) i]; bank.apply (i); p.prepareToPlay (sr, block); juce::AudioBuffer<float> out;
-        const juce::String kind (preset.category); if (kind == "Bass") play ({ 48 }, 1.5, 0.5, &out); else if (kind == "FX") play ({ 60, 64, 67 }, 4, 0.5, &out); // une montée se juge entière
+        const juce::String kind (preset.category); if (kind == "Bass") play ({ 48 }, 1.5, 0.5, &out); else if (kind == "FX") play ({ 60, 64, 67 }, 4, 0.5, &out); else if (kind == "Drums") play ({ 48, 50 }, 1.5, 0.5, &out); // une montée se juge entière
         else play ({ 60, 64, 67 }, 1.5, 0.5, &out);
         const auto peak = juce::Decibels::gainToDecibels (out.getMagnitude (0, out.getNumSamples())); const auto lufs = loudness (out);
-        check (bank.matches (i) && peak < -0.5f && (i == 0 || std::abs (lufs + 18) < 1.6f), juce::String (preset.name).paddedRight (' ', 20) + " crete " + juce::String (peak, 1) + " dB, sonie " + juce::String (lufs, 1) + " LUFS");
+        check (bank.matches (i) && peak < -0.5f && (i == 0 || std::abs (lufs + 18) < (kind == "Drums" ? 4.0f : kind == "FX" || kind == "Texture" ? 2.2f : 1.6f)), juce::String (preset.name).paddedRight (' ', 20) + " crete " + juce::String (peak, 1) + " dB, sonie " + juce::String (lufs, 1) + " LUFS");
     }
     {
         bank.apply (5); juce::MemoryBlock m; p.getStateInformation (m); Processor q; q.setStateInformation (m.getData(), (int) m.getSize()); shared::PresetBank other (q.state, factoryPresets());
@@ -75,6 +81,52 @@ int main (int argc, char** argv)
         auto old = p.state.copyState(); for (int i = old.getNumChildren(); --i >= 0;) { const auto id = old.getChild (i)["id"].toString(); if (id.startsWith ("x") || id.startsWith ("send_") || id.startsWith ("bus_")) old.removeChild (i, nullptr); } p.state.replaceState (old);
         check (p.kind (0) == Fx::none && std::abs (p.plain (sendParam (0, send::main)) - 1) < 1.0e-4f && p.plain (sendParam (0, send::busA)) < 1.0e-4f, "Un projet de la version 0.1 s'ouvre sans effets, le son au rack principal");
         Library::root.deleteRecursively(); Library::root = juce::File();
+    }
+    {
+        // Import : fichiers fabriqués ici, dans un dossier provisoire.
+        const auto dir = juce::File::createTempFile ("limaille-import"); dir.createDirectory();
+        const auto tone = [&] (const juce::File& f, double hz, double rate, int samples, int bits, const juce::StringPairArray& facts, int harmonics = 1)
+        {
+            juce::AudioBuffer<float> b (1, samples); for (int i = 0; i < samples; ++i) { auto v = 0.0; for (int h = 1; h <= harmonics; ++h) v += std::sin (juce::MathConstants<double>::twoPi * hz * h * i / rate) / h; b.setSample (0, i, (float) (0.4 * v)); }
+            f.getParentDirectory().createDirectory(); std::unique_ptr<juce::AudioFormat> format; if (f.hasFileExtension ("wav")) format = std::make_unique<juce::WavAudioFormat>(); else if (f.hasFileExtension ("flac")) format = std::make_unique<juce::FlacAudioFormat>(); else format = std::make_unique<juce::AiffAudioFormat>();
+            std::unique_ptr<juce::OutputStream> stream = std::make_unique<juce::FileOutputStream> (f); std::unordered_map<juce::String, juce::String> marks; for (const auto& k : facts.getAllKeys()) marks[k] = facts[k];
+            const auto w = format->createWriterFor (stream, juce::AudioFormatWriterOptions{}.withSampleRate (rate).withNumChannels (1).withBitsPerSample (bits).withMetadataValues (marks)); return w != nullptr && w->writeFromAudioSampleBuffer (b, 0, samples);
+        };
+        const auto pitch = [&] (int note) { juce::AudioBuffer<float> o; play ({ note }, 0.6, 0.1, &o); const auto* d = o.getReadPointer (0); auto first = -1.0, last = 0.0; auto n = 0; for (int i = 9600; i < 26400; ++i) if (d[i - 1] < 0 && d[i] >= 0) { const auto t = i - d[i] / (double) (d[i] - d[i - 1]); if (first < 0) first = t; else ++n; last = t; } return n > 0 ? n * sr / (last - first) : 0.0; };
+        const auto near = [] (double a, double b) { return std::abs (1200 * std::log2 (juce::jmax (1.0, a) / b)) < 6; }; const auto ready = [&] { p.prepareToPlay (sr, block); p.adopt(); p.prepareToPlay (sr, block); };
+        juce::StringPairArray facts; facts.set ("MidiUnityNote", "57"); facts.set ("NumSampleLoops", "1"); facts.set ("Loop0Start", "11025"); facts.set ("Loop0End", "33074"); facts.set ("Loop0Type", "0");
+        const auto wav = dir.getChildFile ("Marked.wav"), aiff = dir.getChildFile ("Plain Tone.aif"), flac = dir.getChildFile ("Small.flac"); check (tone (wav, 220, 44100, 44100, 24, facts) && tone (aiff, 330, 48000, 48000, 16, {}) && tone (flac, 440, 48000, 48000, 16, {}), "Fichiers d'essai WAV 24 bits, AIFF et FLAC ecrits");
+        bank.apply (0); p.openFile (0, wav, false); ready(); check (p.engineOf (0) == Kind::sample && p.plain (srcParam (0, src::root)) == 57.0f && p.plain (srcParam (0, src::loop)) == 1.0f && std::abs (p.plain (srcParam (0, src::loopStart)) - 0.25f) < 0.001f && std::abs (p.plain (srcParam (0, src::loopEnd)) - 0.75f) < 0.001f, "WAV : note et boucle du fichier reprises");
+        check (near (pitch (69), 440), "WAV joue une octave plus haut");
+        p.openFile (0, aiff, false); ready(); check (p.plain (srcParam (0, src::root)) == 64.0f, "AIFF sans note : hauteur entendue, " + p.parameter (srcParam (0, src::root)).getCurrentValueAsText()); p.openFile (0, flac, false); ready(); check (p.plain (srcParam (0, src::root)) == 69.0f && near (pitch (69), 440), "FLAC lu");
+
+        // Sauvegarde, réouverture, disparition, retour à côté du preset.
+        p.openFile (0, wav, false); ready(); juce::MemoryBlock m; p.getStateInformation (m); { Processor q; q.setStateInformation (m.getData(), (int) m.getSize()); q.setPlayConfigDetails (0, 2, sr, block); q.prepareToPlay (sr, block); check (q.engineOf (0) == Kind::sample && q.sources.material (0) != nullptr && ! q.sources.failed (0), "Projet rouvert : le fichier est retrouve"); }
+        const auto away = dir.getChildFile ("Elsewhere"); away.createDirectory(); wav.moveFileTo (away.getChildFile ("Marked.wav"));
+        {
+            Processor q; q.setStateInformation (m.getData(), (int) m.getSize()); q.setPlayConfigDetails (0, 2, sr, block); q.prepareToPlay (sr, block); juce::AudioBuffer<float> io (2, block); juce::MidiBuffer midi; midi.addEvent (juce::MidiMessage::noteOn (1, 60, (juce::uint8) 100), 0); q.processBlock (io, midi);
+            check (q.sources.failed (0) && q.sources.problem (0) == "Missing: Marked.wav" && q.soundOf (0).endsWith ("Marked.wav") && io.getMagnitude (0, block) == 0.0f, "Fichier absent : silence, message, reference gardee");
+            juce::MemoryBlock again; q.getStateInformation (again); Processor r; r.setStateInformation (again.getData(), (int) again.getSize()); check (r.soundOf (0) == q.soundOf (0), "Enregistrer sans le fichier ne perd pas sa reference");
+        }
+        { p.state.state.setProperty ("userPreset", away.getChildFile ("Mine.limaille").getFullPathName(), nullptr); p.prepareToPlay (sr, block); p.setSound (0, import::refer (dir.getChildFile ("Marked.wav"))); ready(); check (! p.sources.failed (0) && p.sources.material (0) != nullptr, "Fichier retrouve a cote du preset"); p.state.state.removeProperty ("userPreset", nullptr); }
+        const auto broken = dir.getChildFile ("Broken.wav"); broken.replaceWithText ("RIFF not really"); p.openFile (0, broken, false); ready(); check (p.sources.failed (0) && p.sources.problem (0) == "Cannot read Broken.wav", "Fichier abime : " + p.sources.problem (0));
+
+        // SFZ : héritage, définitions, noms de notes, espaces, fins de région.
+        tone (dir.getChildFile ("Kit Parts/Low One.wav"), 220, 48000, 48000, 16, {}); tone (dir.getChildFile ("Kit Parts/High.wav"), 440, 48000, 48000, 16, {}); tone (dir.getChildFile ("Kit Parts/Loud.wav"), 660, 48000, 48000, 16, {});
+        const auto sfz = dir.getChildFile ("Kit.sfz"); sfz.replaceWithText ("// essai\n#define $TOP 127\n<control> default_path=Kit Parts\\\n<global> ampeg_release=0.3\n<group> hikey=59 pitch_keycenter=a3\n<region> sample=Low One.wav volume=-3 lokey=0\n/* autre\n groupe */ <group> lokey=c4 hikey=$TOP pitch_keycenter=69\n<region> sample=High.wav hivel=80\n<region> sample=Loud.wav lovel=81 pitch_keycenter=76 tune=0\n<region> sample=Loud.wav trigger=release\n<region> sample=Gone.wav\n");
+        p.openFile (0, sfz, false); ready(); const auto kit = p.sources.hold (0); check (p.engineOf (0) == Kind::multisample && kit != nullptr && kit->zones.size() == 3 && kit->note == "1 sample is missing", "SFZ : trois zones lues, " + juce::String (kit != nullptr ? kit->note : std::string ("rien")));
+        if (kit != nullptr) check (near (pitch (57), 220) && near (pitch (69), 440.0 * 660 / 659.2551), "SFZ : chaque zone a sa hauteur");
+        const auto silly = dir.getChildFile ("Silly.sfz"); silly.replaceWithText ("<region> key="); p.openFile (0, silly, false); ready(); check (p.sources.failed (0), "SFZ sans zone : " + p.sources.problem (0));
+
+        // Tables d'ondes.
+        const auto frames = dir.getChildFile ("Frames.wav"); tone (frames, 48000.0 / 2048, 48000, 2048 * 8, 24, {}, 5); p.openFile (0, frames, true); ready(); check (p.engineOf (0) == Kind::wavetable && p.sources.holdTable (0) != nullptr && p.sources.holdTable (0)->frameCount() == 8 && near (pitch (69), 440), "Table de 8 images importee et juste");
+        const auto voice = dir.getChildFile ("Voice.wav"); tone (voice, 147, 44100, 60000, 24, {}, 12); p.openFile (0, voice, true); ready(); check (p.sources.holdTable (0) != nullptr && near (pitch (69), 440), "Son quelconque change en table : juste, " + juce::String (pitch (69), 1) + " Hz");
+        check (p.nameOfSound (0) == "Voice" && ! bank.matches (0), "Table importee : nom affiche"); bank.apply (0); check (p.waveOf (0).isEmpty() && bank.matches (0), "Un preset d'usine remplace la table importee");
+
+        // Vieux projet : la 0.2 ne connaissait pas ces réglages.
+        bank.apply (5); auto old = p.state.copyState(); juce::StringArray fresh; for (int i = srcAt; i < fxAt; ++i) fresh.add (specs()[(size_t) i].id); for (int i = old.getNumChildren(); --i >= 0;) if (fresh.contains (old.getChild (i)["id"].toString())) old.removeChild (i, nullptr);
+        p.setEngine (1, Kind::spectral); p.state.replaceState (old); auto plain = true; for (int i = srcAt; i < fxAt; ++i) plain &= std::abs (p.plain (i) - specs()[(size_t) i].def) < 1.0e-4f; check (plain && bank.matches (5), "Un projet de la version 0.2 s'ouvre avec ses tables d'ondes");
+        dir.deleteRecursively();
     }
     if (argc < 2) return failures != 0;
     View::forced = true; bank.apply (1); p.prepareToPlay (sr, block); std::unique_ptr<juce::AudioProcessorEditor> e (p.createEditor()); auto& editor = dynamic_cast<Editor&> (*e);

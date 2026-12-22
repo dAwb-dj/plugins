@@ -22,6 +22,16 @@ public:
         ++next; return *this;
     }
     Sound& draw (int lfoNumber, const char* shape) { static constexpr const char* keys[] { "lfo1", "lfo2", "lfo3", "lfo4" }; made.texts.emplace_back (keys[lfoNumber - 1], shape); return *this; }
+    /** Le son d'usine d'un oscillateur (0 à 2) et sa note d'origine. */
+    Sound& sound (int o, Kind kind, const char* name, float root = 60)
+    {
+        static constexpr const char* keys[] { "sample1", "sample2", "sample3" }; made.texts.emplace_back (keys[o], name);
+        made.values.emplace_back (specs()[(size_t) srcParam (o, src::kind)].id.c_str(), (float) (int) kind); made.values.emplace_back (specs()[(size_t) srcParam (o, src::root)].id.c_str(), root); return *this;
+    }
+    /** Courbe du filtre spectral, de 20 Hz à 20 kHz. */
+    Sound& sieve (int o, const char* shape) { static constexpr const char* keys[] { "sieve1", "sieve2", "sieve3" }; made.texts.emplace_back (keys[o], shape); return *this; }
+    /** Sans fichier de l'utilisateur : ces propriétés vides disent à la banque de les effacer en passant d'un preset à l'autre. */
+    Sound& bare() { for (const auto* k : { "wave1", "wave2", "wave3", "sample1", "sample2", "sample3", "sieve1", "sieve2", "sieve3" }) made.texts.emplace_back (k, ""); return *this; }
     /** Nomme une macro. Les quatre premières suffisent aux sons d'usine. */
     Sound& macro (int number, const char* title, float value = 0)
     {
@@ -54,7 +64,7 @@ inline const shared::PresetList& factoryPresets()
     constexpr float sync = 1, bendIn = 3, squeeze = 5, fold = 9, fm = 10, pd = 11, ring = 13;
     static const shared::PresetList all
     {
-        Sound ("Start", "Clean Slate"),
+        Sound ("Start", "Clean Slate").bare(),
         Sound ("Start", "Four Macros").set ({ { "volume", -5 }, { "a_pos", 0.62f }, { "a_uni", 5 }, { "a_detune", 14 }, { "f1_on", 1 }, { "f1_cut", 900 }, { "f1_res", 0.15f }, { "e1_release", 0.25f } })
             .link (m1, "f1_cut", 0.4f).link (m2, "a_detune", 0.35f).link (m3, "a_pos", 0.3f).link (macro1 + 3, "f1_drive", 0.8f)
             .macro (1, "Open", 0.3f).macro (2, "Spread").macro (3, "Shape").macro (4, "Dirt")
@@ -125,6 +135,9 @@ inline const shared::PresetList& factoryPresets()
         Sound ("Pluck", "Copper Pizzicato").set ({ { "a_pos", 0.4f }, { "a_uni", 4 }, { "a_detune", 14 }, { "noise_on", 1 }, { "noise_level", 0 }, { "e1_decay", 0.2f }, { "e1_sustain", 0 }, { "e1_release", 0.15f }, { "e2_decay", 0.02f }, { "e3_decay", 0.1f }, { "f1_on", 1 }, { "f1_type", low24 }, { "f1_cut", 700 }, { "f1_key", 0.5f }, { "volume", 10 } })
             .link (env2, "noise_level", 0.5f).link (env1 + 2, "f1_cut", 0.35f).link (m1, "f1_cut", 0.3f).macro (1, "Open")
             .fx (Fx::compressor, { { "Threshold", -24.0f }, { "Ratio", 3.0f }, { "Attack", 0.02f } }, -1.0f, -1, 0.0f, 0).fx (Fx::reverb, { { "Size", 0.8f }, { "Decay", 1.3f } }, 0.24f, 2, 0.0f, 0),
+        Sound ("Pluck", "Wire Harp").set ({ { "a_uni", 2 }, { "a_detune", 6 }, { "b_on", 1 }, { "b_oct", 1 }, { "b_level", 0.3f }, { "e1_release", 1.4f }, { "f1_on", 1 }, { "f1_cut", 2600 }, { "f1_key", 0.6f }, { "volume", 9.5f } })
+            .sound (0, Kind::sample, "factory:Plucked Wire", 48).sound (1, Kind::sample, "factory:Struck Tin").link (velocity, "f1_cut", 0.2f).link (m1, "b_level", 0.6f).macro (1, "Tin")
+            .fx (Fx::delay, { { "Left", d8 }, { "Feedback", 0.35f }, { "Low Cut", 300.0f } }, 0.16f, 1, 0.0f, 0).fx (Fx::reverb, { { "Decay", 2.4f } }, 0.2f, 1, 0.0f, 0),
 
         Sound ("Chords", "Wide Weld").set ({ { "a_pos", 0.667f }, { "a_uni", 7 }, { "a_detune", 24 }, { "a_spread", 1 }, { "b_on", 1 }, { "b_pos", 1 }, { "b_level", 0.25f }, { "b_uni", 2 }, { "c_on", 1 }, { "c_pos", 0.667f }, { "c_oct", 1 }, { "c_uni", 5 }, { "c_level", 0.3f }, { "f1_on", 1 }, { "f1_cut", 7000 }, { "f1_res", 0.05f }, { "e1_release", 0.25f }, { "volume", -2 } })
             .link (m1, "f1_cut", -0.45f).link (m2, "x1_mix", 0.4f).macro (1, "Close").macro (2, "Crush")
@@ -148,6 +161,15 @@ inline const shared::PresetList& factoryPresets()
         Sound ("Keys", "Radio Ore").set ({ { "a_pos", 0.2f }, { "a_uni", 2 }, { "a_detune", 7 }, { "b_on", 1 }, { "b_pos", 0 }, { "b_oct", 1 }, { "b_level", 0.3f }, { "noise_on", 1 }, { "noise_type", 3 }, { "noise_level", 0.05f }, { "e1_decay", 1.5f }, { "e1_sustain", 0.2f }, { "e1_release", 0.25f }, { "drift", 0.6f }, { "l1_sync", 0 }, { "l1_rate", 0.7f }, { "volume", -5.5f } })
             .link (lfo1, "a_fine", 0.05f, true).link (lfo1, "b_fine", 0.05f, true).link (m1, "x1_mix", 0.5f).macro (1, "Broken")
             .fx (Fx::distortion, { { "Drive", 6.0f }, { "Grain", 0.55f } }, 0.25f, 7, 0.0f, 0).fx (Fx::filter, { { "Cutoff", 3200.0f }, { "Reso", 0.1f } }, -1.0f, -1, 0.0f, 0).fx (Fx::delay, { { "Left", n8 }, { "Right", n8 }, { "Wobble", 0.4f } }, 0.16f, 2, 0.0f, 0).fx (Fx::reverb, { { "Decay", 1.1f } }, 0.14f, 2, 0.0f, 0),
+        Sound ("Keys", "Rod Piano").set ({ { "e1_release", 0.5f }, { "velocity", 0.8f }, { "f1_on", 1 }, { "f1_cut", 7000 }, { "f1_key", 0.4f }, { "volume", 7 } })
+            .sound (0, Kind::multisample, "factory:Hammered Rods").link (velocity, "f1_cut", 0.15f).link (m1, "f1_cut", -0.4f).macro (1, "Felt")
+            .fx (Fx::chorus, { { "Depth", 0.25f } }, 0.18f, 0, 0.0f, 0).fx (Fx::reverb, { { "Decay", 1.8f }, { "Low Cut", 200.0f } }, 0.16f, 0, 0.0f, 0),
+        Sound ("Keys", "Pipe Breath").set ({ { "b_on", 1 }, { "b_oct", 1 }, { "b_level", 0.3f }, { "e1_attack", 0.05f }, { "e1_release", 0.35f }, { "l1_sync", 0 }, { "l1_rate", 5.2f }, { "volume", 0.5f } })
+            .sound (0, Kind::multisample, "factory:Breathing Pipes").sound (1, Kind::multisample, "factory:Breathing Pipes").link (lfo1, "a_level", -0.25f, false, wheel).link (m1, "b_level", 0.5f).macro (1, "Upper Rank")
+            .fx (Fx::reverb, { { "Size", 0.7f }, { "Decay", 3.2f }, { "Low Cut", 180.0f } }, 0.26f, 0, 0.0f, 0),
+        Sound ("Keys", "Tin Carillon").set ({ { "a_uni", 2 }, { "a_detune", 5 }, { "b_on", 1 }, { "b_semi", 7 }, { "b_oct", 1 }, { "b_level", 0.18f }, { "b_warp1", ring }, { "b_amt1", 0.3f }, { "b_from", 0 }, { "e1_release", 2.5f }, { "volume", 1.5f } })
+            .sound (0, Kind::sample, "factory:Struck Tin").sound (1, Kind::sample, "factory:Struck Tin").link (velocity, "b_level", 0.2f).link (m1, "b_amt1", 0.7f).macro (1, "Alloy")
+            .fx (Fx::reverb, { { "Size", 0.8f }, { "Decay", 4.5f }, { "Low Cut", 250.0f } }, 0.3f, 1, 0.0f, 0),
 
         Sound ("Pad", "Magnetic North").set ({ { "a_table", table::dustCloud }, { "a_pos", 0.2f }, { "a_uni", 7 }, { "a_detune", 16 }, { "a_pos_spread", 0.35f }, { "b_on", 1 }, { "b_pos", 0.6f }, { "b_oct", -1 }, { "b_uni", 5 }, { "b_detune", 14 }, { "b_level", 0.55f }, { "e1_attack", 0.9f }, { "e1_release", 1.8f }, { "f1_on", 1 }, { "f1_cut", 1400 }, { "f1_split", 5 }, { "l1_type", 1 }, { "l1_sync", 0 }, { "l1_rate", 0.11f }, { "drift", 0.4f }, { "volume", -1 } })
             .link (lfo1, "a_pos", 0.5f).link (lfoY1, "f1_cut", 0.18f, true).link (m1, "f1_cut", 0.35f).macro (1, "Brighter")
@@ -164,6 +186,18 @@ inline const shared::PresetList& factoryPresets()
         Sound ("Pad", "Cold Aurora").set ({ { "a_table", table::dustCloud }, { "a_pos", 0.6f }, { "a_oct", 1 }, { "a_uni", 5 }, { "a_detune", 12 }, { "b_on", 1 }, { "b_pos", 0.15f }, { "b_uni", 2 }, { "b_level", 0.6f }, { "noise_on", 1 }, { "noise_type", 1 }, { "noise_level", 0.12f }, { "e1_attack", 1.6f }, { "e1_release", 3 }, { "l1_type", 1 }, { "l1_sync", 0 }, { "l1_rate", 0.05f }, { "f1_on", 1 }, { "f1_cut", 3000 }, { "volume", -2.5f } })
             .link (lfo1, "a_pos", 0.4f, true).link (lfoY1, "x1_mix", 0.3f).link (m1, "x3_mix", 0.4f).macro (1, "Distance")
             .fx (Fx::shifter, { { "Shift", 3.0f }, { "Fine", 0.0f } }, 0.15f, 1, 0.0f, 0).fx (Fx::delay, { { "Left", bar }, { "Feedback", 0.5f }, { "Low Cut", 400.0f }, { "High Cut", 5000.0f } }, 0.2f, 1, 0.0f, 0).fx (Fx::reverb, { { "Size", 0.8f }, { "Decay", 9.0f }, { "Low Cut", 250.0f } }, 0.45f, 3, 0.0f, 0),
+        Sound ("Pad", "Frosted Choir").set ({ { "a_loop", 1 }, { "a_speed", 0.25f }, { "a_grains", 40 }, { "a_size", 0.22f }, { "a_spray", 0.35f }, { "a_pitch_spray", 7 }, { "a_pan_spray", 0.8f }, { "b_on", 1 }, { "b_loop", 1 }, { "b_oct", 1 }, { "b_grains", 16 }, { "b_size", 0.3f }, { "b_spray", 0.5f }, { "b_window", 3 }, { "b_level", 0.35f }, { "f1_on", 1 }, { "f1_cut", 5000 }, { "e1_attack", 0.9f }, { "e1_release", 2.4f }, { "volume", 2 } })
+            .sound (0, Kind::granular, "factory:Glass Choir").sound (1, Kind::granular, "factory:Glass Choir").link (m1, "f1_cut", -0.35f).link (m2, "b_level", 0.5f).macro (1, "Thaw").macro (2, "Halo")
+            .fx (Fx::chorus, { { "Rate", 0.2f } }, 0.25f, 2, 0.0f, 0).fx (Fx::reverb, { { "Size", 0.85f }, { "Decay", 6.0f }, { "Low Cut", 220.0f } }, 0.36f, 3, 0.0f, 0),
+        Sound ("Pad", "Long Girder").set ({ { "a_loop", 2 }, { "a_speed", 0.3f }, { "a_uni", 3 }, { "a_detune", 12 }, { "a_sieve", 0.6f }, { "l1_sync", 0 }, { "l1_rate", 0.08f }, { "l1_mode", 1 }, { "sub_on", 1 }, { "sub_level", 0.3f }, { "e1_attack", 0.7f }, { "e1_release", 1.6f }, { "volume", -8.5f } })
+            .sound (0, Kind::spectral, "factory:Bowed Girder", 48).sieve (0, "0,1,0;0.5,0.9,0;0.62,0.2,0;0.72,0.9,0;0.85,0.3,0;1,0.1,0").link (lfo1, "a_sieve_shift", 0.12f, true).link (m1, "a_timbre", 0.4f, true).macro (1, "Body", 0.5f)
+            .fx (Fx::reverb, { { "Size", 0.7f }, { "Decay", 4.0f }, { "Low Cut", 150.0f } }, 0.28f, 1, 0.0f, 0),
+        Sound ("Pad", "Ember Field").set ({ { "a_loop", 1 }, { "a_speed", 0.4f }, { "a_uni", 2 }, { "a_detune", 9 }, { "b_on", 1 }, { "b_loop", 1 }, { "b_grains", 9 }, { "b_size", 0.35f }, { "b_spray", 1.2f }, { "b_pan_spray", 1 }, { "b_level", 0.4f }, { "e1_attack", 1.2f }, { "e1_release", 3 }, { "f1_on", 1 }, { "f1_cut", 6000 }, { "volume", 12 } })
+            .sound (0, Kind::spectral, "factory:Slow Furnace", 36).sound (1, Kind::granular, "factory:Tuned Rain").link (m1, "b_level", 0.5f).link (m2, "a_timbre", 0.35f).macro (1, "Sparks").macro (2, "Heat")
+            .fx (Fx::delay, { { "Left", bar }, { "Feedback", 0.45f }, { "Low Cut", 400.0f } }, 0.18f, 1, 0.0f, 0).fx (Fx::reverb, { { "Size", 0.9f }, { "Decay", 7.0f }, { "Low Cut", 180.0f } }, 0.34f, 0, 0.0f, 0),
+        Sound ("Pad", "Frozen Vowel").set ({ { "a_loop", 1 }, { "a_speed", 0 }, { "a_uni", 3 }, { "a_detune", 14 }, { "l1_sync", 0 }, { "l1_rate", 0.06f }, { "l1_mode", 1 }, { "e1_attack", 0.4f }, { "e1_release", 1.5f }, { "volume", 2 } })
+            .sound (0, Kind::spectral, "factory:Glass Choir").link (lfo1, "a_pos", 0.6f).link (m1, "a_timbre", 0.35f, true).macro (1, "Mouth", 0.5f)
+            .fx (Fx::chorus, { { "Depth", 0.35f } }, 0.3f, 1, 0.0f, 0).fx (Fx::reverb, { { "Decay", 4.0f }, { "Low Cut", 200.0f } }, 0.28f, 0, 0.0f, 0),
 
         Sound ("Rhythm", "Sixteen Hammers").set ({ { "a_pos", 0.667f }, { "a_uni", 7 }, { "a_detune", 22 }, { "f1_on", 1 }, { "f1_cut", 2200 }, { "l1_div", 3 }, { "l1_mode", 1 }, { "e1_release", 0.12f }, { "volume", -5.5f } })
             .link (lfo1, "a_level", -0.7f).link (m1, "f1_cut", 0.3f)
@@ -194,6 +228,29 @@ inline const shared::PresetList& factoryPresets()
         Sound ("FX", "Impact Yard").set ({ { "a_pos", 0 }, { "a_oct", -2 }, { "a_rand", 0 }, { "noise_on", 1 }, { "noise_type", 2 }, { "noise_level", 0 }, { "e1_decay", 2.2f }, { "e1_sustain", 0 }, { "e1_release", 2 }, { "e2_decay", 0.35f }, { "e3_decay", 0.18f }, { "voices", 4 }, { "volume", -17.5f } })
             .link (env2, "a_coarse", 0.4f).link (env1 + 2, "noise_level", 0.9f).link (m1, "x2_mix", 0.4f).macro (1, "Yard")
             .fx (Fx::distortion, { { "Drive", 14.0f }, { "High Cut", 6000.0f } }, 0.5f, 1, 0.0f, 0).fx (Fx::convolver, {  }, 0.3f, 0, 0.0f, 0).fx (Fx::reverb, { { "Size", 0.9f }, { "Decay", 6.0f } }, 0.3f, 0, 0.0f, 0),
+
+        Sound ("Texture", "Paper Weather").set ({ { "a_loop", 1 }, { "a_track", 0 }, { "a_grains", 48 }, { "a_size", 0.12f }, { "a_spray", 1.5f }, { "a_pitch_spray", 300 }, { "a_reverse", 0.4f }, { "a_pan_spray", 1 }, { "l1_sync", 0 }, { "l1_type", 2 }, { "l1_rate", 0.4f }, { "f1_on", 1 }, { "f1_type", band12 }, { "f1_cut", 2200 }, { "f1_mix", 0.7f }, { "f1_key", 1 }, { "e1_attack", 0.6f }, { "e1_release", 1.5f }, { "volume", 10.5f } })
+            .sound (0, Kind::granular, "factory:Paper Storm").link (lfo1, "f1_cut", 0.25f, true).link (m1, "a_size", -0.5f).macro (1, "Crumble")
+            .fx (Fx::convolver, {  }, 0.2f, 5, 0.0f, 0).fx (Fx::reverb, { { "Size", 0.8f }, { "Decay", 4.0f } }, 0.25f, 3, 0.0f, 0),
+        Sound ("Texture", "Rain On Iron").set ({ { "a_loop", 1 }, { "a_grains", 14 }, { "a_size", 0.18f }, { "a_spray", 1.8f }, { "a_window", 2 }, { "a_pan_spray", 1 }, { "b_on", 1 }, { "b_loop", 1 }, { "b_track", 0 }, { "b_level", 0.25f }, { "b_speed", 0.7f }, { "e1_attack", 0.2f }, { "e1_release", 2 }, { "volume", 2 } })
+            .sound (0, Kind::granular, "factory:Tuned Rain").sound (1, Kind::sample, "factory:Paper Storm").link (m1, "a_grains", 0.4f).link (m2, "b_level", 0.5f).macro (1, "Downpour").macro (2, "Wind")
+            .fx (Fx::delay, { { "Left", d8 }, { "Feedback", 0.5f }, { "Low Cut", 500.0f } }, 0.25f, 1, 0.0f, 0).fx (Fx::convolver, {  }, 0.25f, 0, 0.0f, 0),
+        Sound ("Texture", "Rust Preacher").set ({ { "a_loop", 1 }, { "a_speed", 0.6f }, { "a_uni", 2 }, { "a_detune", 10 }, { "b_on", 1 }, { "b_loop", 1 }, { "b_oct", -1 }, { "b_speed", 0.6f }, { "b_level", 0.4f }, { "e1_attack", 0.02f }, { "e1_release", 0.5f }, { "volume", 5.5f } })
+            .sound (0, Kind::spectral, "factory:Rust Talk", 48).sound (1, Kind::spectral, "factory:Rust Talk", 48).link (m1, "a_timbre", 0.4f, true).link (m2, "a_speed", -0.3f).macro (1, "Throat", 0.5f).macro (2, "Slur")
+            .fx (Fx::distortion, { { "Drive", 6.0f } }, 0.25f, 0, 0.0f, 0).fx (Fx::reverb, { { "Decay", 3.0f }, { "Low Cut", 200.0f } }, 0.25f, 0, 0.0f, 0),
+        Sound ("Texture", "Magnet Swarm").set ({ { "a_loop", 1 }, { "a_grains", 90 }, { "a_size", 0.06f }, { "a_spray", 0.8f }, { "a_pitch_spray", 25 }, { "a_window", 4 }, { "a_uni", 4 }, { "a_stack", 1 }, { "l1_div", 9 }, { "l1_mode", 1 }, { "f1_on", 1 }, { "f1_cut", 1800 }, { "f1_res", 0.3f }, { "e1_attack", 0.3f }, { "e1_release", 1.2f }, { "volume", 2.5f } })
+            .sound (0, Kind::granular, "factory:Magnet Hum", 36).link (lfo1, "f1_cut", 0.2f).link (lfo1, "a_size", 0.15f).link (m1, "a_pitch_spray", 0.6f).macro (1, "Repel")
+            .fx (Fx::phaser, {  }, 0.3f, 1, 0.0f, 0).fx (Fx::reverb, { { "Decay", 3.5f }, { "Low Cut", 180.0f } }, 0.25f, 0, 0.0f, 0),
+
+        Sound ("Drums", "Yard Slices").set ({ { "a_slices", 5 }, { "velocity", 0.8f }, { "e1_release", 0.15f }, { "volume", 12 } })
+            .sound (0, Kind::sample, "factory:Yard Kit").link (m1, "x1_mix", 0.6f).link (m2, "a_coarse", -0.25f).macro (1, "Dirt").macro (2, "Down")
+            .fx (Fx::distortion, { { "Drive", 12.0f } }, 0.1f, 1, 0.0f, 0).fx (Fx::compressor, { { "Threshold", -18.0f }, { "Attack", 0.012f } }, 0.7f, 0, 0.0f, 0).fx (Fx::reverb, { { "Decay", 0.7f }, { "Low Cut", 300.0f } }, 0.1f, 2, 0.0f, 0),
+        Sound ("Drums", "Log Toms").set ({ { "a_oct", -1 }, { "e2_decay", 0.08f }, { "noise_on", 1 }, { "noise_level", 0 }, { "e3_decay", 0.03f }, { "e1_release", 0.4f }, { "velocity", 0.8f }, { "volume", 9.5f } })
+            .sound (0, Kind::sample, "factory:Hollow Log").link (env2, "a_coarse", 0.08f).link (env3, "noise_level", 0.4f).link (m1, "a_coarse", -0.15f).macro (1, "Bigger")
+            .fx (Fx::compressor, { { "Threshold", -20.0f }, { "Attack", 0.01f } }, 0.7f, 0, 0.0f, 0).fx (Fx::convolver, { { "Length", 0.5f } }, 0.2f, 1, 0.0f, 0),
+        Sound ("Drums", "Clock Repair").set ({ { "a_slices", 3 }, { "a_warp1", fold }, { "a_amt1", 0.1f }, { "e1_release", 0.2f }, { "velocity", 0.7f }, { "volume", 11 } })
+            .sound (0, Kind::sample, "factory:Broken Clock").link (source::random, "a_pan", 0.5f, true).link (source::random, "a_coarse", 0.04f, true).link (m1, "a_amt1", 0.7f).macro (1, "Overwind")
+            .fx (Fx::delay, { { "Left", d16 }, { "Feedback", 0.4f }, { "Low Cut", 500.0f } }, 0.2f, 1, 0.0f, 0).fx (Fx::reverb, { { "Decay", 0.9f } }, 0.12f, 1, 0.0f, 0),
     };
     return all;
 }

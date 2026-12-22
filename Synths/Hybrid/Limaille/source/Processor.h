@@ -106,7 +106,7 @@ private:
     std::array<LfoTables, lfoCount> pending;
     std::array<std::atomic<bool>, lfoCount> redrawn {};
     std::array<std::array<float, 257>, oscCount> pendingSieves {}; std::array<std::atomic<bool>, oscCount> sieved {};
-    std::mutex wishLock; std::array<Sources::Wish, oscCount> wishes; juce::Array<juce::File> folders; std::array<bool, oscCount> adopting {};
+    std::mutex wishLock; std::array<Sources::Wish, oscCount> wishes; juce::Array<juce::File> folders; std::array<juce::String, oscCount> adopting; // référence du son choisi à la main, le temps qu'il arrive
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (Processor)
 };

@@ -110,8 +110,8 @@ inline Track soundOf (int which)
             const auto hiss = [&] (double at, double hz, double wide, double length, double loud, double pan) { Pole p, q; add (t, at, length, [&, p, q] (double s) mutable { const auto w = 2.0 * r.unit() - 1; return loud * (p.run (w, hz, wide) + 0.6 * q.run (w, hz * 1.7, wide)) * std::exp (-5 * s / length) * smooth (s / 0.0006) * smooth ((length - s) / 0.006); }, pan); };
             if (which == 10)
             {
-                kick (0); hiss (0.25, 8200, 5000, 0.07, 1.1, 0.3); hiss (0.5, 1700, 2600, 0.2, 3.2, 0); add (t, 0.5, 0.15, [] (double s) { return 0.55 * sine (185 * s) * std::exp (-s * 30) * smooth ((0.15 - s) / 0.02); }); hiss (0.75, 8200, 5000, 0.05, 0.9, 0.3);
-                strike (t, 1, 392, { { 1, 0.5, 0.18 }, { 2.7, 0.3, 0.1 } }, 0.24, -0.4, 1); kick (1.25); hiss (1.5, 1500, 2600, 0.2, 3.2, 0); hiss (1.75, 6400, 5000, 0.22, 1.2, 0.3);
+                kick (0); hiss (0.25, 8200, 5000, 0.07, 1.1, 0.3); hiss (0.5, 1700, 2600, 0.2, 1.5, 0); add (t, 0.5, 0.15, [] (double s) { return 0.55 * sine (185 * s) * std::exp (-s * 30) * smooth ((0.15 - s) / 0.02); }); hiss (0.75, 8200, 5000, 0.05, 0.9, 0.3);
+                strike (t, 1, 392, { { 1, 0.5, 0.18 }, { 2.7, 0.3, 0.1 } }, 0.24, -0.4, 1); kick (1.25); hiss (1.5, 1500, 2600, 0.2, 1.5, 0); hiss (1.75, 6400, 5000, 0.22, 1.2, 0.3);
             }
             else for (int k = 0; k < 16; ++k) { const auto at = k * 0.125, hz = 900 * std::exp2 (2.0 * r.unit()); strike (t, at, hz, { { 1, 0.6, 0.05 }, { 2.3 + r.unit(), 0.4, 0.03 }, { 5.1, 0.2, 0.02 } }, 0.1, 1.4 * r.unit() - 0.7, k % 4 == 0 ? 1.3 : 0.4 + 0.5 * r.unit()); if (k % 3 == 0) hiss (at, 5200, 3000, 0.05, 1.2, -0.3); if (k % 8 == 0) add (t, at, 0.1, [] (double s) { return 0.7 * sine (95 * s) * std::exp (-s * 40); }); }
             break;
@@ -153,7 +153,7 @@ inline std::shared_ptr<const Material> buildSound (int which)
 {
     auto m = std::make_shared<Material>(); m->name = factorySounds[which].name;
     if (factorySounds[which].instrument) detail::instrumentOf (which, *m);
-    else { Zone z; z.clip = Clip::make (detail::soundOf (which), detail::fsr); m->zones.push_back (std::move (z)); constexpr float roots[] { 60, 48, 48, 48, 60, 48, 60, 60, 48, 60, 60, 60 }; m->root = roots[which]; m->hasLoop = which < 7 && which != 1; }
+    else { Zone z; z.clip = Clip::make (detail::soundOf (which), detail::fsr); m->zones.push_back (std::move (z)); constexpr float roots[] { 60, 48, 48, 36, 60, 36, 60, 60, 48, 60, 60, 60 }; m->root = roots[which]; m->hasLoop = which < 7 && which != 1; }
     m->finish(); return m;
 }
 /** Rang d'un son d'usine, -1 s'il n'existe pas. */
