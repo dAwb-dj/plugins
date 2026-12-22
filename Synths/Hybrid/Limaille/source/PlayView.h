@@ -4,7 +4,7 @@
 namespace limaille
 {
 /** Petits dessins de Limaille : des grains, des barres et des arêtes, tracés dans un carré de 0 à 1. */
-enum class Glyph { record, open, save, undo, clear, copy, add, remove, left, right, pen };
+enum class Glyph { record, open, save, undo, clear, copy, add, remove, left, right, pen, redo, spark };
 juce::Path glyph (Glyph);
 
 /** Bouton qui porte un dessin, avec ou sans texte. */

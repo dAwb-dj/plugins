@@ -8,7 +8,7 @@ Processor::Processor()
       state (*this, nullptr, JucePlugin_Name, createLayout())
 {
     for (const auto& s : specs()) { parameters.push_back (state.getParameter (s.id)); raw.push_back (state.getRawParameterValue (s.id)); }
-    state.state.addListener (this);
+    state.state.addListener (this); history.title = [this] (int i) { return title (i); }; history.start();
     bakeAll();
     startTimerHz (20);
 }
@@ -136,7 +136,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout Processor::createLayout()
     for (int i = 0; i < paramCount; ++i)
     {
         const auto& s = specs()[(size_t) i];
-        const ParameterID id { s.id, i >= playAt && i < slotAt ? 4 : i >= srcAt && i < fxAt ? 3 : i >= sendAt && i < slotAt ? 2 : 1 }; // version du synthé où le réglage est arrivé : 0.1, 0.2, 0.3, 0.4
+        const ParameterID id { s.id, i >= playAt + play::mpe && i < slotAt ? 5 : i >= playAt && i < slotAt ? 4 : i >= srcAt && i < fxAt ? 3 : i >= sendAt && i < slotAt ? 2 : 1 }; // version du synthé où le réglage est arrivé : 0.1 à 0.5
         // Le câblage de la matrice est sauvegardé mais ne s'automatise pas ; ses quantités, si.
         const auto automatable = i < slotAt || (i - slotAt) % slot::count == slot::amount;
         if (s.law == Spec::Law::toggle) layout.add (std::make_unique<AudioParameterBool> (id, s.name, s.def > 0.5f, AudioParameterBoolAttributes().withAutomatable (automatable)));
@@ -199,7 +199,7 @@ void Processor::valueTreePropertyChanged (juce::ValueTree& tree, const juce::Ide
     for (int l = 0; l < lfoCount; ++l) if (name == key ("lfo", l) || name == key ("path", l)) bake (l);
     for (int o = 0; o < oscCount; ++o) if (name == key ("sieve", o)) bakeSieve (o);
     for (int s = 0; s < slotsPerBank; ++s) if (name == key ("arp", s)) readScore (s); else if (name == key ("clip", s)) readScore (slotsPerBank + s);
-    readWishes();
+    readWishes(); history.text (name);
     ++drawings;
 }
 
@@ -269,7 +269,7 @@ void Processor::loadTables (bool now)
     engine.build (all.data());
 }
 
-void Processor::timerCallback() { loadTables(); sources.sweep (false); scores.sweep (false); adopt(); collect(); }
+void Processor::timerCallback() { loadTables(); sources.sweep (false); scores.sweep (false); adopt(); collect(); history.tick (juce::ModifierKeys::currentModifiers.isAnyMouseButtonDown()); }
 
 void Processor::adopt()
 {
@@ -277,8 +277,8 @@ void Processor::adopt()
     {
         auto& waited = adopting[(size_t) o]; if (waited.isEmpty()) continue; if (waited != soundOf (o)) { waited.clear(); continue; } if (sources.busy (o)) continue;
         waited.clear(); const auto m = sources.hold (o); if (m == nullptr || engineOf (o) == Kind::wavetable) continue;
-        const auto put = [&] (int k, float v) { change (srcParam (o, k), v); }; put (src::start, 0); put (src::end, 1); put (src::loopStart, m->loopStart); put (src::loopEnd, m->loopEnd); put (src::root, std::round (m->root));
-        if (engineOf (o) == Kind::sample) { put (src::loop, m->hasLoop ? 1.0f : 0.0f); put (src::fade, m->hasLoop ? 0.0f : 0.1f); } else if (engineOf (o) != Kind::multisample) put (src::loop, 1);
+        history.join ([&] { const auto put = [&] (int k, float v) { change (srcParam (o, k), v); }; put (src::start, 0); put (src::end, 1); put (src::loopStart, m->loopStart); put (src::loopEnd, m->loopEnd); put (src::root, std::round (m->root));
+        if (engineOf (o) == Kind::sample) { put (src::loop, m->hasLoop ? 1.0f : 0.0f); put (src::fade, m->hasLoop ? 0.0f : 0.1f); } else if (engineOf (o) != Kind::multisample) put (src::loop, 1); });
     }
 }
 
@@ -317,19 +317,27 @@ void Processor::prepareToPlay (double rate, int block)
     spare.assign ((size_t) juce::jmax (block, 1), 0.0f);
 }
 
+int Processor::fingerOf (const juce::MidiMessage& m) const { return mainChannel < 0 || m.getChannel() < 1 || m.getChannel() - 1 == mainChannel ? -1 : m.getChannel() - 1; }
+
 void Processor::handle (const juce::MidiMessage& m)
 {
-    const auto out = [this] (bool on, int note, float velocity) { if (on) engine.noteOn (note, velocity); else engine.noteOff (note); };
-    if (m.isNoteOn()) player.keyDown (m.getNoteNumber(), m.getFloatVelocity(), out);
-    else if (m.isNoteOff()) player.keyUp (m.getNoteNumber(), out);
-    else if (m.isPitchWheel()) engine.setBend (juce::jlimit (-1.0f, 1.0f, (float) (m.getPitchWheelValue() - 8192) / 8191.0f));
-    else if (m.isChannelPressure()) engine.setPressure ((float) m.getChannelPressureValue() / 127.0f);
+    const auto finger = fingerOf (m); const auto out = [this, finger] (bool on, int note, float velocity) { if (on) engine.noteOn (note, velocity, player.straight() ? finger : -1); else engine.noteOff (note); };
+    if (m.isNoteOn()) { if (finger >= 0) fingers[(size_t) m.getNoteNumber()] |= (uint16_t) (1 << finger); player.keyDown (m.getNoteNumber(), m.getFloatVelocity(), out); }
+    else if (m.isNoteOff())
+    {
+        // En MPE, deux doigts peuvent tenir la même touche : seul le dernier la lâche vraiment.
+        const auto n = m.getNoteNumber(); auto& on = fingers[(size_t) n]; if (finger >= 0) on = (uint16_t) (on & ~(1 << finger));
+        if (finger >= 0 && on != 0) { if (const auto placed = player.placed (n); player.straight() && placed >= 0) engine.noteOff (placed, finger); } else player.keyUp (n, out);
+    }
+    else if (m.isPitchWheel()) { const auto v = juce::jlimit (-1.0f, 1.0f, (float) (m.getPitchWheelValue() - 8192) / 8191.0f); if (finger >= 0) engine.touch (finger).bend = v; else engine.setBend (v); }
+    else if (m.isChannelPressure()) { const auto v = (float) m.getChannelPressureValue() / 127.0f; if (finger >= 0) engine.touch (finger).pressure = v; else engine.setPressure (v); }
     else if (m.isAftertouch()) engine.setPressure ((float) m.getAfterTouchValue() / 127.0f);
-    else if (m.isAllNotesOff()) { player.releaseAll (out); engine.releaseAll(); pedal = false; }
-    else if (m.isAllSoundOff()) { player.releaseAll (out); engine.killAll(); pedal = false; }
+    else if (m.isAllNotesOff()) { player.releaseAll (out); engine.releaseAll(); pedal = false; fingers.fill (0); }
+    else if (m.isAllSoundOff()) { player.releaseAll (out); engine.killAll(); pedal = false; fingers.fill (0); }
     else if (m.isController())
     {
         if (m.getControllerNumber() == 1) engine.setWheel ((float) m.getControllerValue() / 127.0f);
+        if (m.getControllerNumber() == 74) { const auto v = (float) m.getControllerValue() / 127.0f; if (finger >= 0) engine.touch (finger).slide = v; else engine.setSlide (v); }
         if (m.getControllerNumber() == 64) { pedal = m.getControllerValue() >= 64; player.setPedal (pedal, out); engine.setPedal (pedal && player.straight()); }
     }
 }
@@ -352,6 +360,10 @@ void Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer
     for (int o = 0; o < oscCount; ++o)
         if (sieved[(size_t) o].load())
         { const juce::SpinLock::ScopedTryLockType lock (drawingLock); if (lock.isLocked()) { sieved[(size_t) o] = false; engine.setSieve (o, pendingSieves[(size_t) o].data()); } }
+    {
+        const auto wanted = (int) values[(size_t) (playAt + play::mpe)]; const auto to = wanted == 0 ? -1 : wanted == 1 ? 0 : 15;
+        if (to != mainChannel) { mainChannel = to; fingers.fill (0); player.releaseAll ([this] (bool, int note, float) { engine.noteOff (note); }); engine.releaseAll(); }
+    }
     auto& store = TableStore::get();
     for (int o = 0; o < oscCount; ++o)
     {
@@ -406,7 +418,18 @@ void Processor::setStateInformation (const void* data, int size)
     const auto xml = getXmlFromBinary (data, size);
     if (xml == nullptr || ! xml->hasTagName (state.state.getType())) return;
     state.replaceState (juce::ValueTree::fromXml (*xml));
-    bakeAll();
+    bakeAll(); history.forget();
+}
+
+void Processor::replace (juce::ValueTree tree)
+{
+    for (const auto* id : deviceSettings)
+    {
+        const auto now = plain (indexOf (id)); auto child = tree.getChildWithProperty ("id", id);
+        if (! child.isValid()) { child = juce::ValueTree ("PARAM"); child.setProperty ("id", id, nullptr); tree.appendChild (child, nullptr); }
+        child.setProperty ("value", now, nullptr);
+    }
+    state.replaceState (tree);
 }
 }
 

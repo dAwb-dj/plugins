@@ -103,6 +103,8 @@ public:
     bool pull (Take& t) { const auto r = readAt.load(); if (r == writeAt.load (std::memory_order_acquire)) return false; t = takes[r % takes.size()]; readAt.store (r + 1, std::memory_order_release); return true; }
     /** Vrai si le clavier va droit aux voix. */
     bool straight() const { return passes(); }
+    /** Note jouée en direct par cette touche, transposée et ramenée dans la gamme, ou -1. */
+    int placed (int note) const { return direct[note]; }
     int soundingNotes() const { return soundingCount; }
 
 private:

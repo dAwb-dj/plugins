@@ -26,7 +26,9 @@ namespace send { enum { main, busA, busB, count }; }
 namespace fx { enum { type, on, mode, lane, mix, level, knob, count = knob + knobCount }; }
 namespace bus { enum { levelA, levelB, insertA, insertB, count }; }
 /** Jeu : lus une fois par bloc, ni lissés ni modulés. */
-namespace play { enum { mode, arp, clip, transpose, root, scale, lowKey, highKey = lowKey + oscCount, lowVelocity = highKey + oscCount, highVelocity = lowVelocity + oscCount, count = highVelocity + oscCount }; }
+/** Réglages de l'appareil de jeu et du Mac plutôt que du son : changer de preset n'y touche pas. */
+inline constexpr const char* deviceSettings[] { "mpe", "note_bend", "quality" };
+namespace play { enum { mode, arp, clip, transpose, root, scale, lowKey, highKey = lowKey + oscCount, lowVelocity = highKey + oscCount, highVelocity = lowVelocity + oscCount, mpe = highVelocity + oscCount, noteBend, quality, count }; }
 namespace slot { enum { source, target, amount, via, bipolar, curve, on, count }; }
 
 // Position de chaque bloc dans la liste. Les voix copient le début (jusqu'à soundCount) ; effets et bus existent une fois pour toutes ;
@@ -48,7 +50,7 @@ constexpr int slotParam (int s, int k) { return slotAt + s * slot::count + k; }
 
 namespace source
 {
-enum { none, env1, lfo1 = env1 + envCount, macro1 = lfo1 + lfoCount, velocity = macro1 + macroCount, note, wheel, bend, pressure, random, alternate, lfoY1, count = lfoY1 + lfoCount };
+enum { none, env1, lfo1 = env1 + envCount, macro1 = lfo1 + lfoCount, velocity = macro1 + macroCount, note, wheel, bend, pressure, random, alternate, lfoY1, slide = lfoY1 + lfoCount, count };
 }
 enum class Warp { off, sync, softSync, bendIn, bendOut, squeeze, skew, mirror, stairs, fold, fm, pd, am, rm };
 enum class Kind { wavetable, sample, multisample, granular, spectral, count };
@@ -103,7 +105,7 @@ inline const std::vector<std::string> warpNames { "No Warp", "Sync", "Soft Sync"
 inline const std::vector<std::string> sourceNames { "None", "Env 1", "Env 2", "Env 3", "Env 4", "LFO 1", "LFO 2", "LFO 3", "LFO 4", "LFO 5", "LFO 6", "LFO 7", "LFO 8", "LFO 9", "LFO 10",
                                                     "Macro 1", "Macro 2", "Macro 3", "Macro 4", "Macro 5", "Macro 6", "Macro 7", "Macro 8",
                                                     "Velocity", "Note", "Mod Wheel", "Pitch Bend", "Aftertouch", "Random", "Alternate",
-                                                    "LFO 1 Y", "LFO 2 Y", "LFO 3 Y", "LFO 4 Y", "LFO 5 Y", "LFO 6 Y", "LFO 7 Y", "LFO 8 Y", "LFO 9 Y", "LFO 10 Y" };
+                                                    "LFO 1 Y", "LFO 2 Y", "LFO 3 Y", "LFO 4 Y", "LFO 5 Y", "LFO 6 Y", "LFO 7 Y", "LFO 8 Y", "LFO 9 Y", "LFO 10 Y", "Slide" };
 struct Division { const char* name; float beats; };
 inline constexpr Division divisions[] { { "8 bars", 32 }, { "4 bars", 16 }, { "2 bars", 8 }, { "1 bar", 4 }, { "1/2", 2 }, { "1/4 D", 1.5f }, { "1/4", 1 }, { "1/4 T", 2.0f / 3 }, { "1/8 D", 0.75f },
                                         { "1/8", 0.5f }, { "1/8 T", 1.0f / 3 }, { "1/16 D", 0.375f }, { "1/16", 0.25f }, { "1/16 T", 1.0f / 6 }, { "1/32", 0.125f }, { "1/64", 0.0625f } };
@@ -298,6 +300,9 @@ inline std::vector<Spec> buildSpecs()
         put (playAt + play::lowVelocity + o, p + "vel_low", n + "lowest velocity", 1, 127, 1, Law::linear, "", 1, 0);
         put (playAt + play::highVelocity + o, p + "vel_high", n + "highest velocity", 1, 127, 127, Law::linear, "", 1, 0);
     }
+    pick (playAt + play::mpe, "mpe", "MPE", { "MPE Off", "MPE, main 1", "MPE, main 16" }, 0);
+    put (playAt + play::noteBend, "note_bend", "MPE note bend", 1, 96, 48, Law::linear, "", 1, 0);
+    pick (playAt + play::quality, "quality", "Oscillator oversampling", { "Off", "2x", "4x" }, 0);
     for (int s = 0; s < slotCount; ++s)
     {
         const auto num = std::to_string (s + 1), p = "m" + num + "_", n = "Mod " + num + " ";

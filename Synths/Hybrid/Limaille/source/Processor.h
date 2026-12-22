@@ -3,6 +3,7 @@
 #include <ui/Style.h>
 #include "Engine.h"
 #include "Handoff.h"
+#include "History.h"
 #include "Import.h"
 
 namespace limaille
@@ -25,6 +26,7 @@ public:
     const juce::String getName() const override { return JucePlugin_Name; }
     bool acceptsMidi() const override { return true; }
     bool producesMidi() const override { return false; }
+    bool supportsMPE() const override { return true; }
     double getTailLengthSeconds() const override { return 10.0; }
     int getNumPrograms() override { return 1; }
     int getCurrentProgram() override { return 0; }
@@ -101,6 +103,10 @@ public:
     juce::AudioProcessorValueTreeState state;
     juce::MidiKeyboardState keyboard;
     shared::style::Peak peakLeft, peakRight;
+    /** Charge un état entier à la place de l'actuel, sauf les réglages d'appareil (« deviceSettings »). */
+    void replace (juce::ValueTree);
+    /** Un pas en arrière, ou en avant. */
+    void undo (bool forward = false) { record (false); if (forward) history.redo(); else history.undo(); }
     std::atomic<int> drawings { 0 }; // augmente à chaque dessin ou nom changé
 
 private:
@@ -114,8 +120,15 @@ private:
     void bakeAll() { for (int l = 0; l < lfoCount; ++l) bake (l); for (int o = 0; o < oscCount; ++o) bakeSieve (o); readWishes(); readScore(); }
     void handle (const juce::MidiMessage&);
 
+    /** Canal MPE d'un message, de 0 à 15, ou -1 : MPE éteint, ou canal principal. */
+    int fingerOf (const juce::MidiMessage&) const;
+    std::array<uint16_t, 128> fingers {}; int mainChannel = -1; // canaux qui tiennent chaque touche ; canal principal, -1 sans MPE
+
     Engine engine; Handoff<Score> scores; bool pedal = false; std::array<Player::Take, 128> open {}; int recordingSlot = 0; // notes enregistrées encore tenues
     std::vector<juce::RangedAudioParameter*> parameters;
+public:
+    History history { state, parameters };
+private:
     std::vector<std::atomic<float>*> raw;
     std::array<float, paramCount> values {};
     std::vector<float> spare; // second canal quand la sortie est mono

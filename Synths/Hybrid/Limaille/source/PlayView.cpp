@@ -18,6 +18,8 @@ juce::Path glyph (Glyph g)
         case Glyph::left: line ({ { 0.64f, 0.16f }, { 0.3f, 0.5f }, { 0.64f, 0.84f } }); break;
         case Glyph::right: line ({ { 0.36f, 0.16f }, { 0.7f, 0.5f }, { 0.36f, 0.84f } }); break;
         case Glyph::pen: line ({ { 0.14f, 0.86f }, { 0.22f, 0.6f }, { 0.68f, 0.14f }, { 0.86f, 0.32f }, { 0.4f, 0.78f }, { 0.14f, 0.86f } }); break;
+        case Glyph::redo: p = glyph (Glyph::undo); p.applyTransform (juce::AffineTransform::scale (-1, 1).translated (1, 0)); return p;
+        case Glyph::spark: for (int i = 0; i < 4; ++i) { const auto t = (float) i * 0.7854f; const juce::Point<float> way { std::cos (t), std::sin (t) }, mid { 0.5f, 0.5f }; const auto far = i % 2 == 0 ? 0.44f : 0.3f; line ({ mid - way * far, mid + way * far }); } break;
     }
     juce::PathStrokeType (0.12f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded).createStrokedPath (out, p); return out;
 }

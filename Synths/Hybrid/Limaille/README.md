@@ -15,7 +15,11 @@ A hybrid synthesizer: each oscillator reads a wavetable, a sample, a multisample
 - Arp: hold a chord. Drag across a lane to draw velocities, lengths, chances, shifts and repeats. The Key lane plays one held note instead of the shape.
 - Clip: a key launches the clip and transposes it, C3 plays it as written. Follow song plays it with the host instead. Drop a MIDI file on the roll, or press Record and play.
 - Wavetable editor: the pen next to a table. Draw a cycle, set its harmonics or type a formula, then choose how frames blend. The drawn table is stored in the project and in presets.
-- Save keeps the current sound in `~/Library/Audio/Presets/dAwb/Limaille`, one file per preset. Click the preset name to load it back.
+- Save keeps the current sound in `~/Library/Audio/Presets/dAwb/Limaille`, one file per preset.
+- Browser: click the preset name. Search, tags and categories narrow the list, one click loads a sound, the up and down keys go through it, Esc closes. Favorites, ratings, tags and notes work on factory presets and on yours; they live in `Marks.xml` next to your presets. The arrows beside the name follow the current filters.
+- Undo and redo cover knobs, links, drawings, patterns, tables and preset changes, 100 steps back (Cmd-Z and Shift-Cmd-Z when the host lets them through). Automation from the host is not recorded as a step.
+- MPE (Global page): choose the main channel your controller uses, usually 1, and the same note bend range as the controller, usually 48. Pitch Bend and Aftertouch then follow each note, and the Slide source reads CC 74.
+- Oscillator oversampling (Global page): 2x or 4x cleans up strong warps on high notes. Off by default. Both settings stay as you set them when you change preset.
 
 ## Controls
 
@@ -26,7 +30,7 @@ A hybrid synthesizer: each oscillator reads a wavetable, a sample, a multisample
 | FX | main rack of 8 slots, two bus racks of 4: reverb, convolver, delay, distortion, compressor (one or three bands), chorus, flanger, phaser, EQ, filter, frequency shifter, widener, utility, and three splitters |
 | Matrix | 32 links: source, amount, target, second source, curve, bypass, bipolar |
 | Play | arpeggiator, clips with piano roll and macro lanes, key and scale, transpose, key and velocity range of each oscillator |
-| Global | poly, mono or legato, glide, bend range, drift, filters in series |
+| Global | poly, mono or legato, glide, bend range, drift, filters in series, MPE, oscillator oversampling |
 | Always visible | 4 envelopes (Env 1 is the volume), 10 LFOs, 8 macros, keyboard |
 
 ## Formulas
@@ -43,10 +47,12 @@ A hybrid synthesizer: each oscillator reads a wavetable, a sample, a multisample
 
 `Score.h` describes patterns and clips and their text form, `Player.h` turns keys and the host clock into notes between the keyboard and the voices. It remembers every note it starts, so a stop, a loop or a tempo change always releases it. `Sketch.h` and `Formula.h` make the drawn tables.
 
+`Oversample.h` holds the half-band filters. Only wavetables and the sub run faster; recordings and noise keep the normal rate. `History.h` stores what each gesture changed, before and after. `Catalog.h` joins the factory list, the user files and their marks; two open copies of the plugin can write to the same marks.
+
 The plugin's name and codes are set once, in `CMakeLists.txt`.
 
 Limits: modulation of an effect follows the last note played. The distortion delays its band by 48 samples. Spectral uses at most 4 unison voices and the first 30 seconds; other engines load up to 5 minutes. Recordings accept the Fold, FM, Phase, AM and Ring warps, Spectral only Fold, AM and Ring. Of SFZ, zones, tuning, volume, pan, loops, round robin and random are read; its envelopes, filters and release samples are not.
 
 A missing file keeps its reference and plays silence. It is also searched next to the preset and in `~/Library/Audio/Presets/dAwb/Limaille/Samples`; click its name to locate it.
 
-Not there yet: MPE, oversampled oscillators.
+With MPE on, the arpeggiator and clips play without per-note expression. The MPE setup messages some controllers send are ignored: set the main channel and range by hand.

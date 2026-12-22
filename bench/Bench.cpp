@@ -43,7 +43,9 @@ static void addNotes (juce::MidiBuffer& midi, int start)
     constexpr int every = 187 * block; // deux secondes, en blocs entiers
     if (start % every != 0) return;
     for (int c = 0; c < 16; ++c) midi.addEvent (juce::MidiMessage::allNotesOff (c + 1), 0);
-    for (const auto n : { 48, 55, 60, 64 }) midi.addEvent (juce::MidiMessage::noteOn (1, n + (start / every) % 3 * 2, (juce::uint8) 100), 1);
+    // BENCH_MPE=1 : la même musique, une note par canal, chaque doigt en mouvement (à comparer sans, jamais au bit près).
+    static const auto fingers = std::getenv ("BENCH_MPE") != nullptr; auto channel = 1;
+    for (const auto n : { 48, 55, 60, 64 }) midi.addEvent (juce::MidiMessage::noteOn (fingers ? ++channel : 1, n + (start / every) % 3 * 2, (juce::uint8) 100), 1);
 #else
     juce::ignoreUnused (start);
 #endif
@@ -170,6 +172,11 @@ int main (int argc, char** argv)
     for (int i = 0; i < presetsToRun; ++i)
     {
         bank.apply (i);
+#if BENCH_PLUGIN_LIMAILLE
+        // BENCH_QUALITY=1 ou 2 : oscillateurs suréchantillonnés 2 ou 4 fois.
+        if (const auto* q = std::getenv ("BENCH_QUALITY")) p.change (limaille::indexOf ("quality"), (float) std::atoi (q));
+        if (std::getenv ("BENCH_MPE") != nullptr) p.change (limaille::indexOf ("mpe"), 1);
+#endif
 #if BENCH_PLUGIN_LUETTE
         p.state.getParameter ("denoise")->setValueNotifyingHost (i % 2 == 0 ? 0.0f : 0.5f); // un preset sur deux débruite
         p.syncLatency();
@@ -184,6 +191,9 @@ int main (int argc, char** argv)
             head.ppq = start * 128.0 / (60.0 * sr);
             for (int c = 0; c < channels; ++c) io.copyFrom (c, 0, source, c % 2, start, block);
             addNotes (midi, start);
+#if BENCH_PLUGIN_LIMAILLE
+            if (std::getenv ("BENCH_MPE") != nullptr) for (int c = 2; c < 6; ++c) { midi.addEvent (juce::MidiMessage::pitchWheel (c, 8192 + start / block % 40), 200); midi.addEvent (juce::MidiMessage::channelPressureChange (c, start / block % 128), 200); midi.addEvent (juce::MidiMessage::controllerEvent (c, 74, start / block % 128), 200); }
+#endif
             const auto t0 = std::chrono::steady_clock::now();
             p.processBlock (io, midi);
             spent += std::chrono::duration<double> (std::chrono::steady_clock::now() - t0).count();

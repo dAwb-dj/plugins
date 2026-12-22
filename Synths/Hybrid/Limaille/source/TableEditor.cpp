@@ -67,7 +67,7 @@ TableCard::TableCard (Processor& p) : Card (p)
     tools.onChange = [this] { if (const auto i = tools.getSelectedId(); i > 0) { tools.setSelectedId (0, juce::dontSendNotification); use (i); } };
     open_ = put (new GlyphButton (Glyph::open, "Import", "Opens a WAV, AIFF or FLAC file as frames. You can also drop one here"), [this] { chooser = std::make_unique<juce::FileChooser> ("Open a wavetable", juce::File(), "*.wav;*.aif;*.aiff;*.flac"); chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles, [this] (const juce::FileChooser& c) { if (c.getResult().existsAsFile()) read (c.getResult()); }); });
     save = put (new GlyphButton (Glyph::save, "Export", "Writes the table to a WAV file, 2048 samples per frame"), [this] { chooser = std::make_unique<juce::FileChooser> ("Export the wavetable", juce::File::getSpecialLocation (juce::File::userDesktopDirectory).getChildFile ("Limaille table.wav"), "*.wav"); chooser->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles | juce::FileBrowserComponent::warnAboutOverwriting, [this] (const juce::FileChooser& c) { if (c.getResult() != juce::File()) write (c.getResult().withFileExtension ("wav")); }); });
-    undo = put (new GlyphButton (Glyph::undo, "", "Undo the last change"), [this] { if (past.empty()) return; desk.table = std::move (past.back().first); desk.frame = past.back().second; past.pop_back(); send (true); });
+    undo = put (new GlyphButton (Glyph::undo, "", "Undo the last change"), [this] { plugin.undo(); });
     done = put (new GlyphButton (Glyph::left, "Back", "Back to the oscillators"), [this] { if (onClose) onClose(); });
     more = put (new GlyphButton (Glyph::add, "", "Adds a frame after this one, halfway to the next"), [this] { insert (true); }); twin = put (new GlyphButton (Glyph::copy, "", "Copies this frame"), [this] { insert (false); });
     less = put (new GlyphButton (Glyph::remove, "", "Removes this frame"), [this] { auto& f = desk.table.frames; if (f.size() < 2) return; remember(); f.erase (f.begin() + desk.frame); desk.frame = juce::jmin (desk.frame, (int) f.size() - 1); send (true); });
@@ -79,20 +79,20 @@ TableCard::TableCard (Processor& p) : Card (p)
 
 void TableCard::open (int o)
 {
-    osc = o; for (int i = 0; i < oscCount; ++i) tabs[i].setToggleState (i == o, juce::dontSendNotification); past.clear(); message.clear(); seen = -1; tick (true);
+    osc = o; for (int i = 0; i < oscCount; ++i) tabs[i].setToggleState (i == o, juce::dontSendNotification); message.clear(); seen = -1; desk.frame = 0; tick (true);
 }
 juce::int64 TableCard::source() const { return shared::style::keyOf (plugin.waveOf (osc).hashCode64(), plugin.state.state.getProperty (Processor::key ("drawn", osc)).toString().hashCode64(), (int) plugin.plain (oscParam (osc, osc::table)), osc, ! plugin.waveOf (osc).startsWith ("drawn:") && plugin.sources.busy (osc)); }
 void TableCard::fetch()
 {
     // La table entendue en ce moment : dessinée ici, importée, ou d'usine.
-    seen = source(); desk.frame = 0; const auto wave = plugin.waveOf (osc); if (! (wave.startsWith ("drawn:") && Sketch::parse (plugin.state.state.getProperty (Processor::key ("drawn", osc)).toString().toStdString(), desk.table)))
+    seen = source(); const auto wave = plugin.waveOf (osc); if (! (wave.startsWith ("drawn:") && Sketch::parse (plugin.state.state.getProperty (Processor::key ("drawn", osc)).toString().toStdString(), desk.table)))
     { const auto own = wave.isEmpty() ? nullptr : plugin.sources.holdTable (osc); desk.table = Sketch::from (own != nullptr ? *own : *TableStore::get().load ((int) plugin.plain (oscParam (osc, osc::table)))); }
-    ++desk.version; refresh();
+    desk.frame = juce::jlimit (0, (int) desk.table.frames.size() - 1, desk.frame); ++desk.version; refresh();
 }
-void TableCard::refresh() { morph->show ((int) desk.table.morph); less->setEnabled (desk.table.frames.size() > 1); more->setEnabled ((int) desk.table.frames.size() < Sketch::most); twin->setEnabled ((int) desk.table.frames.size() < Sketch::most); undo->setEnabled (! past.empty()); repaint(); }
-void TableCard::tick (bool changed) { if (! isMouseButtonDown (true) && checked != plugin.drawings.load() + plugin.sources.arrivals() * 100003 + (int) plugin.plain (oscParam (osc, osc::table)) * 7919) { checked = plugin.drawings.load() + plugin.sources.arrivals() * 100003 + (int) plugin.plain (oscParam (osc, osc::table)) * 7919; if (source() != seen) { past.clear(); fetch(); } } else if (seen == -1) fetch(); Card::tick (changed); }
+void TableCard::refresh() { morph->show ((int) desk.table.morph); less->setEnabled (desk.table.frames.size() > 1); more->setEnabled ((int) desk.table.frames.size() < Sketch::most); twin->setEnabled ((int) desk.table.frames.size() < Sketch::most); repaint(); }
+void TableCard::tick (bool changed) { if (! isMouseButtonDown (true) && checked != plugin.drawings.load() + plugin.sources.arrivals() * 100003 + (int) plugin.plain (oscParam (osc, osc::table)) * 7919) { checked = plugin.drawings.load() + plugin.sources.arrivals() * 100003 + (int) plugin.plain (oscParam (osc, osc::table)) * 7919; if (source() != seen) fetch(); } else if (seen == -1) fetch(); undo->setEnabled (plugin.history.canUndo()); Card::tick (changed); }
 
-void TableCard::remember() { past.emplace_back (desk.table, desk.frame); if (past.size() > 24) past.erase (past.begin()); message.clear(); }
+void TableCard::remember() { message.clear(); }
 /** Pendant un geste, la table entendue suit avec un peu de retard ; au relâchement elle est exacte. */
 void TableCard::send (bool last)
 {

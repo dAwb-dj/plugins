@@ -51,6 +51,7 @@ static std::string num (double v, int d = 1) { char s[32]; std::snprintf (s, siz
 
 #include "PlayerTests.h"
 #include "SampledTests.h"
+#include "ExpressionTests.h"
 
 int main()
 {
@@ -209,7 +210,7 @@ int main()
         // Allumer et éteindre en jouant : pas de saut.
         Rig c; place (c, 0, Fx::utility, {}, 1); c.push(); c.e->noteOn (45, 1); c.play (0.3); c.set ("x1_on", 0); c.play (0.2); c.set ("x1_on", 1); c.play (0.2); auto jump = 0.0; for (size_t i = 1; i < c.l.size(); ++i) jump = std::max (jump, (double) std::abs (c.l[i] - c.l[i - 1])); check (jump < 0.05, "Allumer et eteindre un effet : pas de clic, plus grand saut " + num (jump, 3));
     }
-    enginesOnRecordings();
+    expressionTests(); enginesOnRecordings();
     arpAndClips();
     std::printf (failures ? "%d ECHEC(S)\n" : "Tout est bon.\n", failures);
     return failures != 0;

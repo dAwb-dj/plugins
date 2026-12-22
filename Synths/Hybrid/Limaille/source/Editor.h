@@ -4,7 +4,7 @@
 #include <ui/Choice.h>
 #include "FxView.h"
 #include "SoundView.h"
-#include "Library.h"
+#include "BrowseView.h"
 #include "PlayView.h"
 #include "TableEditor.h"
 
@@ -58,7 +58,7 @@ class FilterCard final : public Card { public: FilterCard (Processor&, int); voi
 class BusCard final : public Card { public: BusCard (Processor&, int); void resized() override; private: std::vector<juce::Component*> at; };
 class StripCard final : public Card { public: StripCard (Processor&, const char*, int on, int route, std::vector<std::pair<int, const char*>>); void resized() override; private: juce::Component *power = nullptr, *way = nullptr; std::vector<juce::Component*> at; };
 class MatrixCard final : public Card { public: MatrixCard (Processor&, int from, int to); void resized() override; void paint (juce::Graphics&) override; void tick (bool) override; private: juce::int64 effects = -1; std::vector<std::array<juce::Component*, 7>> rows; };
-class VoiceCard final : public Card { public: explicit VoiceCard (Processor&); void resized() override; private: std::vector<juce::Component*> at; std::unique_ptr<shared::style::Choice> mode; };
+class VoiceCard final : public Card { public: explicit VoiceCard (Processor&); void resized() override; void paint (juce::Graphics&) override; private: std::vector<juce::Component*> at; std::unique_ptr<shared::style::Choice> mode; };
 class PitchCard final : public Card { public: explicit PitchCard (Processor&); void resized() override; private: std::vector<juce::Component*> at; };
 
 class EnvelopeCard final : public Card
@@ -98,10 +98,10 @@ public:
     bool isInterestedInFileDrag (const juce::StringArray& f) override { return f.size() == 1 && import::isMidi (juce::File (f[0])); }
     void filesDropped (const juce::StringArray& f, int, int) override { openMidi (juce::File (f[0])); }
 private:
-    void remember(); void undo(); void refill(); template <typename Use> void onArp (Use&&); template <typename Use> void onClip (Use&&); int slot() const { return plugin.slotNow (clips); }
-    juce::TextButton tabs[2]; std::unique_ptr<SlotRow> rows[2]; ArpView* steps = nullptr; RollView* notes = nullptr; bool clips = false; int lastSlot = -1, lastMode = -1; juce::int64 key = -1; juce::String message; juce::uint32 said = 0;
+    void remember(); void refill(); template <typename Use> void onArp (Use&&); template <typename Use> void onClip (Use&&); int slot() const { return plugin.slotNow (clips); }
+    juce::TextButton tabs[2]; std::unique_ptr<SlotRow> rows[2]; ArpView* steps = nullptr; RollView* notes = nullptr; bool clips = false; int lastSlot = -1, lastMode = -1; juce::int64 key = -1; juce::String message;
     std::vector<juce::Component*> arpParts, clipParts; Pick *shape = nullptr, *rate = nullptr, *grid_ = nullptr, *lane = nullptr, *launch = nullptr; Field *octaves = nullptr, *repeat = nullptr, *offset = nullptr, *length = nullptr, *gate = nullptr, *swing = nullptr, *chance = nullptr, *velocity = nullptr, *beats = nullptr;
-    Check *sync = nullptr, *latch = nullptr, *loop = nullptr, *song = nullptr, *hold = nullptr; GlyphButton *back = nullptr, *rec = nullptr; std::vector<std::tuple<bool, int, juce::String>> past; std::unique_ptr<juce::FileChooser> chooser;
+    Check *sync = nullptr, *latch = nullptr, *loop = nullptr, *song = nullptr, *hold = nullptr; GlyphButton *back = nullptr, *rec = nullptr; std::unique_ptr<juce::FileChooser> chooser;
 };
 
 /** L'éditeur de tables d'ondes. Rien ne change tant qu'on n'a rien dessiné ; ensuite la table vit dans l'état du synthé. */
@@ -113,7 +113,7 @@ public:
     bool isInterestedInFileDrag (const juce::StringArray& f) override { return f.size() == 1 && import::isSound (juce::File (f[0])); } void filesDropped (const juce::StringArray& f, int, int) override { read (juce::File (f[0])); }
 private:
     void fetch(); void refresh(); void remember(); void send (bool last); void insert (bool halfway); juce::int64 source() const;
-    int osc = 0, checked = -1; juce::int64 seen = -1; juce::uint32 sent = 0; std::vector<std::pair<Sketch, int>> past; juce::Rectangle<int> note; CycleView* cycle = nullptr; HarmonicView* bars = nullptr; FrameStrip* strip = nullptr;
+    int osc = 0, checked = -1; juce::int64 seen = -1; juce::uint32 sent = 0; juce::Rectangle<int> note; CycleView* cycle = nullptr; HarmonicView* bars = nullptr; FrameStrip* strip = nullptr;
     juce::TextButton tabs[oscCount], one, all; juce::ComboBox starts, tools, hints; Pick *morph = nullptr, *kind = nullptr; GlyphButton *open_ = nullptr, *save = nullptr, *undo = nullptr, *done = nullptr, *more = nullptr, *twin = nullptr, *less = nullptr; std::unique_ptr<juce::FileChooser> chooser;
 };
 
@@ -147,13 +147,15 @@ class Browser final : public juce::Component, private juce::AudioProcessorParame
 public:
     Browser (Processor&); ~Browser() override;
     void resized() override; void tick(); void refresh();
-    std::function<void()> onSave;
-    void load (const juce::File&);
-    Library library;
+    std::function<void()> onSave, onBrowse;
+    void load (const juce::File&); void load (const Catalog::Entry&); void openFile(); void trash (const juce::File&);
+    /** Identité du preset en cours dans le catalogue, vide si le son n'en vient pas. */
+    juce::String current() const;
+    Catalog catalog;
 private:
     void parameterValueChanged (int, float) override { moved = true; } void parameterGestureChanged (int, bool) override {}
-    void choose (int factory); void step (int); void showMenu();
-    Processor& plugin; shared::PresetBank bank; juce::TextButton previous { "<" }, name, next { ">" }, save { "Save" }; std::atomic<bool> moved { true }; int wait = 0, drawings = -1; std::unique_ptr<juce::FileChooser> chooser;
+    void choose (int factory); void step (int);
+    Processor& plugin; shared::PresetBank bank; juce::TextButton previous { "<" }, name, next { ">" }, save { "Save" }; GlyphButton back { Glyph::undo, "", "Undo" }, again { Glyph::redo, "", "Redo" }; std::atomic<bool> moved { true }; int wait = 0, drawings = -1; std::unique_ptr<juce::FileChooser> chooser;
 };
 
 /** Panneau « Save » : dessiné dans la fenêtre du plugin, sans fenêtre à part. */
@@ -177,6 +179,9 @@ public:
     void tick();
     void refreshPreset() { presets.refresh(); }
     void openSave() { saving.open(); }
+    void openBrowser() { browsing.open (presets.current()); }
+    BrowsePanel& browser() { return browsing; }
+    bool keyPressed (const juce::KeyPress&) override;
     void showBuses (bool);
     void editTable (int osc);
     PatternCard* patterns() const { return pages[4].size() > 1 ? static_cast<PatternCard*> (pages[4][1].get()) : nullptr; }
@@ -191,8 +196,8 @@ private:
     Processor& plugin; Look look; juce::TooltipWindow tooltips { this, 700 };
     Browser presets; std::array<juce::TextButton, tabCount> tabs; Control volume; LevelView meters; juce::Label voices;
     std::array<std::vector<std::unique_ptr<Card>>, pageCount> pages; std::vector<std::unique_ptr<Card>> common;
-    juce::MidiKeyboardComponent keys; shared::style::Layer background; int page = -1, shownVoices = -1; juce::int64 matrix = -1;
-    juce::TextButton racks[2]; bool buses = false; SavePanel saving;
+    juce::MidiKeyboardComponent keys; shared::style::Layer background; int page = -1, shownVoices = -1, followed = 0; juce::int64 matrix = -1;
+    juce::TextButton racks[2]; bool buses = false; SavePanel saving; BrowsePanel browsing;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (Editor)
 };

@@ -25,7 +25,7 @@ public:
     static bool save (Processor& p, const juce::File& file)
     {
         if (! file.getParentDirectory().createDirectory()) return false;
-        p.state.state.setProperty ("preset", file.getFileNameWithoutExtension(), nullptr); p.state.state.setProperty ("userPreset", file.getFullPathName(), nullptr);
+        p.history.quiet ([&] { p.state.state.setProperty ("preset", file.getFileNameWithoutExtension(), nullptr); p.state.state.setProperty ("userPreset", file.getFullPathName(), nullptr); });
         auto copy = p.state.copyState(); copy.removeProperty ("userPreset", nullptr); // le chemin ne vaut que sur ce Mac
         const auto xml = copy.createXml(); return xml != nullptr && xml->writeTo (file);
     }
@@ -33,7 +33,7 @@ public:
     {
         const auto xml = juce::parseXML (file); if (xml == nullptr || ! xml->hasTagName (p.state.state.getType())) return false;
         auto tree = juce::ValueTree::fromXml (*xml); tree.setProperty ("preset", file.getFileNameWithoutExtension(), nullptr); tree.setProperty ("userPreset", file.getFullPathName(), nullptr);
-        p.state.replaceState (tree); return true;
+        p.history.whole ("Preset", [&] { p.replace (tree); }); return true;
     }
     /** Vrai si les réglages en cours sont encore ceux du fichier. */
     bool matches (Processor& p, const juce::File& file)
@@ -41,17 +41,18 @@ public:
         if (file != read || file.getLastModificationTime() != date)
         {
             read = file; date = file.getLastModificationTime(); values.clear(); texts.clear(); const auto xml = juce::parseXML (file); if (xml == nullptr) return false;
-            std::map<juce::String, float> found; for (const auto* e : xml->getChildWithTagNameIterator ("PARAM")) found[e->getStringAttribute ("id")] = (float) e->getDoubleAttribute ("value");
+            std::map<juce::String, float> found; for (const auto* e : xml->getChildWithTagNameIterator ("PARAM")) if (e->hasAttribute ("value")) found[e->getStringAttribute ("id")] = (float) e->getDoubleAttribute ("value");
             for (int i = 0; i < paramCount; ++i) { const auto& s = specs()[(size_t) i]; const auto it = found.find (s.id); values.push_back (p.parameter (i).convertTo0to1 (it == found.end() ? s.def : it->second)); }
             texts = drawings (juce::ValueTree::fromXml (*xml));
         }
         if (values.size() != (size_t) paramCount) return false;
-        for (int i = 0; i < paramCount; ++i) if (std::abs (p.parameter (i).getValue() - values[(size_t) i]) > 0.002f) return false;
+        for (int i = 0; i < paramCount; ++i) if (std::abs (p.parameter (i).getValue() - values[(size_t) i]) > 0.002f && ! isKept (i)) return false;
         return drawings (p.state.state) == texts;
     }
     std::vector<Item> items;
 
 private:
+    static bool isKept (int i) { for (const auto* id : deviceSettings) if (specs()[(size_t) i].id == id) return true; return false; }
     static juce::String drawings (const juce::ValueTree& t)
     { juce::StringArray all; for (int i = 0; i < t.getNumProperties(); ++i) if (const auto n = t.getPropertyName (i).toString(); n != "preset" && n != "userPreset") all.add (n + "=" + t[t.getPropertyName (i)].toString()); all.sort (false); return all.joinIntoString ("\n"); }
     juce::File read; juce::Time date; std::vector<float> values; juce::String texts;
