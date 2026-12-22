@@ -137,6 +137,13 @@ int main (int argc, char** argv)
         // Vieux projet : la 0.2 ne connaissait pas ces réglages.
         bank.apply (5); auto old = p.state.copyState(); juce::StringArray fresh; for (int i = srcAt; i < fxAt; ++i) fresh.add (specs()[(size_t) i].id); for (int i = old.getNumChildren(); --i >= 0;) if (fresh.contains (old.getChild (i)["id"].toString())) old.removeChild (i, nullptr);
         p.setEngine (1, Kind::spectral); p.state.replaceState (old); auto plain = true; for (int i = srcAt; i < fxAt; ++i) plain &= std::abs (p.plain (i) - specs()[(size_t) i].def) < 1.0e-4f; check (plain && bank.matches (5), "Un projet de la version 0.2 s'ouvre avec ses tables d'ondes");
+
+        // La 0.3 ne connaissait ni la page Play ni ses zones : on part d'un preset d'arpège pour voir les valeurs neutres revenir.
+        { auto arp = -1; for (int i = 0; i < (int) factoryPresets().size(); ++i) if (juce::String (factoryPresets()[(size_t) i].name) == "Sparks Flying") arp = i;
+          bank.apply (5); auto past = p.state.copyState(); juce::StringArray added; for (int i = playAt; i < slotAt; ++i) added.add (specs()[(size_t) i].id); auto removed = 0; for (int i = past.getNumChildren(); --i >= 0;) if (added.contains (past.getChild (i)["id"].toString())) { past.removeChild (i, nullptr); ++removed; }
+          for (int n = 1; n <= 12; ++n) { past.removeProperty ("arp" + juce::String (n), nullptr); past.removeProperty ("clip" + juce::String (n), nullptr); } for (int n = 1; n <= 3; ++n) past.removeProperty ("drawn" + juce::String (n), nullptr);
+          bank.apply (arp); const auto wasArp = p.playMode() == PlayMode::arp; juce::MemoryBlock data; if (const auto xml = past.createXml()) juce::AudioProcessor::copyXmlToBinary (*xml, data); p.setStateInformation (data.getData(), (int) data.getSize());
+          auto neutral = true; for (int i = playAt; i < slotAt; ++i) neutral &= std::abs (p.plain (i) - specs()[(size_t) i].def) < 1.0e-4f; check (wasArp && removed == slotAt - playAt && neutral && p.playMode() == PlayMode::keys && p.arp (0).text() == Arp().text() && p.phrase (0).notes.empty() && bank.matches (5), "Un projet de la version 0.3 s'ouvre en jeu direct, sans motif ni zone"); }
         dir.deleteRecursively();
     }
     if (argc < 2) return failures != 0;

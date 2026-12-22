@@ -1,6 +1,6 @@
 # Limaille
 
-A hybrid synthesizer: each oscillator reads a wavetable, a sample, a multisampled instrument, a cloud of grains or a spectral analysis. Every wavetable, factory sound and impulse response is computed by formula, and the 59 presets were made for this plugin.
+A hybrid synthesizer: each oscillator reads a wavetable, a sample, a multisampled instrument, a cloud of grains or a spectral analysis. Every wavetable, factory sound and impulse response is computed by formula, and the 69 presets were made for this plugin.
 
 ## Using it
 
@@ -11,6 +11,10 @@ A hybrid synthesizer: each oscillator reads a wavetable, a sample, a multisample
 - Slices play from C2 upwards, one per key.
 - Sieve (Spectral): click to add a point, double-click to remove it. The curve filters the sound from 20 Hz to 20 kHz.
 - FX: pick an effect in an empty slot. Drag its dots onto another slot to change the order, click them to duplicate, move or remove it. After a splitter, each effect can work on one band only.
+- Play: choose Keys, Arp or Clip. Both banks have 12 slots; right-click a slot to copy, paste or clear it.
+- Arp: hold a chord. Drag across a lane to draw velocities, lengths, chances, shifts and repeats. The Key lane plays one held note instead of the shape.
+- Clip: a key launches the clip and transposes it, C3 plays it as written. Follow song plays it with the host instead. Drop a MIDI file on the roll, or press Record and play.
+- Wavetable editor: the pen next to a table. Draw a cycle, set its harmonics or type a formula, then choose how frames blend. The drawn table is stored in the project and in presets.
 - Save keeps the current sound in `~/Library/Audio/Presets/dAwb/Limaille`, one file per preset. Click the preset name to load it back.
 
 ## Controls
@@ -21,8 +25,13 @@ A hybrid synthesizer: each oscillator reads a wavetable, a sample, a multisample
 | Mix | level, pan, width and route of every source; sends of the filters and of the direct sound to the main rack and the two buses |
 | FX | main rack of 8 slots, two bus racks of 4: reverb, convolver, delay, distortion, compressor (one or three bands), chorus, flanger, phaser, EQ, filter, frequency shifter, widener, utility, and three splitters |
 | Matrix | 32 links: source, amount, target, second source, curve, bypass, bipolar |
+| Play | arpeggiator, clips with piano roll and macro lanes, key and scale, transpose, key and velocity range of each oscillator |
 | Global | poly, mono or legato, glide, bend range, drift, filters in series |
 | Always visible | 4 envelopes (Env 1 is the volume), 10 LFOs, 8 macros, keyboard |
+
+## Formulas
+
+`x` is the position in the cycle (0 to 1), `t` the position in the table (0 to 1). Example: `sine(x) + 0.3*t*sine(3*x)`. The Ideas menu has others to start from.
 
 ## Architecture
 
@@ -32,10 +41,12 @@ A hybrid synthesizer: each oscillator reads a wavetable, a sample, a multisample
 
 `Material.h` prepares recordings (octave versions, attacks, spectral analysis), `Sampled.h` plays them, `Factory.h` computes the factory sounds. `Import.cpp` reads files on a background thread; the audio thread only follows a pointer, and an old sound is freed once the engine has moved on. Presets and projects store the path of a file, not its content.
 
+`Score.h` describes patterns and clips and their text form, `Player.h` turns keys and the host clock into notes between the keyboard and the voices. It remembers every note it starts, so a stop, a loop or a tempo change always releases it. `Sketch.h` and `Formula.h` make the drawn tables.
+
 The plugin's name and codes are set once, in `CMakeLists.txt`.
 
 Limits: modulation of an effect follows the last note played. The distortion delays its band by 48 samples. Spectral uses at most 4 unison voices and the first 30 seconds; other engines load up to 5 minutes. Recordings accept the Fold, FM, Phase, AM and Ring warps, Spectral only Fold, AM and Ring. Of SFZ, zones, tuning, volume, pan, loops, round robin and random are read; its envelopes, filters and release samples are not.
 
 A missing file keeps its reference and plays silence. It is also searched next to the preset and in `~/Library/Audio/Presets/dAwb/Limaille/Samples`; click its name to locate it.
 
-Not there yet: arpeggiator, clips, wavetable editor, MPE, oversampled oscillators.
+Not there yet: MPE, oversampled oscillators.
