@@ -275,24 +275,25 @@ private:
 /** La chaîne complète, dans l'ordre : égaliseur, colle, EQ à lampe, image, poussée, bande, écrêteur, limiteur.
     Corriger d'abord ; la couleur après le compresseur, que ses boosts ne déclenchent donc pas ; l'écrêteur tout près du limiteur,
     pour raboter aussi les crêtes que la couleur a recréées. La bande vient juste après la poussée : comme une vraie machine,
-    c'est le niveau qu'on lui envoie qui la fait saturer, et l'écrêteur rabote ensuite ce qui dépasse encore. */
+    c'est le niveau qu'on lui envoie qui la fait saturer, et l'écrêteur rabote ensuite ce qui dépasse encore.
+    Entre les deux, une garde limite ce que l'écrêteur reçoit : il ne fait que les transitoires, le gain fait le reste. */
 class MasterEngine
 {
 public:
     /** Réductions en dB, positives. */
-    struct Meter { float glue = 0, clip = 0, limit = 0; };
+    struct Meter { float glue = 0, clip = 0, limit = 0, guard = 0; }; // guard : la garde qui protège l'écrêteur
 
     void prepare (double rate)
     {
-        eq.prepare (rate); glue.prepare (rate); tube.prepare (rate); image.prepare (rate); tape.prepare (rate); limiter.prepare (rate);
+        eq.prepare (rate); glue.prepare (rate); tube.prepare (rate); image.prepare (rate); tape.prepare (rate); limiter.prepare (rate); guard.prepare (rate);
         for (auto* g : { &input, &push, &clipMix, &clipLimit, &ceiling }) g->prepare (rate);
         reset();
     }
-    int latency() const { return 4 * interpolatorDelay + limiter.latency(); }
+    int latency() const { return 4 * interpolatorDelay + guard.latency() + limiter.latency(); }
 
     void reset()
     {
-        eq.reset(); glue.reset(); tube.reset(); image.reset(); tape.reset(); limiter.reset();
+        eq.reset(); glue.reset(); tube.reset(); image.reset(); tape.reset(); limiter.reset(); guard.reset();
         for (auto& c : tubeUp) c.reset();
         for (auto& c : tubeDown) c.reset();
         for (auto& c : up) c.reset();
@@ -307,6 +308,7 @@ public:
         push.target = toGain (s.pushDb);
         clipMix.target = s.clip > 0.001f ? 1.0f : 0.0f;
         clipLimit.target = toGain (s.ceilingDb + clipAboveCeilingDb (s.clip));
+        clipBudgetDb = s.clip > 0.001f ? clipBudget * s.clip : 60.0f;
         ceiling.target = s.ceilingDb;
         releaseSeconds = s.limitReleaseMs * 0.001f;
         if (snap) for (auto* g : { &input, &push, &clipMix, &clipLimit, &ceiling }) g->snap();
@@ -333,6 +335,9 @@ public:
         const auto p = push.next(), mix = clipMix.next(), limit = clipLimit.next();
         f[0] *= p; f[1] *= p;
         tape.advance (f);
+        // Garde : l'écrêteur ne rabote jamais plus de quelques dB, le surplus passe en gain par un limiteur rapide.
+        // Sans elle, plus on poussait, plus l'écrêteur écrasait tout : jusqu'à 10 % de distorsion sur un mix dense.
+        const auto guarded = guard.process (f, toDb (limit) + clipBudgetDb, guardReleaseSeconds);
         const auto taped = tape.active();
         float before = 0, after = 0;
         for (size_t c = 0; c < 2; ++c)
@@ -348,6 +353,7 @@ public:
             f[c] = down[c].process (fine);
         }
         if (mix > 0 && before > 0.7f * limit) m.clip = mix * (toDb (before) - toDb (after));
+        m.guard = guarded;
         m.limit = limiter.process (f, ceiling.next(), releaseSeconds);
         return m;
     }
@@ -360,7 +366,10 @@ private:
     Tape tape;
     std::array<Upsampler, 2> tubeUp, up;
     std::array<Downsampler, 2> tubeDown, down;
-    Limiter limiter;
+    Limiter limiter, guard;
+    /** Au plus 3 dB d'écrêtage au-dessus du seuil, à fond ; 40 ms : assez vif pour ne pas pomper, assez lent pour ne pas distordre le grave. */
+    static constexpr float clipBudget = 3.0f, guardReleaseSeconds = 0.04f;
+    float clipBudgetDb = 60.0f;
     Glide input, push, clipMix, clipLimit, ceiling;
     float releaseSeconds = 0.1f;
     bool snap = true;

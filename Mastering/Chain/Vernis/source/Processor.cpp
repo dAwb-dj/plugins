@@ -187,7 +187,7 @@ void Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer
             const float raw[2] { buffer.getSample (0, at), buffer.getSample (channels - 1, at) };
             float f[2] { raw[0], raw[1] };
             const auto m = engine.process (f);
-            glue = juce::jmax (glue, m.glue); clipped = juce::jmax (clipped, m.clip); limited = juce::jmax (limited, m.limit);
+            glue = juce::jmax (glue, m.glue); clipped = juce::jmax (clipped, m.clip); limited = juce::jmax (limited, m.limit + m.guard); // la garde avant l'écrêteur est un limiteur aussi : on l'affiche avec
             averageLimit = m.limit + averageCoef * (averageLimit - m.limit);
 
             before.process (raw[0], raw[1]);
