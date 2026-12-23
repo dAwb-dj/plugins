@@ -62,3 +62,5 @@ Issues and pull requests are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md).
 ## License
 
 [GNU AGPLv3](LICENSE.md). The plugins are built with [JUCE](https://juce.com), used under its AGPLv3 license. Any modified version you distribute must also be released under the AGPLv3 with its source code.
+
+The piano recordings of Limaille are derived from Salamander Grand Piano by Alexander Holm and stay under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/): see [credits and changes](Synths/Hybrid/Limaille/assets/piano/LICENSES.md).
