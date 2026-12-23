@@ -428,6 +428,8 @@ public:
                     v.follow (c, channel, false); v.move (c, note, velocity, mode == Play::mono); lastNote = note;
                     return;
                 }
+        // Une touche ne s'enfonce pas deux fois : un second départ sans relâche (note reçue par deux chemins, régions qui se chevauchent) remplace la voix, il ne la double pas.
+        for (auto& v : voices) if (v.active && v.held && ! v.dying && v.note == note && v.channel == channel) v.kill();
         begin (note, velocity, glide, channel);
     }
 

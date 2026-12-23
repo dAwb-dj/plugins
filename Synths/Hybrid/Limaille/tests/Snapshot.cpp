@@ -155,18 +155,45 @@ int main (int argc, char** argv)
         const auto began = juce::Time::getMillisecondCounterHiRes(); q.prepareToPlay (sr, block); std::cout << "       Piano lu en " << juce::roundToInt (juce::Time::getMillisecondCounterHiRes() - began) << " ms" << std::endl; q.adopt(); q.prepareToPlay (sr, block); const auto* m = q.sources.material (0); check (m != nullptr && m->zones.size() == 105, "Piano charge : " + juce::String (m == nullptr ? 0 : (int) m->zones.size()) + " zones " + q.sources.problem (0));
         if (m != nullptr)
         {
-            auto step = 0.0f, change = 0.0f, side = 0.0f, thin = 0.0f, off = 0.0f, late = 0.0f; juce::String worst; std::map<int, float> levels[4]; const int forces[] { 40, 70, 95, 120 };
+            auto echoes = 0; auto step = 0.0f, change = 0.0f, side = 0.0f, thin = 0.0f, off = 0.0f, late = 0.0f; juce::String worst; std::map<int, float> levels[4]; const int forces[] { 40, 70, 95, 120 };
             for (int f = 0; f < 4; ++f) for (int key = 21; key <= 108; ++key)
             {
                 const auto out = strike (key, forces[f]); const auto n = 24000; const auto *l = out.getReadPointer (0), *r = out.getReadPointer (1); auto ll = 0.0, rr = 0.0, mm = 0.0, top = 0.0; for (int i = 0; i < n; ++i) { ll += l[i] * l[i]; rr += r[i] * r[i]; mm += 0.25 * (l[i] + r[i]) * (l[i] + r[i]); top = juce::jmax (top, (double) std::abs (l[i])); }
+                { std::vector<float> e; auto last = 0.0f; for (int at = 0; at + 240 <= out.getNumSamples(); at += 240) { auto sum = 1.0e-9f; for (int k = 0; k < 240; ++k) { const auto x = l[at + k] + r[at + k], d = x - 0.9f * last; last = x; sum += d * d; } e.push_back (10 * std::log10 (sum)); } for (size_t at = 8; at < e.size(); ++at) if (e[at] > *std::max_element (e.begin(), e.end()) - 30 && e[at] > *std::max_element (e.begin() + (long) at - 8, e.begin() + (long) at) + 4) { ++echoes; break; } }
                 levels[f][key] = (float) (10 * std::log10 ((ll + rr) / 2 / n)); const auto lean = (float) std::abs (10 * std::log10 (ll / rr)), loss = (float) (10 * std::log10 ((ll + rr) / 2 / mm)); side = juce::jmax (side, lean); thin = juce::jmax (thin, loss);
                 auto first = 0; while (first < n && std::abs (l[first]) < 0.1 * top) ++first; late = juce::jmax (late, first / 48.0f);
                 if (key > 21) { const auto d = std::abs (levels[f][key] - levels[f][key - 1]); if (d > 3) worst << " " << key << "/" << forces[f] << ":" << juce::String (d, 1); step = juce::jmax (step, d); }
                 if (f > 0) change = juce::jmax (change, std::abs (levels[f][key] - levels[f - 1][key]));
                 if (key >= 45 && key <= 96) { const Held h (out, 48000, 440 * std::exp2 ((key - 69) / 12.0), 0.1, 0); off = juce::jmax (off, (float) std::abs (h.cents)); }
             }
-            check (step < 5 && change < 4 && side < 3.5f && thin < 2.5f && off < 10 && late < 14, "Raccords du piano : " + juce::String (step, 1) + " dB entre touches, " + juce::String (change, 1) + " dB entre forces, " + juce::String (side, 1) + " dB entre cotes, " + juce::String (thin, 1) + " dB perdus en mono, " + juce::String (off, 1) + " cents, attaque en " + juce::String (late, 1) + " ms" + worst);
+            check (step < 5 && change < 4 && side < 3.5f && thin < 2.5f && off < 10 && late < 14 && echoes == 0, "Raccords du piano : " + juce::String (echoes) + " touches a double attaque, " + juce::String (step, 1) + " dB entre touches, " + juce::String (change, 1) + " dB entre forces, " + juce::String (side, 1) + " dB entre cotes, " + juce::String (thin, 1) + " dB perdus en mono, " + juce::String (off, 1) + " cents, attaque en " + juce::String (late, 1) + " ms" + worst);
         }
+    }
+    {
+        // Une touche, une note : une seule voix et une seule attaque sur toute la banque, sans effet ni machine à notes (arpège, clip, rythme).
+        Processor q; q.setPlayConfigDetails (0, 2, 48000, 240); shared::PresetBank list (q.state, factoryPresets()); juce::StringArray many, twice; auto counted = 0;
+        for (int i = 0; i < (int) factoryPresets().size(); ++i)
+        {
+            const juce::String title (factoryPresets()[(size_t) i].name), kind (factoryPresets()[(size_t) i].category); list.apply (i); if ((int) q.plain (playAt + play::mode) != 0) continue;
+            for (int u = 0; u < fxCount; ++u) q.setUnit (u, Fx::none); ++counted;
+            const auto run = [&] (int key, int strength, int again) // « again » : un second départ identique, tant de blocs de 5 ms plus tard, comme si la note arrivait par deux chemins
+            {
+                q.prepareToPlay (48000, 240); juce::AudioBuffer<float> io (2, 240); std::vector<float> e; auto last = 0.0f; auto late = 0;
+                for (int b = 0; b < 200; ++b)
+                {
+                    juce::MidiBuffer m; if (b == 0 || b == again) m.addEvent (juce::MidiMessage::noteOn (1, key, (juce::uint8) strength), 0); if (b == 0 && again == 0) m.addEvent (juce::MidiMessage::noteOn (1, key, (juce::uint8) strength), 0);
+                    if (b == 120) m.addEvent (juce::MidiMessage::noteOff (1, key), 0); q.processBlock (io, m); if (b == 60) late = q.display().voices.load();
+                    auto sum = 1.0e-9f; for (int k = 0; k < 240; ++k) { const auto x = io.getSample (0, k) + io.getSample (1, k), d = x - 0.9f * last; last = x; sum += d * d; } e.push_back (10 * std::log10 (sum));
+                }
+                const auto top = *std::max_element (e.begin(), e.end()); auto hits = 0; for (int b = 13; b < 120; ++b) if (e[(size_t) b] > top - 24 && e[(size_t) b] > *std::max_element (e.begin() + b - 12, e.begin() + b) + 6) { ++hits; b += 12; } return std::pair (late, hits);
+            };
+            const auto moving = kind == "Rhythm" || kind == "Drums" || kind == "FX" || kind == "Texture" || title.contains ("Arp") || title.contains ("Sidechain"); const auto key = kind == "Bass" ? 40 : 60;
+            for (const auto strength : { 30, 100, 127 }) { const auto [n, hits] = run (key, strength, -1); if (n > 1) many.addIfNotAlreadyThere (title); if (hits > 0 && ! moving) twice.addIfNotAlreadyThere (title); }
+            for (const auto again : { 0, 1, 4 }) if (run (key, 100, again).first > 1) many.addIfNotAlreadyThere (title + " (depart double)");
+        }
+        check (counted > 130 && many.isEmpty(), juce::String (counted) + " presets : une touche, une seule voix, meme si le depart arrive deux fois " + juce::String (many.size()) + " " + many.joinIntoString (", ").substring (0, 300)); check (twice.isEmpty(), "Une touche, une seule attaque " + twice.joinIntoString (", "));
+        std::unique_ptr<juce::AudioProcessorEditor> window (q.createEditor()); juce::String heard; auto focus = false; for (auto* c : window->getChildren()) if (auto* k = dynamic_cast<juce::MidiKeyboardComponent*> (c)) { focus = k->getWantsKeyboardFocus() || k->getMouseClickGrabsKeyboardFocus(); for (const auto letter : juce::String ("azqsedwrftgyhujkolpm;")) if (k->keyPressed (juce::KeyPress (letter, 0, 0))) heard << juce::String::charToString (letter); }
+        check (heard.isEmpty() && ! focus, "Le clavier dessine laisse les lettres de l'ordinateur a l'hote " + heard);
     }
     for (const auto& e : bank.errors()) check (false, e);
     { std::map<juce::String, int> n; for (const auto& x : factoryPresets()) ++n[x.category]; juce::String t; for (const auto& [k, v] : n) t << " " << k << " " << v; check (factoryPresets().size() >= 150 && n["Pluck"] >= 24 && n["8-Bit"] >= 14, juce::String ((int) factoryPresets().size()) + " presets :" + t); }

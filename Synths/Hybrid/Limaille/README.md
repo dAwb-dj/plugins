@@ -60,6 +60,7 @@ The recording is 18 MB in each format, and takes about 260 MB of memory once a p
 - Wavetable editor: the pen next to a table. Draw a cycle, set its harmonics or type a formula, then choose how frames blend. The drawn table is stored in the project and in presets.
 - Save keeps the current sound in `~/Library/Audio/Presets/dAwb/Limaille`, one file per preset.
 - Browser: click the preset name. Search, tags and categories narrow the list, one click loads a sound, the up and down keys go through it, Esc closes. Favorites, ratings, tags and notes work on factory presets and on yours; they live in `Marks.xml` next to your presets. The arrows beside the name follow the current filters.
+- The keyboard at the bottom plays with the mouse and shows the notes received. Computer keys are left to the host, so Musical Typing in Logic Pro plays each note once.
 - Undo and redo cover knobs, links, drawings, patterns, tables and preset changes, 100 steps back (Cmd-Z and Shift-Cmd-Z when the host lets them through). Automation from the host is not recorded as a step.
 - MPE (Global page): choose the main channel your controller uses, usually 1, and the same note bend range as the controller, usually 48. Pitch Bend and Aftertouch then follow each note, and the Slide source reads CC 74.
 - Oscillator oversampling (Global page): 2x or 4x cleans up strong warps on high notes. Off by default. Both settings stay as you set them when you change preset.
