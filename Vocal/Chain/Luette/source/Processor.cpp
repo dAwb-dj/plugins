@@ -164,7 +164,13 @@ void Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer
 
     auto playing = false;
     if (auto* head = getPlayHead())
-        if (const auto position = head->getPosition()) playing = position->getIsPlaying();
+        if (const auto position = head->getPosition())
+        {
+            playing = position->getIsPlaying();
+            if (const auto tempo = position->getBpm(); tempo && *tempo > 1) bpm = (float) *tempo;
+            if (const auto signature = position->getTimeSignature(); signature && signature->numerator > 0 && signature->denominator > 0)
+            { beatsPerBar = signature->numerator; beatUnit = signature->denominator; }
+        }
     if (playing && ! wasPlaying) { before.requestReset(); after.requestReset(); }
     wasPlaying = playing;
 

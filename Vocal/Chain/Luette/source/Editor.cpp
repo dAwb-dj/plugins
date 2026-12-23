@@ -93,6 +93,128 @@ void Stage::paint (juce::Graphics& g)
 }
 
 //==============================================================================
+namespace
+{
+juce::String msText (double ms) { return ms < 100 ? juce::String (ms, 1) : juce::String (juce::roundToInt (ms)); }
+juce::String secondsText (double ms) { return juce::String (ms / 1000, 2); }
+}
+
+void TempoPanel::tick()
+{
+    const auto bpm = plugin.bpm.load();
+    known = bpm > 1;
+    tempo.bpm = known ? bpm : 120.0;
+    tempo.beats = plugin.beatsPerBar.load(); tempo.unit = plugin.beatUnit.load();
+    const auto key = shared::style::keyOf (juce::roundToInt (tempo.bpm * 100), tempo.beats, tempo.unit, known, hovered, copied.hashCode64());
+    if (key != shown) { shown = key; layout(); repaint(); }
+}
+
+void TempoPanel::layout()
+{
+    cells.clear();
+    auto area = getLocalBounds().toFloat().reduced (18, 14);
+    area.removeFromTop (30 + 26); // titre, puis en-têtes de colonnes
+    for (const auto& space : tempo.spaces())
+    {
+        auto row = area.removeFromTop (38);
+        row.removeFromLeft (200);
+        const auto pre = row.removeFromLeft (110), decay = row.removeFromLeft (110);
+        cells.push_back ({ pre, msText (space.preDelayMs), msText (space.preDelayMs) + " ms" });
+        cells.push_back ({ decay, secondsText (space.decayMs), secondsText (space.decayMs) + " s" });
+    }
+    area.removeFromTop (10 + 22);
+    auto strip = area.removeFromTop (40);
+    const auto echoes = tempo.echoes();
+    const auto each = strip.getWidth() / (float) echoes.size();
+    for (const auto& e : echoes) cells.push_back ({ strip.removeFromLeft (each).reduced (3, 0), msText (e.ms), msText (e.ms) + " ms" });
+}
+
+void TempoPanel::paint (juce::Graphics& g)
+{
+    const auto bounds = getLocalBounds().toFloat();
+    g.setColour (juce::Colours::black.withAlpha (0.45f));
+    g.fillRoundedRectangle (bounds.translated (0, 4), 12);
+    shared::style::drawCard (g, bounds, theme);
+    g.setColour (colour::rose.withAlpha (0.6f));
+    g.drawRoundedRectangle (bounds.reduced (0.5f), 12, 1);
+
+    auto area = bounds.reduced (18, 14);
+    auto top = area.removeFromTop (30);
+    g.setColour (colour::paper); g.setFont (font (15.0f, true));
+    g.drawText (fr ("Reverb & delay times for your buses"), top, juce::Justification::centredLeft);
+    g.setColour (known ? colour::rose : colour::honey); g.setFont (font (13.0f, true));
+    g.drawText (known ? juce::String (tempo.bpm, 1) + " BPM  " + juce::String (tempo.beats) + "/" + juce::String (tempo.unit)
+                      : fr ("120 BPM until you press play"), top, juce::Justification::centredRight);
+
+    auto heads = area.removeFromTop (26);
+    g.setColour (colour::mauve); g.setFont (font (11.5f, true));
+    const auto column = [&] (float w, const char* text) { g.drawText (fr (text), heads.removeFromLeft (w), juce::Justification::centredLeft); };
+    column (200, "REVERB"); column (110, "PRE-DELAY"); column (110, "DECAY"); column (heads.getWidth(), "TAIL ENDS ON");
+
+    const auto drawCell = [&] (size_t i, juce::Justification where)
+    {
+        const auto& c = cells[i];
+        if ((int) i == hovered) { g.setColour (colour::rose.withAlpha (0.18f)); g.fillRoundedRectangle (c.area.reduced (0, 4).withTrimmedRight (10), 6); }
+        g.setColour (colour::paper); g.setFont (font (15.0f, true));
+        g.drawText (c.shown, c.area.reduced (6, 0), where);
+    };
+    size_t i = 0;
+    for (const auto& space : tempo.spaces())
+    {
+        auto row = area.removeFromTop (38);
+        g.setColour (colour::seam); g.fillRect (row.withHeight (1));
+        auto name = row.removeFromLeft (200);
+        g.setColour (colour::rose); g.setFont (font (14.0f, true));
+        g.drawText (space.name, name.removeFromTop (21).withTrimmedTop (3), juce::Justification::centredLeft);
+        g.setColour (colour::mauve); g.setFont (font (11.0f));
+        g.drawText (fr (space.use), name, juce::Justification::centredLeft);
+        drawCell (i++, juce::Justification::centredLeft); drawCell (i++, juce::Justification::centredLeft);
+        row.removeFromLeft (220);
+        g.setColour (colour::mauve); g.setFont (font (13.0f));
+        g.drawText (space.length, row, juce::Justification::centredLeft);
+    }
+    area.removeFromTop (10);
+    g.setColour (colour::mauve); g.setFont (font (11.5f, true));
+    g.drawText (fr ("DELAY"), area.removeFromTop (22), juce::Justification::centredLeft);
+    auto strip = area.removeFromTop (40);
+    for (const auto& e : tempo.echoes())
+    {
+        const auto& c = cells[i];
+        if ((int) i == hovered) { g.setColour (colour::rose.withAlpha (0.18f)); g.fillRoundedRectangle (c.area, 6); }
+        g.setColour (colour::mauve); g.setFont (font (11.0f));
+        g.drawText (e.name, c.area.withHeight (16), juce::Justification::centred);
+        g.setColour (colour::paper); g.setFont (font (14.0f, true));
+        g.drawText (c.shown, c.area.withTrimmedTop (16), juce::Justification::centred);
+        ++i;
+    }
+    juce::ignoreUnused (strip);
+    g.setColour (copied.isEmpty() ? colour::mauve : colour::honey); g.setFont (font (12.0f));
+    g.drawFittedText (copied.isEmpty() ? fr ("Click a value to copy it. Pre-delay plus decay lasts exactly the note, so the tail ends on the beat. Adjust by ear from there.")
+                                       : copied + fr (" copied: paste it into your reverb or delay."),
+                      area.toNearestInt(), juce::Justification::centredLeft, 2);
+}
+
+void TempoPanel::hover (int i) { if (i != hovered) { hovered = i; tick(); } }
+
+void TempoPanel::mouseMove (const juce::MouseEvent& e)
+{
+    for (size_t i = 0; i < cells.size(); ++i) if (cells[i].area.contains (e.position)) { hover ((int) i); setMouseCursor (juce::MouseCursor::PointingHandCursor); return; }
+    hover (-1); setMouseCursor (juce::MouseCursor::NormalCursor);
+}
+
+void TempoPanel::mouseDown (const juce::MouseEvent& e)
+{
+    for (const auto& c : cells)
+        if (c.area.contains (e.position)) { juce::SystemClipboard::copyTextToClipboard (c.copy); copied = c.shown; tick(); return; }
+}
+
+bool TempoPanel::keyPressed (const juce::KeyPress& k)
+{
+    if (k != juce::KeyPress::escapeKey) return false;
+    if (onClose) onClose();
+    return true;
+}
+
 Editor::Editor (Processor& p)
     : AudioProcessorEditor (p), plugin (p), presetBar (p.state, presets, keptByPresets),
       compStage (p, "Compression", id::compOn), toneStage (p, "Tone", id::toneOn), cleanStage (p, "Cleanup", id::cleanOn), colourStage (p, "Color", id::shineOn),
@@ -121,7 +243,8 @@ Editor::Editor (Processor& p)
                        { { id::gateHyst, "Hysteresis", "The gate opens at the threshold and only closes this far below it, so it does not flutter on quiet tails." } } }),
       compPanel (p, { { { id::peakRelease, "Peak Release", "How fast the peak stage lets go. Short: lively. Long: steadier." } },
                       { { id::parallel, "Parallel", "Vintage only: share of compressed sound blended with the dry vocal. 100 %: no parallel blend." } },
-                      { { id::ceiling, "Ceiling", "Maximum output level of the final safety limiter." } } })
+                      { { id::ceiling, "Ceiling", "Maximum output level of the final safety limiter." } } }),
+      tempoPanel (p)
 {
     setLookAndFeel (&look);
     setOpaque (true);
@@ -160,6 +283,21 @@ Editor::Editor (Processor& p)
     original.setButtonText (fr ("Hear Original"));
     original.setTooltip (fr ("Compare with the untouched vocal at the same perceived loudness. Ignored when bouncing."));
     original.onClick = [this] { plugin.original = ! plugin.original; tick(); };
+
+    // Les temps de réverbe au tempo : par-dessus tout le reste, sous le bandeau.
+    times.setButtonText (fr ("Reverb Times"));
+    times.setClickingTogglesState (true);
+    times.setColour (juce::TextButton::buttonOnColourId, colour::rose);
+    times.setColour (juce::TextButton::textColourOnId, colour::night);
+    times.setTooltip (fr ("Pre-delay, decay and delay times at your song's tempo, for the reverb and delay on your buses. Luette adds no reverb itself."));
+    times.onClick = [this]
+    {
+        tempoPanel.setVisible (times.getToggleState());
+        if (times.getToggleState()) { tempoPanel.toFront (false); tempoPanel.tick(); tempoPanel.grabKeyboardFocus(); }
+    };
+    tempoPanel.onClose = [this] { times.setToggleState (false, juce::sendNotification); };
+    addAndMakeVisible (times);
+    addChildComponent (tempoPanel);
 
     setSize (1060, 666);
     tick();
@@ -209,6 +347,7 @@ void Editor::tick()
     mix.setEnabled (! running || mixing);
     fit.setEnabled (! running || ! mixing);
     original.setToggleState (plugin.original, juce::dontSendNotification);
+    if (tempoPanel.isVisible()) tempoPanel.tick();
     listenSib.setToggleState (plugin.listenSib, juce::dontSendNotification);
     listenNoise.setToggleState (plugin.listenNoise, juce::dontSendNotification);
     // Le conseil et la barre de progression ne sont redessinés que s'ils changent.
@@ -251,6 +390,8 @@ void Editor::resized()
     area.removeFromTop (14);
     header = area.removeFromTop (shared::style::headerHeight);
     presetBar.setBounds (header.withSizeKeepingCentre (400, 28));
+    times.setBounds (header.withTrimmedRight (14).removeFromRight (128).withSizeKeepingCentre (128, 28));
+    tempoPanel.setBounds (juce::Rectangle<int> (620, 340).withPosition (header.getRight() - 620, header.getBottom() + 6));
     area.removeFromTop (12);
 
     // En bas, ce qui entre et ce qui sort. Au-dessus, à gauche la dynamique et le timbre, à droite le nettoyage et la couleur.

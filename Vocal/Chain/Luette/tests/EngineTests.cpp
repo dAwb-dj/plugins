@@ -1,5 +1,6 @@
 #include "../source/VoiceAnalysis.h"
 #include "../source/VoiceEngine.h"
+#include "../source/Tempo.h"
 #include <cstdio>
 #include <functional>
 using namespace luette;
@@ -160,7 +161,7 @@ int main()
             s.eqDb = {}; s.shineOn = true; s.impact = s.bright = s.air = 0; s.warm = 0.8f; const auto y = render (sr, sine (sr, 500, -8, 1), s).l; double mean = 0; for (size_t i = y.size() / 2; i < y.size(); ++i) mean += y[i]; mean /= (double) y.size() / 2;
             const auto second = tone (y, sr, 1000) - tone (y, sr, 500), third = tone (y, sr, 1500) - tone (y, sr, 500);
             std::printf ("       harmoniques %.1f et %.1f dB\n", second, third);
-            check (second > -45 && third > -45 && second < -20 && third < -20 && std::abs (mean) < 1e-3, "Chaleur : harmoniques audibles mais douces, sans composante continue");
+            check (second > -45 && third > -55 && second < -20 && third < -20 && std::abs (mean) < 1e-3, "Chaleur : harmoniques audibles mais douces, sans composante continue");
             if (sr < 60000) check (tone (render (sr, sine (sr, 15000, -8, 1), s).l, sr, sr - 30000) < -75, "Chaleur : pas de repliement");
         }
         {
@@ -265,6 +266,14 @@ int main()
             const auto nothing = mixVoice (VoiceFacts()); check (nothing.comp > 0.2f && near (nothing.db[1], -1.5, 0.1), "Mode auto : sans mesure, réglages prudents");
         }
         { const auto f = analyseVoice (Mono ((size_t) sr * 8), (size_t) sr * 8, sr); check (f.lufs <= silence && f.lowestNoteHz <= 0 && f.sibilantHz <= 0, "Analyse : le silence ne donne rien"); }
+    }
+    {
+        Tempo t; t.bpm = 120;
+        const auto s = t.spaces(); const auto e = t.echoes();
+        check (near (t.noteMs (4), 500, 1e-9) && near (e[1].ms, 375, 1e-9) && near (e[3].ms, 1000.0 / 6, 1e-9), "Tempo : noires, croche pointee et triolet a 120 BPM");
+        check (near (s[1].preDelayMs, 31.25, 1e-9) && near (s[1].preDelayMs + s[1].decayMs, 1000, 1e-9) && near (s[2].preDelayMs + s[2].decayMs, 2000, 1e-9), "Tempo : pre-delai plus decay = la note visee");
+        t.beats = 6; t.unit = 8; t.bpm = 90;
+        check (near (t.barMs(), 2000, 1e-9), "Tempo : une mesure en 6/8 dure trois noires");
     }
     std::printf (failures ? "\n%d echec(s)\n" : "\nTout passe\n", failures);
     return failures != 0;

@@ -167,5 +167,13 @@ int main (int argc, char** argv)
     const auto open = e->createComponentSnapshot (e->getLocalBounds(), true, 2.0f);
     const auto second = target.getSiblingFile (target.getFileNameWithoutExtension() + "-advanced.png"); second.deleteFile();
     { juce::FileOutputStream stream (second); juce::PNGImageFormat().writeImageToStream (open, stream); }
+
+    // Troisième image : les temps de réverbe, au tempo d'un morceau à 128 BPM.
+    for (auto* child : e->getChildren())
+        if (auto* gear = dynamic_cast<juce::Button*> (child); gear != nullptr && gear->getName() == "Settings") gear->setToggleState (false, juce::sendNotificationSync);
+    p.bpm = 128; editor.showTimes(); editor.tick();
+    const auto times = e->createComponentSnapshot (e->getLocalBounds(), true, 2.0f);
+    const auto third = target.getSiblingFile (target.getFileNameWithoutExtension() + "-times.png"); third.deleteFile();
+    { juce::FileOutputStream stream (third); juce::PNGImageFormat().writeImageToStream (times, stream); }
     return failures != 0;
 }

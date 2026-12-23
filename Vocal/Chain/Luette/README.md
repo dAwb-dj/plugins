@@ -15,6 +15,19 @@ To start from a preset instead: pick it, then click **Calibrate Only**, which se
 
 Listen again if the singer, the mic, the room or the Gain plugin change.
 
+## Reverb Times
+
+Luette adds no reverb or delay: keep them on buses. **Reverb Times**, top right, shows the settings that fit your song's tempo, read from the host (press play once so it knows the tempo and time signature):
+
+| Reverb | Pre-delay | Tail ends on |
+|---|---|---|
+| Room | 1/128 note | 1 beat |
+| Plate | 1/64 note | 2 beats |
+| Hall | 1/32 note | 1 bar |
+| Huge | 1/16 note | 2 bars |
+
+Decay is the tail minus the pre-delay, so pre-delay plus decay lasts exactly the note and the tail dies on the beat. Delay times: 1/4, dotted 1/8, 1/8, 1/8 triplet, 1/16 and 1/2. Click any value to copy it, then paste it into ChromaVerb, Space Designer or your delay. These are starting points: adjust by ear.
+
 ## Controls
 
 | Section | Controls | What it does |
@@ -25,7 +38,7 @@ Listen again if the singer, the mic, the room or the Gain plugin change.
 | | Gate, Range | fades gently between phrases, -15 dB by default, down to -60 dB |
 | | Denoise | removes the learned noise, even under the voice; above 80 % the tone can turn metallic |
 | | De-ess, S Freq | cuts a band around S and SH sounds without touching the air above |
-| Color | Warmth | harmonics on the body of the voice only, same amount at any level |
+| Color | Warmth | harmonics on the body of the voice only, same amount at any level; Tube, Tape and Console give about the same amount for the same setting (about 1.5 % at full) |
 | | Impact | three bands, compressed from above and lifted from below: dense and upfront |
 | | Brightness, Air | lift the top when it is weak, spare the S sounds, add no harmonics |
 | | Double | a detuned copy on each side |

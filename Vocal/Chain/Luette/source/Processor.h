@@ -51,6 +51,9 @@ public:
     std::atomic<bool> listenSib { false }, listenNoise { false };
 
     // Lus par l'interface, écrits par le thread audio.
+    /** Tempo et signature lus dans l'hôte ; 0 tant qu'il n'en a donné aucun. */
+    std::atomic<float> bpm { 0 };
+    std::atomic<int> beatsPerBar { 4 }, beatUnit { 4 };
     LoudnessMeter before, after;
     std::atomic<float> sibDb { 0 }, peaksDb { 0 }, bodyDb { 0 }, voicePeak { 0 }, cleanPeak { 0 }; // maximum depuis la dernière lecture
 

@@ -70,7 +70,8 @@ inline constexpr float fullDrive = 2.2f;
 /** Les trois caractères de la chaleur. Chacun dit quelle part de la voix sature, comment, et où s'arrêtent ses harmoniques.
     Tube : le corps seul, dissymétrique (harmoniques paires, rond). Tape : toute la voix, symétrique, aigus d'abord, comme
     l'accentuation d'enregistrement d'un magnétophone (les aigus forts se tassent), avec la bosse de la tête dans le grave.
-    Console : le bas-médium, comme un transformateur d'entrée, presque symétrique (épaissit sans arrondir). */
+    Console : le bas-médium, comme un transformateur d'entrée, presque symétrique (épaissit sans arrondir).
+    Les trois sont dosés pour qu'un même réglage de Chaleur donne à peu près autant d'harmoniques : environ 1,5 % à fond. */
 struct Flavour
 {
     std::array<Biquad::Coefs, 2> in, out;
@@ -81,7 +82,7 @@ struct Flavour
         {
             case 1:  return { { Biquad::highShelf (rate, 3000, 6), {} }, { Biquad::highShelf (rate, 3000, -6), Biquad::lowPass (rate, 10000) }, 0.01f, 1.3f };
             case 2:  return { { Biquad::lowPass (rate, 700, cutQ[0]), Biquad::lowPass (rate, 700, cutQ[1]) }, { Biquad::lowPass (rate, 9000, cutQ[0]), Biquad::lowPass (rate, 9000, cutQ[1]) }, 0.02f, 1.3f };
-            default: return { { Biquad::lowPass (rate, 1800, cutQ[0]), Biquad::lowPass (rate, 1800, cutQ[1]) }, { Biquad::lowPass (rate, 5000, cutQ[0]), Biquad::lowPass (rate, 5000, cutQ[1]) }, 0.25f, 1.0f };
+            default: return { { Biquad::lowPass (rate, 1800, cutQ[0]), Biquad::lowPass (rate, 1800, cutQ[1]) }, { Biquad::lowPass (rate, 5000, cutQ[0]), Biquad::lowPass (rate, 5000, cutQ[1]) }, 0.12f, 0.8f };
         }
     }
 };

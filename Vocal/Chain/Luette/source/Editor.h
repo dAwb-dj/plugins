@@ -1,5 +1,6 @@
 #pragma once
 #include "Presets.h"
+#include "Tempo.h"
 #include "Views.h"
 #include <ui/Choice.h>
 
@@ -50,6 +51,34 @@ struct Panel final : juce::Component
     std::vector<juce::Component*> extras; // boutons ajoutés à droite
 };
 
+/** Temps de réverbe et d'écho au tempo du morceau, à recopier dans les effets des bus. Un clic sur une valeur la copie. */
+class TempoPanel final : public juce::Component
+{
+public:
+    explicit TempoPanel (Processor& p) : plugin (p) { setVisible (false); setWantsKeyboardFocus (true); }
+    /** Relit le tempo de l'hôte ; ne redessine que s'il a changé. */
+    void tick();
+    void resized() override { layout(); }
+    void paint (juce::Graphics&) override;
+    void mouseMove (const juce::MouseEvent&) override;
+    void mouseExit (const juce::MouseEvent&) override { hover (-1); }
+    void mouseDown (const juce::MouseEvent&) override;
+    bool keyPressed (const juce::KeyPress&) override;
+    std::function<void()> onClose;
+
+private:
+    struct Cell { juce::Rectangle<float> area; juce::String copy, shown; };
+    void layout();
+    void hover (int);
+    Processor& plugin;
+    Tempo tempo;
+    bool known = false;
+    std::vector<Cell> cells;
+    int hovered = -1;
+    juce::String copied;
+    juce::int64 shown = 0;
+};
+
 class Editor final : public juce::AudioProcessorEditor, private juce::Timer
 {
 public:
@@ -57,6 +86,8 @@ public:
     ~Editor() override;
     void tick();
     void refreshPreset() { presetBar.refresh(); }
+    /** Pour la capture : ouvre les temps de réverbe. */
+    void showTimes() { times.setToggleState (true, juce::sendNotificationSync); }
     void paint (juce::Graphics&) override;
     void paintOverChildren (juce::Graphics&) override;
     void resized() override;
@@ -83,7 +114,8 @@ private:
     Gear cleanGear, compGear;
     Panel cleanPanel, compPanel;
     juce::TextButton listenSib, listenNoise;
-    juce::TextButton mix, fit, original;
+    juce::TextButton mix, fit, original, times;
+    TempoPanel tempoPanel;
     juce::Rectangle<int> header, bar, adviceArea;
     float averageReduction = 0;
     juce::int64 shownAdvice = 0;
