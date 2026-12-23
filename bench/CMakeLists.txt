@@ -14,5 +14,5 @@ add_bench(RessacBench   BENCH_PLUGIN_RESSAC   Dynamics/Sidechain/Ressac   Proces
 add_bench(LaminoirBench BENCH_PLUGIN_LAMINOIR Dynamics/Multiband/Laminoir Processor.cpp Editor.cpp)
 add_bench(VernisBench   BENCH_PLUGIN_VERNIS   Mastering/Chain/Vernis      Processor.cpp Reference.cpp Assistant.cpp Autopilot.cpp Editor.cpp Views.cpp)
 add_bench(LimailleBench BENCH_PLUGIN_LIMAILLE Synths/Hybrid/Limaille     Processor.cpp Import.cpp Editor.cpp Views.cpp FxView.cpp SoundView.cpp PlayView.cpp TableEditor.cpp BrowseView.cpp)
-target_compile_definitions(LimailleBench PRIVATE SYNTH_ROLE="bench")
+target_compile_definitions(LimailleBench PRIVATE SYNTH_ROLE="bench" LIMAILLE_PIANO="${CMAKE_SOURCE_DIR}/Synths/Hybrid/Limaille/assets/piano")
 add_bench(LuetteBench   BENCH_PLUGIN_LUETTE   Vocal/Chain/Luette          Processor.cpp Assistant.cpp Editor.cpp Views.cpp)

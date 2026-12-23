@@ -39,7 +39,7 @@ File resolve (const String& reference, const juce::Array<File>& also)
 }
 
 struct Raw { std::shared_ptr<const Clip> clip; juce::StringPairArray facts; bool cut = false; String problem; };
-static Raw read (const File& file)
+static Raw read (const File& file, int versions = Clip::most)
 {
     Raw out; juce::AudioFormatManager formats; formats.registerBasicFormats();
     const std::unique_ptr<juce::AudioFormatReader> reader (formats.createReaderFor (file));
@@ -50,7 +50,7 @@ static Raw read (const File& file)
     if (! reader->read (&b, 0, n, 0, true, channels > 1)) { out.problem = "Cannot read " + file.getFileName(); return out; }
     std::vector<f2> v ((size_t) n); const auto* l = b.getReadPointer (0); const auto* r = b.getReadPointer (channels - 1); const auto clean = [] (float x) { return std::isfinite (x) ? juce::jlimit (-8.0f, 8.0f, x) : 0.0f; };
     for (int i = 0; i < n; ++i) v[(size_t) i] = f2 { clean (l[i]), clean (r[i]) };
-    out.clip = Clip::make (v, reader->sampleRate); return out;
+    out.clip = Clip::make (v, reader->sampleRate, versions); return out;
 }
 
 /** Longueur du cycle vers « at », en échantillons, 0 si le son n'a pas de hauteur nette (différence moyenne normalisée). */
@@ -113,7 +113,18 @@ static String textOf (const File& file, juce::StringPairArray& defines, int dept
     return out;
 }
 
-Loaded instrument (const File& file)
+/** Le piano livré avec le plugin : à côté du programme une fois installé, dans les sources pour les outils de test. */
+File grandPianoFile()
+{
+   #ifdef LIMAILLE_PIANO
+    return File (LIMAILLE_PIANO).getChildFile ("Grand Piano.sfz");
+   #else
+    return File::getSpecialLocation (File::currentExecutableFile).getParentDirectory().getSiblingFile ("Resources/Piano/Grand Piano.sfz");
+   #endif
+}
+
+// « versions » : octaves préparées. Un piano, enregistré toutes les trois notes, ne se lit jamais beaucoup plus vite : deux suffisent, et la mémoire y gagne.
+Loaded instrument (const File& file, int versions)
 {
     if (! file.existsAsFile()) return { nullptr, nullptr, "Missing: " + file.getFileName() };
     if (file.getSize() > 16 * 1024 * 1024) return { nullptr, nullptr, file.getFileName() + " is not an SFZ instrument" };
@@ -147,7 +158,7 @@ Loaded instrument (const File& file)
         const auto has = [&] (const char* k) { return w.find (k) != w.end(); }; const auto get = [&] (const char* k, const String& otherwise = {}) { const auto it = w.find (k); return it == w.end() ? otherwise : it->second; };
         const auto trigger = get ("trigger", "attack"); if (! has ("sample") || get ("sample").startsWithChar ('*') || (trigger != "attack" && trigger != "first")) continue;
         const auto path = (control["default_path"] + get ("sample")).replaceCharacter ('\\', '/'); const auto where = File::isAbsolutePath (path) ? File (path) : file.getParentDirectory().getChildFile (path);
-        if (clips.find (path) == clips.end()) { if (full) continue; auto r = read (where); if (r.clip == nullptr) missing.add (where.getFileName()); else { weight += r.clip->length; full = weight > heaviest; } clips[path] = std::move (r); }
+        if (clips.find (path) == clips.end()) { if (full) continue; auto r = read (where, versions); if (r.clip == nullptr) missing.add (where.getFileName()); else { weight += r.clip->length; full = weight > heaviest * (versions < Clip::most ? 2 : 1); } clips[path] = std::move (r); }
         const auto& raw = clips[path]; if (raw.clip == nullptr) continue;
         Zone z; z.clip = raw.clip; const auto single = keyFrom (get ("key"), -1); z.lowKey = keyFrom (get ("lokey"), single >= 0 ? single : 0); z.highKey = keyFrom (get ("hikey"), single >= 0 ? single : 127); if (z.highKey < 0) continue;
         z.lowVelocity = get ("lovel", "0").getIntValue(); z.highVelocity = get ("hivel", "127").getIntValue(); const auto marked = rootFrom (raw.facts);
@@ -234,7 +245,7 @@ void Sources::load (int o, const Wish& wish, const juce::Array<File>& folders)
     if (wish.kind != Kind::wavetable && wish.sound.isNotEmpty())
     {
         wanted = true;
-        if (wish.sound.startsWith ("factory:")) { if (const auto i = soundNamed (wish.sound.substring (8).toStdString()); i >= 0) got.sound = Shelf::get().factory (i); else got.problem = "Unknown sound: " + wish.sound.substring (8); }
+        if (wish.sound.startsWith ("factory:")) { if (const auto i = soundNamed (wish.sound.substring (8).toStdString()); i == grandPiano) { got = import::instrument (import::grandPianoFile(), 2); if (got.sound == nullptr) got.problem = "Grand Piano is missing: reinstall Limaille"; } else if (i >= 0) got.sound = Shelf::get().factory (i); else got.problem = "Unknown sound: " + wish.sound.substring (8); }
         else if (const auto f = import::resolve (wish.sound, folders); f == File()) got.problem = "Missing: " + wish.sound.fromLastOccurrenceOf ("/", false, false);
         else got = import::isInstrument (f) ? import::instrument (f) : import::sound (f);
         if (got.sound != nullptr && wish.kind == Kind::spectral) got.sound->analyse();

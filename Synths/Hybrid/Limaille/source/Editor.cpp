@@ -171,6 +171,12 @@ PitchCard::PitchCard (Processor& p) : Card (p)
     at = { &knob (globalAt + global::tune, "Tune"), &knob (globalAt + global::drift, "Drift"), &knob (globalAt + global::bendUp, "Bend Up"), &knob (globalAt + global::bendDown, "Bend Down"), &toggle (globalAt + global::series, "Filter 1 feeds filter 2"), &menu (playAt + play::mpe), &bar (playAt + play::noteBend, "Note bend") };
     static_cast<Menu*> (at[5])->setTooltip ("For keyboards that send each note on its own channel. The main channel carries the pedal and the wheels. Slide, Aftertouch and Pitch Bend then follow each note");
 }
+void PitchCard::paint (juce::Graphics& g)
+{
+    // Mention demandée par la licence des enregistrements.
+    Card::paint (g); g.setColour (palette.text.withMultipliedAlpha (0.75f)); g.setFont (font (11.0f));
+    g.drawFittedText ("Grand Piano: from Salamander Grand Piano by Alexander Holm, CC BY 3.0,\ncreativecommons.org/licenses/by/3.0. Modified: trimmed, retuned, evened, 16 bits.", getLocalBounds().reduced (24, 14).removeFromBottom (32), juce::Justification::bottomLeft, 2);
+}
 void PitchCard::resized() { auto a = getLocalBounds().reduced (24, 10); a.removeFromTop (130); spread (a.removeFromTop (150), { at[0], at[1], at[2], at[3] }); a.removeFromTop (34); at[4]->setBounds (a.removeFromTop (22)); a.removeFromTop (16); auto r = a.removeFromTop (24); at[5]->setBounds (r.removeFromLeft (140)); r.removeFromLeft (10); at[6]->setBounds (r.removeFromLeft (140)); }
 
 //==============================================================================

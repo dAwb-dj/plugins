@@ -24,7 +24,7 @@ struct Clip
     /** Version à lire pour avancer de « step » échantillons d'origine par échantillon rendu. */
     int levelFor (float step) const { step = std::abs (step); auto l = 0; while (step > 1.35f && l + 1 < levels) { step *= 0.5f; ++l; } return l; }
 
-    static std::shared_ptr<const Clip> make (const std::vector<f2>& sound, double sampleRate)
+    static std::shared_ptr<const Clip> make (const std::vector<f2>& sound, double sampleRate, int versions = most)
     {
         auto c = std::make_shared<Clip>(); c->rate = (float) sampleRate; c->length = (int) sound.size();
         for (const auto& s : sound) if (s.x != s.y) { c->mono = false; break; }
@@ -34,7 +34,7 @@ struct Clip
         constexpr int half = 23; float taps[half + 1]; auto total = 0.0;
         for (int k = 0; k <= half; ++k) { const auto x = 1.5707963 * k; const auto w = 0.42 + 0.5 * std::cos (3.14159265 * k / (half + 1)) + 0.08 * std::cos (6.2831853 * k / (half + 1)); taps[k] = (float) ((k == 0 ? 1.0 : std::sin (x) / x) * w); total += (k == 0 ? 1 : 2) * taps[k]; }
         for (auto& t : taps) t = (float) (t / total);
-        while (c->levels < most && from.size() > 256)
+        while (c->levels < versions && from.size() > 256)
         {
             std::vector<f2> next ((from.size() + 1) / 2); const auto n = (int) from.size(); const auto at = [&] (int i) { return i < 0 || i >= n ? f2 (0.0f) : from[(size_t) i]; };
             for (int i = 0; i < (int) next.size(); ++i) { auto sum = f2 (taps[0]) * at (2 * i); for (int k = 1; k <= half; k += 2) sum += f2 (taps[k]) * (at (2 * i - k) + at (2 * i + k)); next[(size_t) i] = sum; }

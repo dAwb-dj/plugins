@@ -59,7 +59,7 @@ class BusCard final : public Card { public: BusCard (Processor&, int); void resi
 class StripCard final : public Card { public: StripCard (Processor&, const char*, int on, int route, std::vector<std::pair<int, const char*>>); void resized() override; private: juce::Component *power = nullptr, *way = nullptr; std::vector<juce::Component*> at; };
 class MatrixCard final : public Card { public: MatrixCard (Processor&, int from, int to); void resized() override; void paint (juce::Graphics&) override; void tick (bool) override; private: juce::int64 effects = -1; std::vector<std::array<juce::Component*, 7>> rows; };
 class VoiceCard final : public Card { public: explicit VoiceCard (Processor&); void resized() override; void paint (juce::Graphics&) override; private: std::vector<juce::Component*> at; std::unique_ptr<shared::style::Choice> mode; };
-class PitchCard final : public Card { public: explicit PitchCard (Processor&); void resized() override; private: std::vector<juce::Component*> at; };
+class PitchCard final : public Card { public: explicit PitchCard (Processor&); void resized() override; void paint (juce::Graphics&) override; private: std::vector<juce::Component*> at; };
 
 class EnvelopeCard final : public Card
 {

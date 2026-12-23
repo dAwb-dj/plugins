@@ -14,7 +14,7 @@ namespace import
 {
     bool isSound (const juce::File&); bool isInstrument (const juce::File&);
     Loaded sound (const juce::File&);
-    Loaded instrument (const juce::File& sfz);
+    Loaded instrument (const juce::File& sfz, int versions = Clip::most); juce::File grandPianoFile();
     /** Une table d'ondes tirée d'un fichier : images de 2048 échantillons si sa longueur s'y prête, un cycle seul s'il est court,
         sinon 64 cycles prélevés le long du son. */
     Loaded table (const juce::File&);

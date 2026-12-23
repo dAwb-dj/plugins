@@ -23,7 +23,10 @@ inline constexpr FactorySound factorySounds[] {
     { "Clock Ticks", false, "Broken Clock" },
     { "Tine Piano", true, "Hammered Rods" },
     { "Pipe Organ", true, "Breathing Pipes" },
-    { "Synthetic Piano", true, "Club Grand", true } };
+    { "Synthetic Piano", true, "Club Grand", true },
+    { "Grand Piano", true, "Grand Piano" } };
+/** Le seul son enregistré : lu dans le dossier du plugin (Import.cpp), pas calculé ici. */
+inline constexpr int grandPiano = 15;
 
 namespace detail
 {

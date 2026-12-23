@@ -1,6 +1,6 @@
 # Limaille
 
-Limaille is an original hybrid synthesizer for macOS, with its own engine, interface, wavetables and sounds. Each oscillator reads a wavetable, a sample, a multisampled instrument, a cloud of grains or a spectral analysis. Every wavetable, factory sound and impulse response is computed by formula: the plugin contains no recording. The 154 presets were made for it.
+Limaille is an original hybrid synthesizer for macOS, with its own engine, interface, wavetables and sounds. Each oscillator reads a wavetable, a sample, a multisampled instrument, a cloud of grains or a spectral analysis. Wavetables, impulse responses and factory sounds are computed by formula, except one: the Grand Piano is a real recording ([credits](#grand-piano)). The 160 presets were made for it.
 
 ![Limaille, oscillator page](../../../docs/screenshots/limaille.png)
 
@@ -21,6 +21,7 @@ The script builds, signs and installs the plugin for your user, then runs Apple'
 | Family | What is there |
 |---|---|
 | Pluck, Lead, Chords, Bass, Arp | festival and progressive house sounds: stacked saws, snapping filters, delays in time with the song, pumping basses |
+| Piano | six dance pianos built on a recorded grand: bright, hard, octaves, with a saw, short stab, soft |
 | Keys | electric pianos, organs, warm and lo-fi keys |
 | 8-Bit | pulses, stepped triangle, coarse noise, very fast arpeggios, drums |
 | Layers | six sets of sounds that are meant to be stacked |
@@ -30,13 +31,19 @@ A preset is named after its use and its sound: `Pluck - Bright Saw`, `Bass - Dee
 
 ### Stacking presets
 
-The sets are Festival, Electro, House, Bass, Progressive and Big Room. Search the name of a set and "layer" in the browser to see its three or four parts, among Attack, Body, Wide, Sub and 8-Bit.
+The sets are Festival, Electro, House, Bass, Progressive and Big Room. Search the name of a set and "layer" in the browser to see its three or four parts, among Attack, Body, Piano, Wide, Sub and 8-Bit.
 
 1. Make one track per part, load one preset on each, and give all of them the same notes.
 2. Try the 8-Bit part one octave higher: it is the thin square wave that makes the stack sparkle.
 3. In Logic Pro, select the tracks and create a Summing Track Stack to control them together.
 
 Default levels are set for the whole set, so a part played alone is quieter than other presets. Sub parts are mono.
+
+### Grand Piano
+
+The sounds come from [Salamander Grand Piano](https://github.com/sfzinstruments/SalamanderGrandPiano) by Alexander Holm, under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). They were modified for Limaille: 4 of 16 velocities kept, trimmed, shortened with a fade, microphones aligned and recentered, retuned, levels evened, converted to 16 bits. See [the full credits](assets/piano/LICENSES.md).
+
+The recording is 18 MB in each format, and takes about 260 MB of memory once a preset uses it, shared between the tracks of a same process. Nothing is loaded otherwise. Notes last 1 to 6 seconds depending on the key.
 
 ## Using it
 
@@ -95,4 +102,4 @@ With MPE on, the arpeggiator and clips play without per-note expression. The MPE
 
 ## License
 
-AGPLv3, see [LICENSE.md](../../../LICENSE.md). Built with [JUCE](https://juce.com).
+AGPLv3, see [LICENSE.md](../../../LICENSE.md), except the piano recordings in `assets/piano`, under CC BY 3.0. Built with [JUCE](https://juce.com).
