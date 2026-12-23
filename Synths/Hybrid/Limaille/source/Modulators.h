@@ -181,6 +181,8 @@ public:
     void follow (double songPhase) { phase = songPhase - std::floor (songPhase); }
     float x() const { return value; }
     float y() const { return second; }
+    /** Part déjà montée après le retard, de 0 à 1 : une liaison qui va dans les deux sens reste centrée tant que le LFO n'est pas entré. */
+    float swell() const { return open; }
     float position() const { return (float) shownPhase; }
 
     void advance (const float* p, const LfoTables& t, float hz, float seconds, Random& random)
@@ -202,12 +204,12 @@ public:
             case LfoType::chaos2: spin (hz * moving * 6.0, false); a = level (cx / 24 + 0.47); b = level (cy / 24 + 0.55); break;
             case LfoType::hold: if (wrapped) { held = random.unit(); heldY = random.unit(); } a = held; b = heldY; break;
         }
-        if (p[lfo::rise] > 0) { const auto in = std::clamp ((age - p[lfo::delay]) / p[lfo::rise], 0.0f, 1.0f); a *= in; b *= in; }
-        if (fresh || p[lfo::smooth] <= 0) { value = a; second = b; fresh = false; }
+        auto in = 1.0f; if (p[lfo::rise] > 0) { in = std::clamp ((age - p[lfo::delay]) / p[lfo::rise], 0.0f, 1.0f); a *= in; b *= in; }
+        if (fresh || p[lfo::smooth] <= 0) { value = a; second = b; open = in; fresh = false; }
         else
         {
             const auto k = 1 - std::exp (-seconds / (0.25f * p[lfo::smooth] * p[lfo::smooth] + 1.0e-5f));
-            value += (a - value) * k; second += (b - second) * k;
+            value += (a - value) * k; second += (b - second) * k; open += (in - open) * k;
         }
     }
 
@@ -229,6 +231,6 @@ private:
     }
 
     double phase = 0, shownPhase = 0, cx = 0.5, cy = 0.2, cz = 20;
-    float age = 0, value = 0, second = 0, held = 0.5f, heldY = 0.5f; bool fresh = true;
+    float age = 0, value = 0, second = 0, open = 1, held = 0.5f, heldY = 0.5f; bool fresh = true;
 };
 }

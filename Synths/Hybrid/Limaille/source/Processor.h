@@ -80,6 +80,7 @@ public:
     /** Donne aux réglages les points et la note d'un son tout juste chargé, s'il vient d'un choix fait à la main. */
     void adopt();
     juce::String nameOfSound (int o) const;
+    static void renew (juce::ValueTree&);
     Shape sieve (int o) const { const auto t = state.state.getProperty (key ("sieve", o)).toString(); return Shape::parse (t.isEmpty() ? "0,1,0;1,1,0" : t.toStdString()); }
     void setSieve (int o, const Shape& s) { state.state.setProperty (key ("sieve", o), juce::String (s.text()), nullptr); }
     // Arpégiateur et clips

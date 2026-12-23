@@ -70,6 +70,13 @@ int main()
         Rig x; x.push(); x.e->noteOn (69, 1); x.play (1); check (std::abs (pitchOf (x.l, 0.2, 1) - 440) < 0.05, "La 440 : " + num (pitchOf (x.l, 0.2, 1), 3) + " Hz");
         check (rms (x.l, 0.2, 1) > -20 && peak (x.l) < 1, "Niveau d'une note : " + num (rms (x.l, 0.2, 1)) + " dB");
     }
+    {   // Un vibrato qui attend avant d'entrer laisse la note juste, puis la balance autour d'elle.
+        Rig x; x.set ("l1_sync", 0); x.set ("l1_rate", 6); x.set ("l1_delay", 0.5f); x.set ("l1_rise", 0.2f); x.link (0, source::lfo1, "a_coarse", 0.004f, true); x.push(); x.e->noteOn (69, 1); x.play (3);
+        check (std::abs (pitchOf (x.l, 0.02, 0.45) - 440) < 0.2 && std::abs (pitchOf (x.l, 1, 2.9) - 440) < 1.5, "Vibrato retarde : juste avant (" + num (pitchOf (x.l, 0.02, 0.45), 2) + " Hz) et centre apres (" + num (pitchOf (x.l, 1, 2.9), 2) + " Hz)");
+        auto exact = true; const std::pair<int, int> same[] { { 18, 0 }, { 19, 21 }, { 20, 42 }, { 21, 63 } }; // Sine, Triangle, Saw, Square : les mêmes formes que dans « Sine to Square »
+        for (const auto& [shape, frame] : same) { const auto &one = *TableStore::get().load (shape), &many = *TableStore::get().load (0); for (int i = 0; i < Wavetable::size; ++i) exact &= std::abs (one.frame (0, 0)[i] - many.frame (0, frame)[i]) < 1.0e-5f && one.frame (0, 1)[i] == one.frame (0, 0)[i]; }
+        check (exact, "Sine, Triangle, Saw et Square : formes exactes, a toute position");
+    }
     {   // Repliement : scie très aiguë, on mesure ce qui n'est pas un harmonique.
         for (const auto note : { 84, 96, 108 })
         {
@@ -189,7 +196,7 @@ int main()
     {   // Justesse des effets
         Rig s; place (s, 0, Fx::shifter, { { "Shift", 100 }, { "Fine", 0 } }, 0, 1); s.push(); s.e->noteOn (69, 1); s.play (1.3); const auto up = tone (s.l, 540, 0.2), other = std::max (tone (s.l, 340, 0.2), tone (s.l, 440, 0.2)); check (up - other > 40, "Decaleur +100 Hz : 440 devient 540, le reste " + num (other - up) + " dB plus bas");
         Rig d; place (d, 0, Fx::delay, { { "Feedback", 0 } }, 0, 1); d.set ("e1_sustain", 0); d.set ("e1_decay", 0.02f); d.e->setTransport (120, 0, false); d.push(); d.e->noteOn (81, 1); d.play (0.7); check (rms (d.l, 0.37, 0.40) > rms (d.l, 0.02, 0.36) + 25, "Delay : l'echo tombe a 375 ms, la croche pointee a 120");
-        for (const auto want : { 1.0f, 4.0f }) { Rig r; place (r, 0, Fx::reverb, { { "Decay", want }, { "Damp", 0 }, { "Motion", 0 } }, 1, 1); r.set ("a_on", 0); r.set ("noise_on", 1); r.set ("e1_sustain", 0); r.set ("e1_decay", 0.03f); r.push(); r.e->noteOn (60, 1); r.play (want + 0.5); const auto a = 0.15, b = 0.15 + want * 0.5, fall = (rms (r.l, a, a + 0.1) - rms (r.l, b, b + 0.1)) / (b - a), t60 = 60 / fall; check (std::abs (t60 / want - 1) < 0.25, "Reverb reglee a " + num (want) + " s : " + num (t60, 2) + " s mesurees"); }
+        for (const auto want : { 1.0f, 4.0f }) { Rig r; place (r, 0, Fx::reverb, { { "Decay", want }, { "Damp", 0 }, { "Modulation", 0 } }, 1, 1); r.set ("a_on", 0); r.set ("noise_on", 1); r.set ("e1_sustain", 0); r.set ("e1_decay", 0.03f); r.push(); r.e->noteOn (60, 1); r.play (want + 0.5); const auto a = 0.15, b = 0.15 + want * 0.5, fall = (rms (r.l, a, a + 0.1) - rms (r.l, b, b + 0.1)) / (b - a), t60 = 60 / fall; check (std::abs (t60 / want - 1) < 0.25, "Reverb reglee a " + num (want) + " s : " + num (t60, 2) + " s mesurees"); }
         Rig c; place (c, 0, Fx::compressor, { { "Threshold", -30 }, { "Ratio", 20 } }); const auto pumped = [&] (float g) { Rig x; place (x, 0, Fx::compressor, { { "Threshold", -40 }, { "Ratio", 20 } }); x.set ("a_level", g); x.push(); x.e->noteOn (69, 1); x.play (0.6); return rms (x.l, 0.3, 0.6); }; const auto range = pumped (1) - pumped (0.25f); check (range > 0.2 && range < 1.5, "Compresseur 20:1 : 12 dB d'ecart en deviennent " + num (range));
         Rig m; place (m, 0, Fx::utility, { { "Pan", -1 } }); m.link (0, source::macro1, "x1_k1", 1); m.set ("macro1", 1); m.push(); m.e->noteOn (60, 1); m.play (0.3); check (rms (m.l, 0.1, 0.3) < -80 && rms (m.r, 0.1, 0.3) > -30, "Un reglage d'effet se module : la macro pousse le son a droite");
     }

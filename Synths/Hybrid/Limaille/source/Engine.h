@@ -31,7 +31,7 @@ struct Context
     const Material* materials[oscCount] {}; Kind kinds[oscCount] {}; Cloud* clouds[oscCount] {}; Weave* weaves[oscCount] {}; // une place par voix, créées à la demande
     float sieves[oscCount][257] {};
     LfoTables lfoTables[lfoCount];
-    float lfoX[lfoCount] {}, lfoY[lfoCount] {};           // LFO communs (libres ou mono)
+    float lfoX[lfoCount] {}, lfoY[lfoCount] {}, lfoIn[lfoCount] {}; // LFO communs (libres ou mono)
     bool lfoUsed[lfoCount] {}, lfoShared[lfoCount] {}, envUsed[envCount] {};
     Link links[slotCount] {}; Target targets[slotCount] {}; int targetCount = 0; // réglages visés dans les voix
     Target after[slotCount] {}; int afterCount = 0;                                  // et dans les effets
@@ -254,6 +254,12 @@ public:
             default: return 0;
         }
     }
+    /** Ce qu'une liaison dans les deux sens retire pour se centrer : moins de 1 tant qu'un LFO monte après son retard. */
+    float middle (const Context& c, int s) const
+    {
+        const auto l = s >= source::lfoY1 && s < source::slide ? s - source::lfoY1 : s >= source::lfo1 && s < source::macro1 ? s - source::lfo1 : -1;
+        return l < 0 ? 1.0f : c.lfoShared[l] ? c.lfoIn[l] : lfos[l].swell();
+    }
     /** Réglage modulé : sa valeur de 0 à 1, plus ses liaisons. */
     float total (const Context& c, const Target& target) const
     {
@@ -263,7 +269,7 @@ public:
             const auto& link = c.links[i];
             auto v = read (c, link.source);
             if (link.curve != 0) v = curved (v, link.curve);
-            if (link.bipolar) v = 2 * v - 1;
+            if (link.bipolar) v = 2 * v - middle (c, link.source);
             if (link.via != source::none) v *= read (c, link.via);
             sum += link.amount * v;
         }
@@ -537,7 +543,7 @@ private:
                 if (songRuns && (int) p[lfo::mode] == (int) LfoMode::free && p[lfo::sync] > 0.5f && (int) p[lfo::type] < (int) LfoType::chaos1)
                     shared[l].follow (song / divisions[std::clamp ((int) p[lfo::division], 0, 15)].beats);
                 shared[l].advance (p, c.lfoTables[l], lfoHz (c, p), seconds, random);
-                c.lfoX[l] = shared[l].x(); c.lfoY[l] = shared[l].y();
+                c.lfoIn[l] = shared[l].swell(); c.lfoX[l] = shared[l].x(); c.lfoY[l] = shared[l].y();
             }
         song += seconds * c.bpm / 60;
     }

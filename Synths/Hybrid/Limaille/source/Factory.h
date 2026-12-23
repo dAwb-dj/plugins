@@ -6,9 +6,24 @@
 /** Les sons d'usine des moteurs à enregistrement : tous fabriqués ici, par calcul. Aucun fichier, aucune prise de son. */
 namespace limaille
 {
-struct FactorySound { const char* name; bool instrument; };
-inline constexpr FactorySound factorySounds[] { { "Glass Choir", false }, { "Rust Talk", false }, { "Bowed Girder", false }, { "Slow Furnace", false }, { "Tuned Rain", false }, { "Magnet Hum", false }, { "Paper Storm", false },
-                                               { "Struck Tin", false }, { "Plucked Wire", false }, { "Hollow Log", false }, { "Yard Kit", false }, { "Broken Clock", false }, { "Hammered Rods", true }, { "Breathing Pipes", true }, { "Club Grand", true } };
+/** « was » : le nom d'avant la 0.7, encore écrit dans les projets et les presets enregistrés. « old » : gardé pour eux, absent des menus. */
+struct FactorySound { const char* name; bool instrument; const char* was; bool old = false; };
+inline constexpr FactorySound factorySounds[] {
+    { "Choir", false, "Glass Choir" },
+    { "Robot Voice", false, "Rust Talk" },
+    { "Bowed Metal", false, "Bowed Girder" },
+    { "Low Drone", false, "Slow Furnace" },
+    { "Rain Drops", false, "Tuned Rain" },
+    { "Electric Hum", false, "Magnet Hum" },
+    { "Paper Noise", false, "Paper Storm" },
+    { "Metal Hit", false, "Struck Tin" },
+    { "Plucked String", false, "Plucked Wire" },
+    { "Wood Hit", false, "Hollow Log" },
+    { "Drum Kit", false, "Yard Kit" },
+    { "Clock Ticks", false, "Broken Clock" },
+    { "Tine Piano", true, "Hammered Rods" },
+    { "Pipe Organ", true, "Breathing Pipes" },
+    { "Synthetic Piano", true, "Club Grand", true } };
 
 namespace detail
 {
@@ -218,5 +233,5 @@ inline std::shared_ptr<const Material> buildSound (int which)
     m->finish(); return m;
 }
 /** Rang d'un son d'usine, -1 s'il n'existe pas. */
-inline int soundNamed (const std::string& name) { for (int i = 0; i < (int) std::size (factorySounds); ++i) if (name == factorySounds[i].name) return i; return -1; }
+inline int soundNamed (const std::string& name) { for (int i = 0; i < (int) std::size (factorySounds); ++i) if (name == factorySounds[i].name || name == factorySounds[i].was) return i; return -1; }
 }

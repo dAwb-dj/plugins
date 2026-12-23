@@ -99,9 +99,14 @@ struct Spec
     }
 };
 
-inline const std::vector<std::string> tableNames { "Raw Bar", "Slow Rasp", "Bright Rib", "Open Mouth", "Struck Bell", "Folded Sheet", "Thin Blade", "Wire Comb",
-                                                   "Engine Room", "Stopped Pipe", "Coarse Grit", "Dust Cloud", "Gravel", "Hollow Reed", "Iron Core", "Torn Edge", "Pixel Stairs", "Pocket Circuit" };
-inline const std::vector<std::string> warpNames { "No Warp", "Sync", "Soft Sync", "Bend In", "Bend Out", "Squeeze", "Skew", "Mirror", "Stairs", "Fold", "FM", "Phase", "AM", "Ring" };
+// La place d'un nom est l'adresse enregistrée dans les projets : on ajoute à la fin, on ne déplace rien.
+inline const std::vector<std::string> tableNames { "Sine to Square", "Saw Brightness", "Harmonic Sweep", "Vowels", "Bell", "Folded Sine", "Pulse Width", "Comb Saw",
+                                                   "FM Growl", "Organ", "Bitcrushed Sine", "Random Harmonics", "Noisy Digital", "Reed", "FM Metal", "Sync Saw", "8-Bit Triangle", "8-Bit Pulse",
+                                                   "Sine", "Triangle", "Saw", "Square" };
+/** L'ordre du menu : les formes simples d'abord. */
+struct TableGroup { const char* name; std::vector<int> tables; };
+inline const std::vector<TableGroup> tableGroups { { "Basic", { 18, 19, 20, 21, 6, 0 } }, { "Analog", { 1, 15, 7, 9, 13 } }, { "Digital", { 8, 14, 4, 5, 2, 11, 12 } }, { "Vocal", { 3 } }, { "8-Bit", { 17, 16, 10 } } };
+inline const std::vector<std::string> warpNames { "No Warp", "Sync", "Soft Sync", "Bend In", "Bend Out", "Pulse Width", "Skew", "Mirror", "Quantize", "Wavefold", "FM", "Phase Mod", "AM", "Ring Mod" };
 inline const std::vector<std::string> sourceNames { "None", "Env 1", "Env 2", "Env 3", "Env 4", "LFO 1", "LFO 2", "LFO 3", "LFO 4", "LFO 5", "LFO 6", "LFO 7", "LFO 8", "LFO 9", "LFO 10",
                                                     "Macro 1", "Macro 2", "Macro 3", "Macro 4", "Macro 5", "Macro 6", "Macro 7", "Macro 8",
                                                     "Velocity", "Note", "Mod Wheel", "Pitch Bend", "Aftertouch", "Random", "Alternate",
@@ -165,7 +170,7 @@ inline std::vector<Spec> buildSpecs()
     put (subAt + sub::pan, "sub_pan", "Sub pan", -1, 1, 0, Law::linear, "pan", 0, 320 + sub::pan);
     pick (subAt + sub::route, "sub_route", "Sub route", routes, 0);
     toggle (noiseAt + noise::on, "noise_on", "Noise on", false);
-    pick (noiseAt + noise::type, "noise_type", "Noise type", { "White", "Pink", "Brown", "Crackle", "Digital" }, 0);
+    pick (noiseAt + noise::type, "noise_type", "Noise type", { "White", "Pink", "Brown", "Crackle", "8-Bit" }, 0);
     put (noiseAt + noise::colour, "noise_colour", "Noise color", -1, 1, 0, Law::linear, "%", 0, 336 + noise::colour);
     put (noiseAt + noise::level, "noise_level", "Noise level", 0, 1, 0.3f, Law::linear, "%", 0, 336 + noise::level);
     put (noiseAt + noise::width, "noise_width", "Noise width", 0, 1, 1, Law::linear, "%", 0, 336 + noise::width);
@@ -177,7 +182,7 @@ inline std::vector<Spec> buildSpecs()
         const auto at = [&] (int k) { return filterParam (f, k); };
         const auto to = [&] (int k) { return 128 + f * 16 + k; };
         toggle (at (filter::on), p + "on", n + "on", false);
-        pick (at (filter::type), p + "type", n + "type", { "Low 12", "Low 24", "Ladder", "High 12", "High 24", "Band 12", "Band 24", "Notch", "Peak", "Comb", "Vowel" }, 1);
+        pick (at (filter::type), p + "type", n + "type", { "Low Pass 12", "Low Pass 24", "Ladder", "High Pass 12", "High Pass 24", "Band Pass 12", "Band Pass 24", "Notch", "Peak", "Comb", "Vowel" }, 1);
         put (at (filter::cut), p + "cut", n + "cutoff", 20, 20000, 1000, Law::log, "Hz", 0, to (filter::cut));
         put (at (filter::res), p + "res", n + "resonance", 0, 1, 0.1f, Law::linear, "%", 0, to (filter::res));
         put (at (filter::drive), p + "drive", n + "drive", 0, 1, 0, Law::linear, "%", 0, to (filter::drive));
@@ -260,10 +265,10 @@ inline std::vector<Spec> buildSpecs()
         plain (src::pitchSpray, "pitch_spray", "pitch spray", 0, 1200, 0, Law::square, "ct");
         plain (src::panSpray, "pan_spray", "pan spray", 0, 1, 0.4f, Law::linear, "%");
         plain (src::reverse, "reverse", "reverse chance", 0, 1, 0, Law::linear, "%");
-        pick (at (src::window), p + "window", n + "grain window", { "Round", "Flat", "Struck", "Swell", "Needle" }, 0);
+        pick (at (src::window), p + "window", n + "grain window", { "Round", "Flat", "Fast Attack", "Slow Attack", "Narrow" }, 0);
         plain (src::timbre, "timbre", "timbre shift", -24, 24, 0, Law::linear, "st");
-        plain (src::sieve, "sieve", "sieve", 0, 1, 0, Law::linear, "%");
-        plain (src::sieveShift, "sieve_shift", "sieve shift", -48, 48, 0, Law::linear, "st");
+        plain (src::sieve, "sieve", "spectral filter", 0, 1, 0, Law::linear, "%");
+        plain (src::sieveShift, "sieve_shift", "spectral filter shift", -48, 48, 0, Law::linear, "st");
     }
     std::vector<std::string> kinds; for (const auto& k : fxKinds()) kinds.push_back (k.name);
     for (int u = 0; u < fxCount; ++u)

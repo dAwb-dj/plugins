@@ -1,6 +1,6 @@
 # Limaille
 
-Limaille is an original hybrid synthesizer for macOS, with its own engine, interface, wavetables and sounds. Each oscillator reads a wavetable, a sample, a multisampled instrument, a cloud of grains or a spectral analysis. Every wavetable, factory sound and impulse response is computed by formula: the plugin contains no recording. The 165 presets were made for it.
+Limaille is an original hybrid synthesizer for macOS, with its own engine, interface, wavetables and sounds. Each oscillator reads a wavetable, a sample, a multisampled instrument, a cloud of grains or a spectral analysis. Every wavetable, factory sound and impulse response is computed by formula: the plugin contains no recording. The 154 presets were made for it.
 
 ![Limaille, oscillator page](../../../docs/screenshots/limaille.png)
 
@@ -21,19 +21,19 @@ The script builds, signs and installs the plugin for your user, then runs Apple'
 | Family | What is there |
 |---|---|
 | Pluck, Lead, Chords, Bass, Arp | festival and progressive house sounds: stacked saws, snapping filters, delays in time with the song, pumping basses |
-| Keys | electric pianos, organs, and five presets built on Club Grand, a computed piano for house chords |
-| Retro | pulses, stepped triangle, coarse noise, very fast arpeggios, drums |
+| Keys | electric pianos, organs, warm and lo-fi keys |
+| 8-Bit | pulses, stepped triangle, coarse noise, very fast arpeggios, drums |
 | Layers | six sets of sounds that are meant to be stacked |
 | Pad, Rhythm, Sequence, Drums, FX, Texture | the rest of a track, from beds to risers |
 
-Club Grand is a synthetic piano. It has three velocity layers and 14 zones, and is made to cut through a dance mix. It does not replace a sampled grand in a solo.
+A preset is named after its use and its sound: `Pluck - Bright Saw`, `Bass - Deep Sub`, `Lead - Trance Super Saw`. Names changed in 0.7: older projects, ratings and favorites follow by themselves, and no setting moves. The first time you rate a preset, the previous marks are kept in `Marks before 0.7.xml`.
 
 ### Stacking presets
 
-The sets are Skyline, Voltage, Parade, Ignite, Sunset and Monument. Search the name of a set in the browser to see its three or four parts: Attack or Bite, Body or Piano, Wide, Sub, Pixel.
+The sets are Festival, Electro, House, Bass, Progressive and Big Room. Search the name of a set and "layer" in the browser to see its three or four parts, among Attack, Body, Wide, Sub and 8-Bit.
 
 1. Make one track per part, load one preset on each, and give all of them the same notes.
-2. Try the Pixel part one octave higher: it is the thin square wave that makes the stack sparkle.
+2. Try the 8-Bit part one octave higher: it is the thin square wave that makes the stack sparkle.
 3. In Logic Pro, select the tracks and create a Summing Track Stack to control them together.
 
 Default levels are set for the whole set, so a part played alone is quieter than other presets. Sub parts are mono.
@@ -45,7 +45,7 @@ Default levels are set for the whole set, so a part played alone is quieter than
 - LFO: double-click to add or remove a point, drag a line to bend it, hold Shift to leave the grid.
 - Sounds: choose an engine at the top of an oscillator, then a factory sound, or drop a WAV, AIFF, FLAC or SFZ file on it. The left half loads it as a sound, the right half turns it into a wavetable. Drag the markers to set start, end and loop.
 - Slices play from C2 upwards, one per key.
-- Sieve (Spectral): click to add a point, double-click to remove it. The curve filters the sound from 20 Hz to 20 kHz.
+- Filter button (Spectral): click to add a point, double-click to remove it. The curve filters the sound from 20 Hz to 20 kHz.
 - FX: pick an effect in an empty slot. Drag its dots onto another slot to change the order, click them to duplicate, move or remove it. After a splitter, each effect can work on one band only.
 - Play: choose Keys, Arp or Clip. Both banks have 12 slots; right-click a slot to copy, paste or clear it.
 - Arp: hold a chord. Drag across a lane to draw velocities, lengths, chances, shifts and repeats. The Key lane plays one held note instead of the shape.
@@ -61,9 +61,9 @@ Default levels are set for the whole set, so a part played alone is quieter than
 
 | Page | What is there |
 |---|---|
-| Osc | 3 oscillators, each Wavetable (18 tables), Sample, Multisample, Granular (up to 256 grains) or Spectral; 2 warps, 1 to 16 unison voices, sub, noise, 2 filters |
+| Osc | 3 oscillators, each Wavetable (22 tables: Basic, Analog, Digital, Vocal, 8-Bit), Sample, Multisample, Granular (up to 256 grains) or Spectral; 2 warps, 1 to 16 unison voices, sub, noise, 2 filters |
 | Mix | level, pan, width and route of every source; sends of the filters and of the direct sound to the main rack and the two buses |
-| FX | main rack of 8 slots, two bus racks of 4: reverb, convolver, delay, distortion, compressor (one or three bands), chorus, flanger, phaser, EQ, filter, frequency shifter, widener, utility, and three splitters |
+| FX | main rack of 8 slots, two bus racks of 4: reverb, convolver, delay, distortion, compressor (single band or multiband), chorus, flanger, phaser, EQ, filter, frequency shifter, widener, utility, and three splitters |
 | Matrix | 32 links: source, amount, target, second source, curve, bypass, bipolar |
 | Play | arpeggiator, clips with piano roll and macro lanes, key and scale, transpose, key and velocity range of each oscillator |
 | Global | poly, mono or legato, glide, bend range, drift, filters in series, MPE, oscillator oversampling |
@@ -83,11 +83,11 @@ Default levels are set for the whole set, so a part played alone is quieter than
 
 `Score.h` describes patterns and clips and their text form, `Player.h` turns keys and the host clock into notes between the keyboard and the voices. It remembers every note it starts, so a stop, a loop or a tempo change always releases it. `Sketch.h` and `Formula.h` make the drawn tables.
 
-`Oversample.h` holds the half-band filters. Only wavetables and the sub run faster; recordings and noise keep the normal rate. `History.h` stores what each gesture changed, before and after. `Catalog.h` joins the factory list, the user files and their marks; two open copies of the plugin can write to the same marks.
+`Oversample.h` holds the half-band filters. Only wavetables and the sub run faster; recordings and noise keep the normal rate. `History.h` stores what each gesture changed, before and after. `Catalog.h` joins the factory list, the user files and their marks; two open copies of the plugin can write to the same marks. `Names.h` maps the preset names used before 0.7 to the current ones.
 
 The plugin's name and codes are set once, in `CMakeLists.txt`.
 
-Limits: modulation of an effect follows the last note played. The distortion delays its band by 48 samples. Spectral uses at most 4 unison voices and the first 30 seconds; other engines load up to 5 minutes. Recordings accept the Fold, FM, Phase, AM and Ring warps, Spectral only Fold, AM and Ring. Of SFZ, zones, tuning, volume, pan, loops, round robin and random are read; its envelopes, filters and release samples are not.
+Limits: modulation of an effect follows the last note played. The distortion delays its band by 48 samples. Spectral uses at most 4 unison voices and the first 30 seconds; other engines load up to 5 minutes. Recordings accept the Wavefold, FM, Phase Mod, AM and Ring Mod warps, Spectral only Wavefold, AM and Ring Mod. Of SFZ, zones, tuning, volume, pan, loops, round robin and random are read; its envelopes, filters and release samples are not.
 
 A missing file keeps its reference and plays silence. It is also searched next to the preset and in `~/Library/Audio/Presets/dAwb/Limaille/Samples`; click its name to locate it.
 

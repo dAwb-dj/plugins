@@ -4,7 +4,7 @@
 
 namespace limaille
 {
-namespace table { enum { rawBar, slowRasp, brightRib, openMouth, struckBell, foldedSheet, thinBlade, wireComb, engineRoom, stoppedPipe, coarseGrit, dustCloud, gravel, hollowReed, ironCore, tornEdge, pixelStairs, pocketCircuit }; }
+namespace table { enum { rawBar, slowRasp, brightRib, openMouth, struckBell, foldedSheet, thinBlade, wireComb, engineRoom, stoppedPipe, coarseGrit, dustCloud, gravel, hollowReed, ironCore, tornEdge, pixelStairs, pocketCircuit, sine, triangle, saw, square }; }
 
 /** Petit assembleur : les liaisons remplissent la matrice dans l'ordre. */
 class Sound
@@ -85,12 +85,31 @@ public:
     /** Les macros d'un son bref : ouverture, longueur, écho, espace. À poser après les effets. */
     Sound& hands (float longer = 0.2f)
     {
-        link (source::macro1, "f1_cut", 0.28f).macro (1, "Open").link (source::macro1 + 1, "e1_decay", longer).link (source::macro1 + 1, "e2_decay", longer * 0.8f).macro (2, "Longer");
+        link (source::macro1, "f1_cut", 0.28f).macro (1, "Cutoff").link (source::macro1 + 1, "e1_decay", longer).link (source::macro1 + 1, "e2_decay", longer * 0.8f).macro (2, "Longer");
         if (echoAt >= 0) link (source::macro1 + 2, specs()[(size_t) fxParam (echoAt, limaille::fx::mix)].id.c_str(), 0.3f).macro (3, "Echo");
-        if (hallAt >= 0) link (source::macro1 + 3, specs()[(size_t) fxParam (hallAt, limaille::fx::mix)].id.c_str(), 0.35f).macro (4, "Space"); return *this;
+        if (hallAt >= 0) link (source::macro1 + 3, specs()[(size_t) fxParam (hallAt, limaille::fx::mix)].id.c_str(), 0.35f).macro (4, "Reverb"); return *this;
     }
     /** Un réglage donné deux fois garde sa dernière valeur. */
-    operator shared::Preset() const { auto p = made; p.values.clear(); for (const auto& [id, x] : made.values) { auto known = false; for (auto& v : p.values) if (std::strcmp (v.first, id) == 0) { v.second = x; known = true; } if (! known) p.values.emplace_back (id, x); } return p; }
+    operator shared::Preset() const
+    {
+        auto p = made; p.values.clear();
+        for (const auto& [id, x] : made.values) { auto known = false; for (auto& v : p.values) if (std::strcmp (v.first, id) == 0) { v.second = x; known = true; } if (! known) p.values.emplace_back (id, x); }
+        if (std::strcmp (p.category, "Init") != 0 || ! p.values.empty()) for (int o = 0; o < oscCount; ++o) plainly (p, o);
+        return p;
+    }
+    // L'écran doit dire ce qu'on entend : une forme simple, que rien ne fait bouger, s'affiche sous son nom (« Saw ») et non comme un point d'une table qui en contient plusieurs.
+    static void plainly (shared::Preset& p, int o)
+    {
+        const auto find = [&p] (int param) { const auto& id = specs()[(size_t) param].id; for (auto& v : p.values) if (id == v.first) return &v; return (std::pair<const char*, float>*) nullptr; };
+        const auto value = [&find] (int param) { const auto* v = find (param); return v != nullptr ? v->second : specs()[(size_t) param].def; };
+        const auto put = [&] (int param, float x) { if (auto* v = find (param)) v->second = x; else p.values.emplace_back (specs()[(size_t) param].id.c_str(), x); };
+        const auto from = (int) value (oscParam (o, osc::table)); const auto at = value (oscParam (o, osc::pos));
+        if (value (oscParam (o, osc::on)) < 0.5f || value (srcParam (o, src::kind)) > 0 || (from != table::rawBar && from != table::thinBlade) || value (oscParam (o, osc::posSpread)) > 0) return;
+        for (int s = 0; s < slotCount; ++s) if ((int) value (slotParam (s, slot::target)) == specs()[(size_t) oscParam (o, osc::pos)].target) return;
+        const auto near = [at] (float x) { return std::abs (at - x) < 0.004f; };
+        const auto shape = from == table::thinBlade ? (near (0) ? table::square : -1) : near (0) ? table::sine : near (1 / 3.0f) ? table::triangle : near (2 / 3.0f) ? table::saw : near (1) ? table::square : -1;
+        if (shape >= 0) { put (oscParam (o, osc::table), (float) shape); put (oscParam (o, osc::pos), 0); }
+    }
 
 private:
     shared::Preset made; int next = 0, unit = 0, echoAt = -1, hallAt = -1;

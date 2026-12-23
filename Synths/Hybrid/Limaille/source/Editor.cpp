@@ -39,7 +39,7 @@ void OscCard::build()
             break;
         case Kind::spectral:
             perRow = 6; choices = { &menu (s (src::loop)), &sieve, root(), key() };
-            knobs = { &knob (q (pos), "Position"), &knob (s (src::speed), "Speed"), &knob (s (src::timbre), "Timbre"), &knob (s (src::sieve), "Sieve"), &knob (s (src::sieveShift), "Shift"), &knob (q (level), "Level"),
+            knobs = { &knob (q (pos), "Position"), &knob (s (src::speed), "Speed"), &knob (s (src::timbre), "Timbre"), &knob (s (src::sieve), "Spec Filter"), &knob (s (src::sieveShift), "Shift"), &knob (q (level), "Level"),
                       &knob (q (pan), "Pan"), &knob (s (src::start), "Start"), &knob (s (src::end), "End"), &knob (q (detune), "Detune"), &knob (q (blend), "Blend"), &knob (q (width), "Width") };
             break;
         case Kind::wavetable: case Kind::count:
@@ -274,7 +274,7 @@ void MacroCard::tick (bool changed)
 }
 
 PlayCard::PlayCard (Processor& p) : Card (p)
-{ const std::pair<int, const char*> all[] { { source::velocity, "Velocity" }, { source::note, "Note" }, { source::wheel, "Wheel" }, { source::bend, "Bend" }, { source::pressure, "Touch" }, { source::random, "Random" }, { source::alternate, "Alternate" }, { source::slide, "Slide" } }; for (const auto& [s, n] : all) chips.push_back (&add (new Chip (s, n))); }
+{ const std::pair<int, const char*> all[] { { source::velocity, "Velocity" }, { source::note, "Note" }, { source::wheel, "Wheel" }, { source::bend, "Bend" }, { source::pressure, "Aftertouch" }, { source::random, "Random" }, { source::alternate, "Alternate" }, { source::slide, "Slide" } }; for (const auto& [s, n] : all) chips.push_back (&add (new Chip (s, n))); }
 void PlayCard::resized() { auto a = getLocalBounds().reduced (7); const auto h = (a.getHeight() - 9) / 4, w = (a.getWidth() - 4) / 2; for (size_t i = 0; i < chips.size(); ++i) chips[i]->setBounds (a.getX() + (int) (i % 2) * (w + 4), a.getY() + (int) (i / 2) * (h + 3), w, h); }
 void PlayCard::tick (bool changed) { if (changed) for (auto* c : chips) c->setUses (usesOf (plugin, { c->source })); }
 
@@ -282,7 +282,7 @@ void PlayCard::tick (bool changed) { if (changed) for (auto* c : chips) c->setUs
 FxCard::FxCard (Processor& p, int u) : Card (p), unit (u)
 {
     auto& root = *types.getRootMenu(); root.addItem (1, "Empty");
-    const std::pair<const char*, std::vector<Fx>> families[] { { "Space", { Fx::reverb, Fx::convolver, Fx::delay } }, { "Dirt", { Fx::distortion } }, { "Motion", { Fx::chorus, Fx::flanger, Fx::phaser, Fx::shifter, Fx::widener } },
+    const std::pair<const char*, std::vector<Fx>> families[] { { "Space", { Fx::reverb, Fx::convolver, Fx::delay } }, { "Distortion", { Fx::distortion } }, { "Modulation", { Fx::chorus, Fx::flanger, Fx::phaser, Fx::shifter, Fx::widener } },
                                                               { "Level and tone", { Fx::compressor, Fx::eq, Fx::filter, Fx::utility } }, { "Splitters", { Fx::splitTwo, Fx::splitThree, Fx::splitSides } } };
     for (const auto& [name, list] : families) { root.addSectionHeader (name); for (const auto f : list) root.addItem ((int) f + 1, kindOf (f).name); }
     types.setTitle ("Effect"); modes.setTitle ("Mode"); lanes.setTitle ("Band"); lanes.setTooltip ("Which band of the splitter this effect works on. All puts the bands back together first");

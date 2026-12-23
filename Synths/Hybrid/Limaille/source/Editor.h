@@ -48,7 +48,7 @@ public:
     void fileDragExit (const juce::StringArray&) override { zone = -1; repaint(); } void filesDropped (const juce::StringArray&, int x, int) override;
 private:
     void build();
-    const int index; Kind kind = Kind::count; juce::ComboBox engines; std::unique_ptr<juce::ParameterAttachment> engineLink; Picker picker; juce::TextButton sieve { "Sieve" }; GlyphButton pen { Glyph::pen, "", "Draw this wavetable" };
+    const int index; Kind kind = Kind::count; juce::ComboBox engines; std::unique_ptr<juce::ParameterAttachment> engineLink; Picker picker; juce::TextButton sieve { "Filter" }; GlyphButton pen { Glyph::pen, "", "Draw this wavetable" };
     juce::Component* power = nullptr; juce::Component* view = nullptr; SoundView* sound = nullptr; int zone = -1, perRow = 5, loops = -1; bool instrument = false;
     std::vector<juce::Component*> tuning, choices, knobs, voices, spreads, warps, amounts;
 };

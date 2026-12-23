@@ -131,9 +131,9 @@ private:
     template <typename Out> void finish (int i, Out&& out) { const auto m = sounding[i].note; sounding[i] = sounding[--soundingCount]; if (! used (m)) out (false, m, 0.0f); }
     template <typename Out> void silence (Out&& out) { while (soundingCount > 0) finish (soundingCount - 1, out); }
     template <typename Out> void releaseDirect (Out&& out) { for (auto& d : direct) if (d >= 0) { const auto m = d; d = -1; if (! used (m)) out (false, m, 0.0f); } }
-    template <typename Out> void sound (int note, float velocity, double end, Out&& out)
+    template <typename Out> void sound (int note, float velocity, double end, Out&& out, bool tie = false)
     {
-        const auto m = place (note); for (int i = 0; i < soundingCount; ++i) if (sounding[i].note == m) { finish (i, out); break; }
+        const auto m = place (note); for (int i = 0; i < soundingCount; ++i) if (sounding[i].note == m) { if (tie) { sounding[i].end = end; return; } finish (i, out); break; }
         if (soundingCount == (int) std::size (sounding)) return;
         sounding[soundingCount++] = { m, end }; out (true, m, std::clamp (velocity, 0.01f, 1.0f));
     }
@@ -173,17 +173,18 @@ private:
         const auto k = rank; const auto& p = stepOf (k); const auto piece = part; const auto span = width (k) / p.ratchet, end = onset + span * std::max (0.03, (double) (arp->gate * p.gate));
         if (++part >= p.ratchet) { part = 0; ++rank; } const auto now = onset; onset = onsetOf (rank); if (! stepOf (rank).on) skipSilent(); pushOn (now);
         step.store (spot (k), std::memory_order_relaxed);
+        const auto tie = span < 0.07 && arp->gate * p.gate >= 1; // au triple croche et plus vite, relancer la même note fabriquerait une seconde hauteur, étrangère : on la tient
         if (! p.on || (arp->chance * p.chance < 1 && chanceOf (k, 1) >= arp->chance * p.chance)) return;
 
         Held low[64]; const auto n = heldCount; std::copy (held, held + n, low); std::sort (low, low + n, [] (const Held& a, const Held& b) { return a.note < b.note; });
         const auto fade = 1 - 0.12f * (float) piece; const auto strength = [&] (const Held& h) { return p.velocity * fade * ((1 - arp->velocity) * 0.8f + arp->velocity * h.velocity); };
-        if (p.key > 0) { const auto i = p.key - 1; const auto& h = low[i % n]; sound (h.note + 12 * (i / n) + p.shift, strength (h), end, out); return; }
+        if (p.key > 0) { const auto i = p.key - 1; const auto& h = low[i % n]; sound (h.note + 12 * (i / n) + p.shift, strength (h), end, out, tie); return; }
 
         // Rang de ce pas parmi ceux qui jouent, compté depuis le début du morceau : aucun état à perdre lors d'un saut.
         const auto size = (int64_t) arp->length, at = k + arp->offset, lap = at >= 0 ? at / size : -((-at + size - 1) / size); auto played = 0, before = 0; for (int i = 0; i < arp->length; ++i) if (const auto& s = arp->steps[(size_t) i]; s.on && s.key == 0) { ++played; before += i < spot (k); }
         auto turn = lap * played + before; turn = turn >= 0 ? turn / arp->repeat : -((-turn + arp->repeat - 1) / arp->repeat);
         const auto total = (int64_t) n * arp->octaves; const auto mod = [] (int64_t a, int64_t b) { return (int) ((a % b + b) % b); };
-        const auto note = [&] (int i, const Held* from) { const auto& h = from[i % n]; sound (h.note + 12 * (i / n) + p.shift, strength (h), end, out); };
+        const auto note = [&] (int i, const Held* from) { const auto& h = from[i % n]; sound (h.note + 12 * (i / n) + p.shift, strength (h), end, out, tie); };
         const auto bounce = [&] { const auto lap2 = std::max<int64_t> (1, 2 * total - 2); const auto i = mod (turn, lap2); return i < total ? i : (int) lap2 - i; };
         switch (arp->shape)
         {

@@ -161,8 +161,12 @@ void Picker::browse (bool asTable)
 void Picker::showMenu()
 {
     juce::PopupMenu m; const auto kind = plugin.engineOf (index); const auto wave = kind == Kind::wavetable; const auto now = wave ? plugin.waveOf (index) : plugin.soundOf (index); const auto own = now.isNotEmpty() && ! now.startsWith ("factory:");
-    if (wave) for (int i = 0; i < (int) tableNames.size(); ++i) m.addItem (tableNames[(size_t) i], true, ! own && (int) plugin.plain (oscParam (index, osc::table)) == i, [this, i] { choose (i); });
-    else for (int i = 0; i < (int) std::size (factorySounds); ++i) if (factorySounds[i].instrument == (kind == Kind::multisample)) m.addItem (factorySounds[i].name, true, now == "factory:" + juce::String (factorySounds[i].name), [this, i] { choose (i); });
+    if (wave) for (const auto& group : tableGroups)
+    {
+        m.addSectionHeader (group.name);
+        for (const auto i : group.tables) m.addItem (tableNames[(size_t) i], true, ! own && (int) plugin.plain (oscParam (index, osc::table)) == i, [this, i] { choose (i); });
+    }
+    else for (int i = 0; i < (int) std::size (factorySounds); ++i) if (const auto& s = factorySounds[i]; s.instrument == (kind == Kind::multisample) && ! s.old) m.addItem (s.name, true, now == "factory:" + juce::String (s.name), [this, i] { choose (i); });
     m.addSeparator(); if (own) m.addItem (plugin.nameOfSound (index), true, true, [] {});
     m.addItem (plugin.sources.failed (index) ? "Locate the file..." : wave ? "Open a wavetable..." : kind == Kind::multisample ? "Open an SFZ..." : "Open a sound...", [this, wave] { browse (wave); });
     if (const auto f = own ? import::resolve (now, {}) : juce::File(); f != juce::File())

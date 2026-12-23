@@ -300,7 +300,7 @@ void Processor::setEngine (int o, Kind k)
     if (engineOf (o) == k) return;
     change (srcParam (o, src::kind), (float) (int) k); if (k == Kind::wavetable) return;
     const auto now = soundOf (o); const auto index = now.startsWith ("factory:") ? soundNamed (now.substring (8).toStdString()) : -1; const auto instrument = index >= 0 ? factorySounds[index].instrument : now.endsWithIgnoreCase (".sfz");
-    if (now.isEmpty() || (k == Kind::multisample) != instrument) setSound (o, k == Kind::multisample ? "factory:Hammered Rods" : k == Kind::sample ? "factory:Struck Tin" : "factory:Glass Choir"); else adopting[(size_t) o] = now;
+    if (now.isEmpty() || (k == Kind::multisample) != instrument) setSound (o, k == Kind::multisample ? "factory:Tine Piano" : k == Kind::sample ? "factory:Metal Hit" : "factory:Choir"); else adopting[(size_t) o] = now;
 }
 
 juce::String Processor::nameOfSound (int o) const
@@ -417,12 +417,22 @@ void Processor::setStateInformation (const void* data, int size)
 {
     const auto xml = getXmlFromBinary (data, size);
     if (xml == nullptr || ! xml->hasTagName (state.state.getType())) return;
-    state.replaceState (juce::ValueTree::fromXml (*xml));
+    auto tree = juce::ValueTree::fromXml (*xml); renew (tree); state.replaceState (tree);
     bakeAll(); history.forget();
+}
+
+/** Les noms d'avant la 0.7 deviennent les nouveaux ; aucun réglage ne bouge. */
+void Processor::renew (juce::ValueTree& tree)
+{
+    if (tree.hasProperty ("preset")) tree.setProperty ("preset", nameNow (tree["preset"].toString()), nullptr);
+    for (int o = 0; o < oscCount; ++o)
+        if (const auto was = tree[key ("sample", o)].toString(); was.startsWith ("factory:"))
+            if (const auto i = soundNamed (was.substring (8).toStdString()); i >= 0) tree.setProperty (key ("sample", o), "factory:" + juce::String (factorySounds[i].name), nullptr);
 }
 
 void Processor::replace (juce::ValueTree tree)
 {
+    renew (tree);
     for (const auto* id : deviceSettings)
     {
         const auto now = plain (indexOf (id)); auto child = tree.getChildWithProperty ("id", id);

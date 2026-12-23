@@ -1,6 +1,7 @@
 #pragma once
 #include <set>
 #include "Library.h"
+#include "Names.h"
 #include "Presets.h"
 
 namespace limaille
@@ -8,19 +9,19 @@ namespace limaille
 /** Mots qui décrivent les presets de FirstBank.h, le nom fait foi. Les autres portent les leurs. */
 struct Described { const char *name, *tags; };
 inline constexpr Described described[] {
-    { "Clean Slate", "Clean" }, { "Four Macros", "Clean" },
-    { "Forge Sub", "Deep,Warm" }, { "Twin Rails", "Dirty,Deep" }, { "Struck Anvil", "Metallic,Short" }, { "Grinding Wheel", "Dirty,Moving" }, { "Pump Room", "Moving,Deep" }, { "Low Quarry", "Dark,Wide" }, { "Solid Core", "Deep,Short" },
-    { "Hundred Sparks", "Bright,Wide" }, { "Slipping Belt", "Hard,Moving" }, { "Copper Whistle", "Soft,Clean" }, { "Factory Siren", "Hard,Bright" }, { "Seven Arcs", "Wide,Bright" }, { "Bright Filings", "Bright,Metallic" }, { "Vocal Alloy", "Vocal,Moving" },
-    { "Wire Harp", "Natural,Bright" },
-    { "Wide Weld", "Wide,Bright" }, { "Pressed Sheets", "Wide,Hard" }, { "Velvet Clamp", "Warm,Soft" },
-    { "Tin Tines", "Metallic,Warm" }, { "Workshop Organ", "Warm,Clean" }, { "Warm Filament", "Warm,Soft" }, { "Radio Ore", "Dirty,Dark" }, { "Rod Piano", "Natural,Metallic" }, { "Pipe Breath", "Natural,Airy" }, { "Tin Carillon", "Metallic,Glassy" },
-    { "Magnetic North", "Wide,Warm" }, { "Slow Rust", "Dark,Moving" }, { "Choir of Steel", "Vocal,Wide" }, { "Drifting Poles", "Moving,Soft" }, { "Cold Aurora", "Airy,Glassy" }, { "Frosted Choir", "Vocal,Airy" }, { "Long Girder", "Metallic,Dark" }, { "Ember Field", "Warm,Moving" }, { "Frozen Vowel", "Vocal,Soft" },
-    { "Sixteen Hammers", "Rhythmic,Hard" }, { "Random Welder", "Rhythmic,Moving" }, { "Breathing Bellows", "Rhythmic,Airy" }, { "Rolling Bearings", "Rhythmic,Metallic" },
-    { "Rising Furnace", "Moving,Dirty" }, { "Falling Girder", "Moving,Dark" }, { "Stray Current", "Dirty,Moving" }, { "Liftoff Grinder", "Moving,Hard" }, { "Impact Yard", "Hard,Deep" },
-    { "Paper Weather", "Airy,Natural" }, { "Rain On Iron", "Natural,Metallic" }, { "Rust Preacher", "Vocal,Dirty" }, { "Magnet Swarm", "Moving,Wide" },
-    { "Yard Slices", "Rhythmic,Hard" }, { "Log Toms", "Natural,Deep" }, { "Clock Repair", "Metallic,Short" },
-    { "Sparks Flying", "Rhythmic,Bright" }, { "Rolling Mill", "Rhythmic,Dirty" }, { "Crossed Threads", "Rhythmic,Moving" }, { "Loose Rivets", "Rhythmic,Metallic" }, { "Night Shift", "Rhythmic,Wide" }, { "Slow Escalator", "Rhythmic,Soft" },
-    { "Foundry Line", "Rhythmic,Dirty" }, { "Two Benches", "Rhythmic,Clean" }, { "Paper Lantern", "Rhythmic,Natural" }, { "Punch Card", "Rhythmic,Hard" } };
+    { "Init", "Clean" }, { "Init - Saw with Macros", "Clean" },
+    { "Bass - Warm Sub", "Deep,Warm" }, { "Bass - Detuned Saw", "Dirty,Deep" }, { "Bass - FM Slap", "Metallic,Short" }, { "Bass - Growl", "Dirty,Moving" }, { "Bass - Triplet Wobble", "Moving,Deep" }, { "Bass - Reese", "Dark,Wide" }, { "Bass - Deep Sub", "Deep,Short" },
+    { "Lead - Bright Super Saw", "Bright,Wide" }, { "Lead - Sync Saw", "Hard,Moving" }, { "Lead - Whistle", "Soft,Clean" }, { "Lead - Hoover", "Hard,Bright" }, { "Lead - Smooth Super Saw", "Wide,Bright" }, { "Lead - Square and Saw", "Bright,Metallic" }, { "Lead - Vocal", "Vocal,Moving" },
+    { "Pluck - Harp", "Natural,Bright" },
+    { "Chords - Wide Super Saw", "Wide,Bright" }, { "Chords - Soft Lo-Fi", "Warm,Soft" },
+    { "Keys - Electric Piano", "Metallic,Warm" }, { "Keys - Drawbar Organ", "Warm,Clean" }, { "Keys - Warm Synth Keys", "Warm,Soft" }, { "Keys - Lo-Fi Keys", "Dirty,Dark" }, { "Keys - Tine Piano", "Natural,Metallic" }, { "Keys - Pipe Organ", "Warm,Wide" },
+    { "Pad - Wide Shimmer", "Wide,Warm" }, { "Pad - Dark Noise", "Dark,Moving" }, { "Pad - Choir", "Vocal,Wide" }, { "Pad - Slow Filter", "Moving,Soft" }, { "Pad - Cold Air", "Airy,Glassy" }, { "Pad - Granular Choir", "Vocal,Airy" }, { "Pad - Bowed Metal", "Metallic,Dark" }, { "Texture - Low Drone", "Warm,Moving" }, { "Pad - Soft Voice", "Vocal,Soft" },
+    { "Rhythm - Gated Super Saw", "Rhythmic,Hard" }, { "Rhythm - Random Filter", "Rhythmic,Moving" }, { "Rhythm - Sixteenth Pulse", "Rhythmic,Metallic" },
+    { "FX - Saw Riser 2 Bars", "Moving,Dirty" }, { "FX - Metal Fall", "Moving,Dark" }, { "FX - Electric Glitch", "Dirty,Moving" }, { "FX - Noise Riser 4 Bars", "Moving,Hard" }, { "FX - Deep Impact", "Hard,Deep" },
+    { "Texture - Paper Noise", "Airy,Natural" }, { "Texture - Rain", "Natural,Metallic" }, { "Texture - Robot Voice", "Vocal,Dirty" }, { "Texture - Electric Swarm", "Moving,Wide" },
+    { "Drums - Full Kit", "Rhythmic,Hard" }, { "Drums - Wood Toms", "Natural,Deep" }, { "Drums - Metal Ticks", "Metallic,Short" },
+    { "Arp - Bright Pluck", "Rhythmic,Bright" }, { "Arp - Bass Line", "Rhythmic,Dirty" }, { "Arp - Bells", "Rhythmic,Moving" }, { "Arp - Random Bells", "Rhythmic,Metallic" }, { "Arp - Chord Rhythm", "Rhythmic,Wide" }, { "Arp - Slow Organ", "Rhythmic,Soft" },
+    { "Sequence - Bass Line", "Rhythmic,Dirty" }, { "Sequence - Bass and Vocal", "Rhythmic,Clean" }, { "Sequence - Soft Keys", "Rhythmic,Natural" }, { "Sequence - Drum Loop", "Rhythmic,Hard" } };
 
 /** Tous les presets, d'usine et de l'utilisateur, avec ce qu'on en a dit : favoris, notes, mots, remarques.
     Ces marques vivent dans un petit fichier à côté des presets, partagé par tous les exemplaires du synthé. */
@@ -60,7 +61,10 @@ public:
         juce::InterProcessLock lock ("dAwb Limaille marks"); const juce::InterProcessLock::ScopedLockType hold (lock); if (! readMarks()) return false; auto* e = find (id); if (e == nullptr) return false; change (*e);
         e->stars = juce::jlimit (0, 5, e->stars); e->remark = e->remark.substring (0, 2000); auto* x = xml->getChildByAttribute ("id", id); if (x == nullptr) { x = xml->createNewChildElement ("PRESET"); x->setAttribute ("id", id); }
         x->setAttribute ("favorite", e->favourite); x->setAttribute ("stars", e->stars); x->setAttribute ("tags", e->tags.joinIntoString (",")); x->setAttribute ("note", e->remark);
-        return Library::folder().createDirectory().wasOk() && xml->writeTo (marksFile());
+        if (! Library::folder().createDirectory().wasOk()) return false;
+        // Premier enregistrement après le changement de noms : l'ancien fichier reste à côté.
+        if (const auto kept = marksFile().getSiblingFile ("Marks before 0.7.xml"); renamedMarks && ! kept.exists() && ! marksFile().copyFileTo (kept)) return false;
+        return xml->writeTo (marksFile());
     }
     Entry* find (const juce::String& id) { for (auto& e : all) if (e.id == id) return &e; return nullptr; }
 
@@ -97,10 +101,19 @@ private:
             if (f.existsAsFile() && f.getSize() > 0 && ! f.moveFileTo (f.getSiblingFile ("Marks damaged.xml").getNonexistentSibling())) { problem = "Could not read Marks.xml"; return false; }
             now = std::make_unique<juce::XmlElement> ("MARKS");
         }
-        xml = std::move (now);
+        xml = std::move (now); renamedMarks = false;
+        for (auto* x : xml->getChildIterator())
+        {
+            const auto id = x->getStringAttribute ("id"); if (! id.startsWith ("factory:")) continue;
+            const auto next = "factory:" + nameNow (id.substring (8)); if (next == id || xml->getChildByAttribute ("id", next) != nullptr) continue;
+            x->setAttribute ("id", next); renamedMarks = true;
+            auto words = juce::StringArray::fromTokens (x->getStringAttribute ("tags"), ",", ""); for (auto& w : words) for (const auto& [was, is] : { std::pair { "Skyline", "Festival" }, { "Voltage", "Electro" }, { "Parade", "House" }, { "Ignite", "Bass" }, { "Sunset", "Progressive" }, { "Monument", "Big Room" } }) if (w == was) w = is;
+            if (x->hasAttribute ("tags")) x->setAttribute ("tags", words.joinIntoString (","));
+        }
         for (const auto* x : xml->getChildIterator()) if (auto* e = find (x->getStringAttribute ("id"))) { e->favourite = x->getBoolAttribute ("favorite"); e->stars = juce::jlimit (0, 5, x->getIntAttribute ("stars")); if (x->hasAttribute ("tags")) e->tags = cleanTags (x->getStringAttribute ("tags")); e->remark = x->getStringAttribute ("note"); }
         return true;
     }
+    bool renamedMarks = false;
     std::unique_ptr<juce::XmlElement> xml { std::make_unique<juce::XmlElement> ("MARKS") };
 };
 }

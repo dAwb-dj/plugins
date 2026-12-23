@@ -2,7 +2,7 @@
 set(SYNTH_NAME "Limaille")
 set(SYNTH_ROLE "Hybrid synthesizer")
 set(SYNTH_CODE Lim1)
-set(PLUGIN_VERSION 0.6.0)
+set(PLUGIN_VERSION 0.7.0)
 
 juce_add_plugin(${SYNTH_NAME}
     VERSION ${PLUGIN_VERSION}
