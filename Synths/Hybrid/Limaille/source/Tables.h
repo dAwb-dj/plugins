@@ -9,7 +9,7 @@
 namespace limaille
 {
 using shared::Wavetable;
-constexpr int frameCount = 64;
+constexpr int frameCount = 64, simpleShapes = 8;
 
 namespace detail
 {
@@ -142,6 +142,12 @@ inline std::vector<double> frameOf (int table, double t)
         case 44: return wave ([&] (double x) { return std::tanh (6 * std::min (1.0, 60 * x) * std::sin (tau * falling (x, 1.5 + 5 * t, 12 + 60 * t))); });
         case 45: return wave ([&] (double x) { return std::min (1.0, 60 * x) * saw (0.5 + falling (x, 1.5 + 5 * t, 12 + 60 * t)); });
         case 46: return wave ([&] (double x) { return std::min (1.0, 60 * (1 - x)) * std::sin (tau * falling (1 - x, 1.5 + 6.5 * t, 12 + 110 * t)); }); // Rising Sine
+        case 47: // Simple Shapes : une forme de base par image, à choisir d'un cran de WT Pos : sinus, triangle, scie, scie et carré mêlés, carré, impulsions au quart, au huitième et au seizième
+        {
+            const auto k = (int) std::lround (t * (simpleShapes - 1));
+            return k < 3 ? frameOf (18 + k, 0) : k == 3 ? frameOf (23, 0.5) : k == 4 ? frameOf (21, 0) : frameOf (6, (0.5 - std::exp2 (3 - k)) / 0.47);
+        }
+        case 48: { const auto width = 0.5 + 0.4375 * t; return wave ([&] (double x) { return x < width ? 1 - 0.35 * x / width : -1.0; }); } // Sloped Pulse : un créneau large dont le plateau s'affaisse, comme à la sortie d'une vieille console
         default: // 8-Bit Pulse : créneaux au huitième, au quart, à la moitié, puis scie et accord d'octaves sur seize niveaux
         {
             const auto at = t * 4; const auto k = std::min (3, (int) at); const auto m = at - k; const auto coarse = [] (double v) { return std::round ((v * 0.5 + 0.5) * 15) / 7.5 - 1; };
@@ -154,19 +160,19 @@ inline std::vector<double> frameOf (int table, double t)
 
 inline std::unique_ptr<Wavetable> buildTable (int which)
 {
-    const auto fixed = which >= 18 && which <= 21; std::vector<double> held; auto heldFrame = -1; // les formes exactes n'ont pas de mouvement
-    return std::make_unique<Wavetable> (fixed ? 2 : frameCount, [&] (int f, int i)
-    { if (f != heldFrame) { held = detail::frameOf (which, fixed ? 0 : (double) f / (frameCount - 1)); heldFrame = f; } return held[(size_t) i]; });
+    const auto count = which >= 18 && which <= 21 ? 2 : which == 47 ? simpleShapes : frameCount; std::vector<double> held; auto heldFrame = -1; // les formes exactes n'ont pas de mouvement
+    return std::make_unique<Wavetable> (count, [&] (int f, int i)
+    { if (f != heldFrame) { held = detail::frameOf (which, count == 2 ? 0 : (double) f / (count - 1)); heldFrame = f; } return held[(size_t) i]; });
 }
 inline std::unique_ptr<Wavetable> buildSubTable()
 {
     using detail::additive;
     std::vector<double> held; auto heldFrame = -1;
-    return std::make_unique<Wavetable> (5, [&] (int f, int i)
+    return std::make_unique<Wavetable> ((int) subNames.size(), [&] (int f, int i)
     {
         if (f != heldFrame)
         {
-            held = f == 4 ? detail::frameOf (6, 0.6) : additive (f == 0 ? 1 : 1023, [f] (int h) { return f == 2 ? 1.0 / h : h % 2 == 0 ? 0.0 : f == 1 ? ((h / 2) % 2 ? -1.0 : 1.0) / (h * h) : 1.0 / h; }, [] (int) { return 0.0; });
+            held = f == 4 ? detail::frameOf (6, 0.6) : f == 5 ? detail::frameOf (25, 0.4) : additive (f == 0 ? 1 : 1023, [f] (int h) { return f == 2 ? 1.0 / h : h % 2 == 0 ? 0.0 : f == 1 ? ((h / 2) % 2 ? -1.0 : 1.0) / (h * h) : 1.0 / h; }, [] (int) { return 0.0; });
             heldFrame = f;
         }
         return held[(size_t) i];

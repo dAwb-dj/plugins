@@ -394,7 +394,7 @@ public:
 
         // Oscillateurs utiles : allumés, et entendus ou modulateurs d'un autre. Les modulateurs passent d'abord.
         const auto modulated = [&] (int param) { for (int t = 0; t < c.targetCount; ++t) if (c.targets[t].param == param) return true; return false; };
-        const auto needs = [&] (int o, auto&& use) { const auto* p = c.base + oscParam (o, 0); for (int w = 0; w < 2; ++w) if (listens ((Warp) (int) p[w == 0 ? osc::warp1 : osc::warp2])) if (const auto from = warpSourceOf (p, w); from < oscCount) use (from); };
+        const auto needs = [&] (int which, auto&& use) { const auto* p = c.base + oscParam (which, 0); for (int w = 0; w < 2; ++w) if (listens ((Warp) (int) p[w == 0 ? osc::warp1 : osc::warp2])) if (const auto from = warpSourceOf (p, w); from < oscCount) use (from); };
         bool audible[5];
         for (int o = 0; o < oscCount; ++o) audible[o] = c.base[oscParam (o, osc::on)] > 0.5f && (goal[oscParam (o, osc::level)] > 0 || c.base[oscParam (o, osc::level)] > 0 || modulated (oscParam (o, osc::level)));
         audible[3] = c.base[subAt + sub::on] > 0.5f; audible[4] = c.base[noiseAt + noise::on] > 0.5f;

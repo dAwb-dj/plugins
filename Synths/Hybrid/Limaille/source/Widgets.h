@@ -37,6 +37,14 @@ struct Look final : shared::style::Look
         juce::Path arrow; const auto x = (float) w - 11, y = (float) h * 0.5f; arrow.startNewSubPath (x - 3, y - 1.5f); arrow.lineTo (x, y + 1.5f); arrow.lineTo (x + 3, y - 1.5f);
         g.setColour (palette.soft); g.strokePath (arrow, juce::PathStrokeType (1.4f));
     }
+    /** Une ligne qui porte une icône la montre en large, à la couleur d'accent quand elle est choisie. */
+    void drawPopupMenuItem (juce::Graphics& g, const juce::Rectangle<int>& area, bool separator, bool active, bool lit, bool ticked, bool sub, const juce::String& text, const juce::String& keys, const juce::Drawable* icon, const juce::Colour* colour) override
+    {
+        if (icon == nullptr) { shared::style::Look::drawPopupMenuItem (g, area, separator, active, lit, ticked, sub, text, keys, icon, colour); return; }
+        auto r = area.reduced (1); if (lit) { g.setColour (palette.seam); g.fillRect (r); }
+        r.removeFromLeft (6); icon->drawWithin (g, r.removeFromLeft (30).toFloat().reduced (0, 4), juce::RectanglePlacement::centred, 1); r.removeFromLeft (8);
+        g.setColour (ticked ? palette.accent : palette.text); g.setFont (getPopupMenuFont()); g.drawFittedText (text, r, juce::Justification::centredLeft, 1);
+    }
     void positionComboBoxText (juce::ComboBox& box, juce::Label& label) override { label.setBounds (4, 0, box.getWidth() - 20, box.getHeight()); label.setFont (font (12.5f)); label.setMinimumHorizontalScale (0.75f); }
     /** Barre fine : le nom à gauche, la valeur à droite, le niveau en fond. */
     void drawLinearSlider (juce::Graphics& g, int x, int y, int w, int h, float, float, float, juce::Slider::SliderStyle, juce::Slider& s) override
@@ -133,6 +141,19 @@ public:
     void paintButton (juce::Graphics&, bool, bool) override; void clicked() override;
 private:
     Processor& plugin; const int param, number; bool lit = false; juce::ParameterAttachment link;
+};
+
+/** Dessin d'un cycle, ramené dans « area », avec ses fronts de début et de fin. */
+juce::Path waveIcon (const std::vector<double>& cycle, juce::Rectangle<float> area);
+
+/** Les formes du sub, une par bouton. */
+class ShapeGrid final : public juce::Component
+{
+public:
+    explicit ShapeGrid (Processor&); void resized() override;
+private:
+    struct Shape final : juce::Button { Shape (int); void paintButton (juce::Graphics&, bool, bool) override; const std::vector<double> cycle; };
+    juce::OwnedArray<Shape> shapes; juce::ParameterAttachment link;
 };
 
 /** Étiquette d'une source de modulation : un clic la choisit, on la glisse sur un réglage pour l'y relier. */

@@ -51,13 +51,14 @@ The Osc page reads from left to right like most wavetable synths: sub and noise,
 
 | A tutorial says | In Limaille |
 |---|---|
-| Pick a wavetable | Click the wave, or its name: families first, then shapes. The arrows go to the next one |
+| Pick a wavetable | Click the wave, or its name: families first, then shapes, each with its drawing. The arrows go to the next one. The sub has one button per shape |
 | WT Pos, or frame | WT Pos knob, or drag the wave up and down. A table is a stack of up to 64 waves and this chooses which one plays |
 | FM from sub, FM from B, PD, AM, RM | Warp menu, then FM, then From Sub, From Osc B... Each warp has its own source |
 | Bend + / -, Asym + / -, Sync | Warp menu, Bend or Sync |
 | 6 dB low pass with resonance | Filter type, Ladder, Ladder 6 |
 | Send A, B, C, N or S into a filter | The letters beside the filter curve |
 | Mono, legato, portamento | Bottom right |
+| Shape an envelope by hand | Drag its points: attack, hold, decay and sustain, release. The small points bend the slopes, Alt-drag on the top point sets Hold, a double-click resets a point |
 | LFO in envelope mode, BPM, rise | LFO mode Envelope, BPM switch, Rise |
 
 Two synths never sound exactly the same with the same numbers: copy the settings, then finish by ear.
@@ -87,7 +88,7 @@ Two synths never sound exactly the same with the same numbers: copy the settings
 
 | Page | What is there |
 |---|---|
-| Osc | 3 oscillators, each Wavetable (47 tables: Basic, Analog, FM, Digital, Vocal, 8-Bit, Kick and Zap), Sample, Multisample, Granular (up to 256 grains) or Spectral; 2 warps out of 15, 1 to 16 unison voices, sub, noise, 2 filters out of 26 types |
+| Osc | 3 oscillators, each Wavetable (49 tables: Basic, Analog, FM, Digital, Vocal, 8-Bit, Kick and Zap), Sample, Multisample, Granular (up to 256 grains) or Spectral; 2 warps out of 15, 1 to 16 unison voices, sub, noise, 2 filters out of 26 types |
 | Mix | level, pan, width and route of every source; sends of the filters and of the direct sound to the main rack and the two buses |
 | FX | main rack of 8 slots, two bus racks of 4: reverb, convolver, delay, distortion, compressor (single band or multiband), chorus, flanger, phaser, EQ, filter, frequency shifter, widener, utility, and three splitters |
 | Matrix | 32 links: source, amount, target, second source, curve, bypass, bipolar |

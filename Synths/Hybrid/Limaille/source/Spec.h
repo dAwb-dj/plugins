@@ -108,11 +108,13 @@ inline const std::vector<std::string> tableNames { "Sine to Square", "Saw Bright
                                                    "Sine", "Triangle", "Saw", "Square",
                                                    "Triangle to Saw", "Saw to Square", "Half Sine", "Rounded Square", "Filtered Square", "Resonant Saw", "Saw and Octave", "Saw and Fifth", "Sync Square", "Sync Sine",
                                                    "FM Soft", "FM 2:1", "FM 3:1", "FM 5:1", "Phase Distortion", "Resonant Sine", "Single Harmonic", "Formant Sweep", "Choir", "Robot Voice", "Bitcrushed Saw",
-                                                   "Falling Sine", "Falling Square", "Falling Saw", "Rising Sine" };
+                                                   "Falling Sine", "Falling Square", "Falling Saw", "Rising Sine", "Simple Shapes", "Sloped Pulse" };
 /** L'ordre du menu : les formes simples d'abord. */
 struct TableGroup { const char* name; std::vector<int> tables; };
-inline const std::vector<TableGroup> tableGroups { { "Basic", { 18, 19, 20, 21, 6, 0, 22, 23, 24, 25 } }, { "Analog", { 1, 26, 27, 28, 29, 7, 15, 30, 31, 9, 13 } }, { "FM", { 32, 33, 34, 35, 8, 14 } },
-                                                   { "Digital", { 36, 37, 38, 4, 5, 2, 11, 12 } }, { "Vocal", { 3, 39, 40, 41 } }, { "8-Bit", { 17, 16, 10, 42 } }, { "Kick and Zap", { 43, 44, 45, 46 } } };
+inline const std::vector<TableGroup> tableGroups { { "Basic", { 47, 18, 19, 20, 21, 6, 0, 22, 23, 24, 25 } }, { "Analog", { 1, 26, 27, 28, 29, 7, 15, 30, 31, 9, 13 } }, { "FM", { 32, 33, 34, 35, 8, 14 } },
+                                                   { "Digital", { 36, 37, 38, 4, 5, 2, 11, 12 } }, { "Vocal", { 3, 39, 40, 41 } }, { "8-Bit", { 17, 48, 16, 10, 42 } }, { "Kick and Zap", { 43, 44, 45, 46 } } };
+inline const std::vector<std::string> subNames { "Sine", "Triangle", "Saw", "Square", "Pulse", "Rounded Square" };
+inline constexpr int subOrder[] { 0, 5, 1, 2, 3, 4 }; // l'ordre des boutons, du plus doux au plus riche
 inline const std::vector<std::string> warpNames { "Off", "Sync", "Soft Sync", "Asym +", "Asym -", "Pulse Width", "Skew", "Mirror", "Quantize", "Wavefold", "FM", "PD", "AM", "RM", "Bend +", "Bend -" };
 inline const std::vector<std::string> warpSources { "Osc A", "Osc B", "Osc C", "Sub", "Noise" };
 inline const std::vector<std::string> filterNames { "Low Pass 12", "Low Pass 24", "Ladder 24", "High Pass 12", "High Pass 24", "Band Pass 12", "Band Pass 24", "Notch 12", "Peak", "Comb +", "Vowel",
@@ -181,7 +183,7 @@ inline std::vector<Spec> buildSpecs()
         put (at (osc::warpSpread), p + "warp_spread", n + "warp spread", 0, 1, 0, Law::linear, "%", 0, to (osc::warpSpread));
     }
     toggle (subAt + sub::on, "sub_on", "Sub on", false);
-    pick (subAt + sub::shape, "sub_shape", "Sub shape", { "Sine", "Triangle", "Saw", "Square", "Pulse" }, 0);
+    pick (subAt + sub::shape, "sub_shape", "Sub shape", subNames, 0);
     put (subAt + sub::oct, "sub_oct", "Sub octave", -4, 2, -1, Law::linear, "", 1, 0);
     put (subAt + sub::level, "sub_level", "Sub level", 0, 1, 0.6f, Law::linear, "%", 0, 320 + sub::level);
     put (subAt + sub::pan, "sub_pan", "Sub pan", -1, 1, 0, Law::linear, "pan", 0, 320 + sub::pan);

@@ -99,9 +99,9 @@ void OscCard::paintOverChildren (juce::Graphics& g)
 }
 
 SubCard::SubCard (Processor& p) : Card (p)
-{ at = { &toggle (subAt + sub::on, "Sub", true), &menu (subAt + sub::shape), &bar (subAt + sub::oct, "Oct"), &menu (subAt + sub::route), &knob (subAt + sub::level, "Level"), &knob (subAt + sub::pan, "Pan") }; }
+{ at = { &toggle (subAt + sub::on, "Sub", true), &bar (subAt + sub::oct, "Oct"), &add (new ShapeGrid (p)), &menu (subAt + sub::route), &knob (subAt + sub::level, "Level"), &knob (subAt + sub::pan, "Pan") }; }
 void SubCard::resized()
-{ auto a = getLocalBounds().reduced (8); at[0]->setBounds (a.removeFromTop (22)); for (int i = 1; i < 4; ++i) { a.removeFromTop (6); at[(size_t) i]->setBounds (a.removeFromTop (21)); } a.removeFromTop (12); spread (a.removeFromTop (62), { at[4], at[5] }); }
+{ auto a = getLocalBounds().reduced (8); at[0]->setBounds (a.removeFromTop (22)); const int heights[] { 21, 51, 21 }; for (size_t i = 0; i < 3; ++i) { a.removeFromTop (5); at[i + 1]->setBounds (a.removeFromTop (heights[i])); } spread (a.removeFromBottom (62), { at[4], at[5] }); }
 
 NoiseCard::NoiseCard (Processor& p) : Card (p)
 { at = { &toggle (noiseAt + noise::on, "Noise", true), &menu (noiseAt + noise::type), &menu (noiseAt + noise::route), &knob (noiseAt + noise::level, "Level"), &knob (noiseAt + noise::colour, "Color"), &knob (noiseAt + noise::width, "Width") }; }

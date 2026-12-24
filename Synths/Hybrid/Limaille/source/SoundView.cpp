@@ -158,13 +158,19 @@ void Picker::browse (bool asTable)
     const auto instrument = ! asTable && plugin.engineOf (index) == Kind::multisample; chooser = std::make_unique<juce::FileChooser> (asTable ? "Open a wavetable" : instrument ? "Open an SFZ instrument" : "Open a sound", juce::File(), instrument ? "*.sfz" : "*.wav;*.aif;*.aiff;*.flac");
     chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles, [this, asTable] (const juce::FileChooser& c) { if (c.getResult().existsAsFile()) plugin.openFile (index, c.getResult(), asTable); });
 }
+/** Le dessin d'une table, pris vers son milieu : calculé une fois, sans construire la table. */
+static std::unique_ptr<juce::Drawable> tableIcon (int table, bool chosen)
+{
+    static std::map<int, juce::Path> known; auto& path = known[table]; if (path.isEmpty()) path = waveIcon (detail::frameOf (table, 0.45), { 0, 0, 30, 16 });
+    auto d = std::make_unique<juce::DrawablePath>(); d->setPath (path); d->setFill (juce::Colours::transparentBlack); d->setStrokeFill (chosen ? palette.accent : palette.soft); d->setStrokeThickness (1.2f); return d;
+}
 juce::PopupMenu Picker::menu()
 {
     juce::PopupMenu m; const auto kind = plugin.engineOf (index); const auto wave = kind == Kind::wavetable; const auto now = wave ? plugin.waveOf (index) : plugin.soundOf (index); const auto own = now.isNotEmpty() && ! now.startsWith ("factory:");
     if (wave) for (const auto& group : tableGroups)
     {
         juce::PopupMenu family; auto here = false;
-        for (const auto i : group.tables) { const auto chosen = ! own && (int) plugin.plain (oscParam (index, osc::table)) == i; here |= chosen; family.addItem (tableNames[(size_t) i], true, chosen, [this, i] { choose (i); }); }
+        for (const auto i : group.tables) { const auto chosen = ! own && (int) plugin.plain (oscParam (index, osc::table)) == i; here |= chosen; juce::PopupMenu::Item item (tableNames[(size_t) i]); item.setTicked (chosen).setImage (tableIcon (i, chosen)).setAction ([this, i] { choose (i); }); family.addItem (std::move (item)); }
         m.addSubMenu (group.name, family, true, nullptr, here);
     }
     else for (int i = 0; i < (int) std::size (factorySounds); ++i) if (const auto& s = factorySounds[i]; s.instrument == (kind == Kind::multisample) && ! s.old) m.addItem (s.name, true, now == "factory:" + juce::String (s.name), [this, i] { choose (i); });

@@ -59,18 +59,35 @@ private:
     const int index;
 };
 
+/** Une enveloppe, avec ses points à déplacer : départ, attaque, maintien, chute et soutien, relâchement, et un petit point au milieu de chaque pente pour la courber. */
 class EnvelopeView final : public View
 {
 public:
-    explicit EnvelopeView (Processor& p) : View (p) {}
-    void select (int e) { index = e; repaint(); }
+    enum Handle { none = -1, start, peak, plateau, corner, finish, attackBend, decayBend, releaseBend, handles };
+    explicit EnvelopeView (Processor& p) : View (p) { setTooltip ("Drag a point to shape the envelope, a small point to bend the slope. Alt-drag the top point for Hold. Double-click a point to reset it"); }
+    ~EnvelopeView() override { drop(); }
+    void select (int e) { drop(); index = e; near = none; repaint(); }
     void paint (juce::Graphics&) override;
+    void mouseMove (const juce::MouseEvent& e) override { hover (handleAt (e.position)); }
+    void mouseExit (const juce::MouseEvent&) override { if (held == none) hover (none); }
+    void mouseDown (const juce::MouseEvent&) override;
+    void mouseDrag (const juce::MouseEvent&) override;
+    void mouseUp (const juce::MouseEvent& e) override { drop(); hover (handleAt (e.position)); }
+    void mouseDoubleClick (const juce::MouseEvent&) override;
+    /** Place d'un point, s'il est montré : une pente trop étroite ou plate n'a pas le sien. */
+    std::optional<juce::Point<float>> placeOf (int handle) const;
+    int handleAt (juce::Point<float>) const;
 private:
+    struct Shape { float x[7], total, sustain; juce::Rectangle<float> inner; float up (float v) const { return inner.getBottom() - v * inner.getHeight(); } };
+    Shape shape() const;
+    std::vector<int> paramsOf (int handle) const;
+    void hover (int handle); void drop();
+    int near = none, held = none; juce::Point<float> from; float wide = 0, tall = 0, scale = 1;
     juce::int64 state() const override;
     void follow() override;
     juce::Rectangle<float> level() const;
     void drawCurve (juce::Graphics&) const;
-    shared::style::Layer drawing;
+    shared::style::Layer drawing; // tracé et points : seul le niveau du moment est redessiné
     int index = 0;
 };
 

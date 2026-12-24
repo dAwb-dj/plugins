@@ -111,8 +111,8 @@ public:
             if (wobbles[0] && wobbles[1]) for (int s = 0; s < n; ++s) { x[s] = unit (ph); ph += cycles (fraction (inc * (f4 (1.0f) + fm[0] * f4 (modulators[0][s]) + fm[1] * f4 (modulators[1][s])))); }
             else if (wobbles[0] || wobbles[1])
             {
-                const auto w = wobbles[0] ? 0 : 1; const auto k = fm[w]; const auto* m = modulators[w];
-                for (int s = 0; s < n; ++s) { x[s] = unit (ph); ph += cycles (fraction (inc * (f4 (1.0f) + k * f4 (m[s])))); }
+                const auto one = wobbles[0] ? 0 : 1; const auto deep = fm[one]; const auto* m = modulators[one];
+                for (int s = 0; s < n; ++s) { x[s] = unit (ph); ph += cycles (fraction (inc * (f4 (1.0f) + deep * f4 (m[s])))); }
             }
             else { const auto d = cycles (inc); for (int s = 0; s < n; ++s) { x[s] = unit (ph); ph += d; } }
             phase[g] = ph;

@@ -76,6 +76,10 @@ int main()
         auto exact = true; const std::pair<int, int> same[] { { 18, 0 }, { 19, 21 }, { 20, 42 }, { 21, 63 } }; // Sine, Triangle, Saw, Square : les mêmes formes que dans « Sine to Square »
         for (const auto& [shape, frame] : same) { const auto &one = *TableStore::get().load (shape), &many = *TableStore::get().load (0); for (int i = 0; i < Wavetable::size; ++i) exact &= std::abs (one.frame (0, 0)[i] - many.frame (0, frame)[i]) < 1.0e-5f && one.frame (0, 1)[i] == one.frame (0, 0)[i]; }
         check (exact, "Sine, Triangle, Saw et Square : formes exactes, a toute position");
+        exact = true; const auto& simple = *TableStore::get().load (47); const std::pair<int, int> steps[] { { 0, 18 }, { 1, 19 }, { 2, 20 }, { 4, 21 } };
+        for (const auto& [frame, shape] : steps) for (int i = 0; i < Wavetable::size; ++i) exact &= std::abs (simple.frame (0, frame)[i] - TableStore::get().load (shape)->frame (0, 0)[i]) < 1.0e-5f;
+        const auto high = [&] (int frame) { int n = 0; for (int i = 0; i < Wavetable::size; ++i) n += simple.frame (0, frame)[i] > 0.3f; return (double) n / Wavetable::size; };
+        check (exact && simple.frameCount() == 8 && std::abs (high (5) - 0.25) < 0.01 && std::abs (high (6) - 0.125) < 0.01 && std::abs (high (7) - 0.0625) < 0.01, "Simple Shapes : sinus, triangle, scie, carre en cinquieme, puis impulsions au quart, au huitieme et au seizieme");
     }
     {   // Repliement : scie très aiguë, on mesure ce qui n'est pas un harmonique.
         for (const auto note : { 84, 96, 108 })

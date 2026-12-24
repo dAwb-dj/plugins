@@ -184,6 +184,26 @@ void RouteBox::paintButton (juce::Graphics& g, bool over, bool)
     g.setColour (lit ? palette.night : palette.soft); g.setFont (font (11.5f, true)); g.drawText (getName(), area, juce::Justification::centred);
 }
 
+juce::Path waveIcon (const std::vector<double>& cycle, juce::Rectangle<float> area)
+{
+    juce::Path p; if (cycle.empty()) return p; const auto [low, high] = std::minmax_element (cycle.begin(), cycle.end()); const auto middle = 0.5 * (*low + *high), half = juce::jmax (1.0e-9, 0.5 * (*high - *low));
+    constexpr int points = 128; for (int i = 0; i <= points; ++i) { const auto v = cycle[juce::jmin (cycle.size() - 1, cycle.size() * (size_t) i / points + cycle.size() / (4 * points))]; const juce::Point<float> at (area.getX() + area.getWidth() * (float) i / points, area.getCentreY() - 0.5f * area.getHeight() * (float) ((v - middle) / half)); if (i == 0) p.startNewSubPath (at.withY (area.getCentreY())); p.lineTo (at); }
+    p.lineTo (area.getRight(), area.getCentreY()); return p;
+}
+static std::vector<double> subCycle (int k) { switch (k) { case 1: return detail::frameOf (19, 0); case 2: return detail::frameOf (20, 0); case 3: return detail::frameOf (21, 0); case 4: return detail::frameOf (6, 0.6); case 5: return detail::frameOf (25, 0.4); default: return detail::frameOf (18, 0); } }
+ShapeGrid::Shape::Shape (int k) : juce::Button (subNames[(size_t) k]), cycle (subCycle (k)) { setTitle ("Sub shape: " + getName()); setTooltip (getName()); }
+void ShapeGrid::Shape::paintButton (juce::Graphics& g, bool over, bool)
+{
+    const auto area = getLocalBounds().toFloat().reduced (0.5f); const auto lit = getToggleState(); g.setColour (lit ? palette.accent.withAlpha (0.22f) : palette.night.withAlpha (0.65f)); g.fillRoundedRectangle (area, 4); g.setColour (lit ? palette.accent : over ? palette.edge : palette.seam); g.drawRoundedRectangle (area, 4, 1);
+    g.setColour (lit ? palette.accent : over ? palette.text : palette.soft); g.strokePath (waveIcon (cycle, area.reduced (8, 6)), juce::PathStrokeType (1.5f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+}
+ShapeGrid::ShapeGrid (Processor& p) : link (p.parameter (subAt + sub::shape), [this] (float v) { for (int i = 0; i < shapes.size(); ++i) shapes[i]->setToggleState (subOrder[i] == juce::roundToInt (v), juce::dontSendNotification); })
+{
+    for (const auto k : subOrder) { auto* s = shapes.add (new Shape (k)); addAndMakeVisible (s); s->onClick = [this, k] { link.setValueAsCompleteGesture ((float) k); }; }
+    link.sendInitialUpdate();
+}
+void ShapeGrid::resized() { const auto w = (getWidth() - 6) / 3, h = (getHeight() - 3) / 2; for (int i = 0; i < shapes.size(); ++i) shapes[i]->setBounds (i % 3 * (w + 3), i / 3 * (h + 3), w, h); }
+
 void Chip::paint (juce::Graphics& g)
 {
     const auto area = getLocalBounds().toFloat().reduced (0.5f);
@@ -296,7 +316,7 @@ float filterResponse (FilterType type, float cut, float res, float shape, float 
         case FilterType::high36: h = high (s, 1.93f) * high (C (0, hz * (1 + 1.5f * shape) / cut), 1.41f) * high (down, k); break;
         case FilterType::notch24: { const C far { 0, hz / (cut * (1.6f + 3 * shape)) }; h = (one - k * s * low (s, k)) * (one - k * far * low (far, k)); break; }
         case FilterType::morph: { const auto a = juce::jmax (0.0f, 1 - 2 * shape), b = 1 - std::abs (2 * shape - 1), c = juce::jmax (0.0f, 2 * shape - 1); h = a * low (s, k) + b * band (s, k) + c * high (s, k); break; }
-        case FilterType::phaser: { C a = one; const auto wide = std::exp2 (1.5f * shape); for (const auto by : { 1 / wide, 1.0f, wide }) { const C x { 0, hz / (cut * by) }; const auto pass = (one - x) / (one + x); a *= pass * pass; } const auto feed = 0.85f * res; h = 0.5f * (1 - 0.5f * feed) * (one + a / (one - feed * a)); break; }
+        case FilterType::phaser: { C a = one; const auto apart = std::exp2 (1.5f * shape); for (const auto by : { 1 / apart, 1.0f, apart }) { const C x { 0, hz / (cut * by) }; const auto pass = (one - x) / (one + x); a *= pass * pass; } const auto feed = 0.85f * res; h = 0.5f * (1 - 0.5f * feed) * (one + a / (one - feed * a)); break; }
         case FilterType::reducer: { const auto x = 1.5707963f * hz / cut; h = x > 0.001f ? std::sin (x) / x : 1.0f; break; }
         case FilterType::combMinus: h = (1 - 0.45f * res) / (one + 0.985f * std::sqrt (res) * std::polar (1.0f, -6.2831853f * hz / cut)); break;
         case FilterType::flanger: { const auto late = std::polar (1.0f, -6.2831853f * hz / cut); h = 0.6f * (1 - 0.45f * res) * (one + late / (one - 0.9f * res * late)); break; }
@@ -338,8 +358,11 @@ void FilterView::paint (juce::Graphics& g)
 }
 
 //==============================================================================
+static void dot (juce::Graphics& g, juce::Point<float> p, float r, juce::Colour c)
+{ g.setColour (c.withAlpha (0.3f)); g.fillEllipse (juce::Rectangle<float> (4 * r, 4 * r).withCentre (p)); g.setColour (c); g.fillEllipse (juce::Rectangle<float> (2 * r, 2 * r).withCentre (p)); }
+
 juce::int64 EnvelopeView::state() const
-{ juce::int64 k = index; for (int i = 0; i < env::count; ++i) k = keyOf (k, plugin.plain (envParam (index, i))); return k; }
+{ juce::int64 k = keyOf (index, near, held); for (int i = 0; i < env::count; ++i) k = keyOf (k, plugin.plain (envParam (index, i))); return k; }
 
 juce::Rectangle<float> EnvelopeView::level() const
 { const auto inner = getLocalBounds().toFloat().reduced (8); const auto tall = std::round (inner.getHeight() * plugin.display().env[index].load()); return { (float) getWidth() - 6, inner.getBottom() - tall, 3, tall }; }
@@ -351,21 +374,104 @@ void EnvelopeView::paint (juce::Graphics& g)
     g.setColour (spark); g.fillRect (level());
 }
 
+/** Chaque étape prend une largeur qui grandit doucement avec sa durée : une attaque courte reste visible. */
+EnvelopeView::Shape EnvelopeView::shape() const
+{
+    const auto part = [this] (int k) { return std::sqrt (plugin.plain (envParam (index, k))); };
+    const float parts[] { part (env::delay), part (env::attack), part (env::hold), part (env::decay), 0.35f, part (env::release) };
+    Shape s; s.inner = getLocalBounds().toFloat().reduced (8); s.sustain = plugin.plain (envParam (index, env::sustain)); s.total = 0; for (const auto p : parts) s.total += p; s.total = juce::jmax (s.total, 1.6f);
+    s.x[0] = s.inner.getX(); for (int i = 0; i < 6; ++i) s.x[i + 1] = s.x[i] + parts[i] / s.total * s.inner.getWidth();
+    return s;
+}
+
 void EnvelopeView::drawCurve (juce::Graphics& g) const
 {
-    const auto area = getLocalBounds().toFloat();
-    const auto get = [this] (int k) { return plugin.plain (envParam (index, k)); }; const auto inner = area.reduced (8);
-    // Chaque étape prend une largeur qui grandit doucement avec sa durée : une attaque courte reste visible.
-    const auto width = [] (float seconds) { return std::sqrt (seconds); };
-    const float parts[] { width (get (env::delay)), width (get (env::attack)), width (get (env::hold)), width (get (env::decay)), 0.35f, width (get (env::release)) };
-    auto total = 0.0f; for (const auto p : parts) total += p; total = juce::jmax (total, 1.6f);
-    const auto sustain = get (env::sustain); auto x = inner.getX(); juce::Path line; line.startNewSubPath (x, inner.getBottom());
-    const auto segment = [&] (int part, float from, float to, float curve)
-    { const auto w = parts[part] / total * inner.getWidth(); constexpr int steps = 24; for (int i = 1; i <= steps; ++i) { const auto n = (float) i / steps; line.lineTo (x + n * w, inner.getBottom() - inner.getHeight() * (from + (to - from) * curved (n, curve))); } x += w; };
-    segment (0, 0, 0, 0); segment (1, 0, 1, get (env::attackCurve)); segment (2, 1, 1, 0); segment (3, 1, sustain, get (env::decayCurve)); segment (4, sustain, sustain, 0); segment (5, sustain, 0, get (env::releaseCurve));
-    auto fill = line; fill.lineTo (inner.getX(), inner.getBottom()); fill.closeSubPath();
-    g.setGradientFill (juce::ColourGradient::vertical (palette.accent.withAlpha (0.3f), inner.getY(), palette.accent.withAlpha (0.02f), inner.getBottom())); g.fillPath (fill);
+    const auto s = shape(); const auto get = [this] (int k) { return plugin.plain (envParam (index, k)); }; juce::Path line; line.startNewSubPath (s.x[0], s.up (0));
+    const auto segment = [&] (int part, float start, float end, float curve) { constexpr int steps = 24; for (int i = 1; i <= steps; ++i) { const auto n = (float) i / steps; line.lineTo (s.x[part] + n * (s.x[part + 1] - s.x[part]), s.up (start + (end - start) * curved (n, curve))); } };
+    segment (0, 0, 0, 0); segment (1, 0, 1, get (env::attackCurve)); segment (2, 1, 1, 0); segment (3, 1, s.sustain, get (env::decayCurve)); segment (4, s.sustain, s.sustain, 0); segment (5, s.sustain, 0, get (env::releaseCurve));
+    auto fill = line; fill.lineTo (s.x[0], s.up (0)); fill.closeSubPath();
+    g.setGradientFill (juce::ColourGradient::vertical (palette.accent.withAlpha (0.3f), s.inner.getY(), palette.accent.withAlpha (0.02f), s.inner.getBottom())); g.fillPath (fill);
     glow (g, line, palette.accent, 1.8f);
+    for (int h = handles; --h >= 0;) if (const auto at = placeOf (h)) { const auto lit = h == (held != none ? held : near); dot (g, *at, h >= attackBend ? 2.0f : 3.0f, lit ? spark : h >= attackBend ? palette.accent : palette.text); }
+}
+
+std::optional<juce::Point<float>> EnvelopeView::placeOf (int h) const
+{
+    const auto s = shape(); const auto bend = [&] (int part, float start, float end, int curve) -> std::optional<juce::Point<float>>
+    { if (h != held && (s.x[part + 1] - s.x[part] < 22 || std::abs (end - start) < 0.08f)) return {}; return juce::Point<float> { 0.5f * (s.x[part] + s.x[part + 1]), s.up (start + (end - start) * curved (0.5f, plugin.plain (envParam (index, curve)))) }; };
+    switch (h)
+    {
+        case start: return juce::Point<float> { s.x[1], s.up (0) };
+        case peak: return juce::Point<float> { s.x[2], s.up (1) };
+        case plateau: return s.x[3] - s.x[2] < 1 ? std::optional<juce::Point<float>>() : juce::Point<float> { s.x[3], s.up (1) };
+        case corner: return juce::Point<float> { s.x[4], s.up (s.sustain) };
+        case finish: return juce::Point<float> { s.x[6], s.up (0) };
+        case attackBend: return bend (1, 0, 1, env::attackCurve);
+        case decayBend: return bend (3, 1, s.sustain, env::decayCurve);
+        case releaseBend: return bend (5, s.sustain, 0, env::releaseCurve);
+        default: return {};
+    }
+}
+
+int EnvelopeView::handleAt (juce::Point<float> p) const
+{
+    // À égalité, le point le plus utile gagne : l'attaque avant le départ, la chute avant le maintien.
+    auto best = (int) none; auto distance = 11.0f;
+    for (const auto h : { corner, peak, finish, plateau, start, attackBend, decayBend, releaseBend }) if (const auto at = placeOf (h)) if (const auto d = at->getDistanceFrom (p); d < distance - 0.5f) { distance = d; best = h; }
+    return best;
+}
+
+std::vector<int> EnvelopeView::paramsOf (int h) const
+{
+    switch (h)
+    {
+        case start: return { envParam (index, env::delay) };
+        case peak: return { envParam (index, env::attack) };
+        case plateau: return { envParam (index, env::hold) };
+        case corner: return { envParam (index, env::decay), envParam (index, env::sustain) };
+        case finish: return { envParam (index, env::release) };
+        case attackBend: return { envParam (index, env::attackCurve) };
+        case decayBend: return { envParam (index, env::decayCurve) };
+        case releaseBend: return { envParam (index, env::releaseCurve) };
+        default: return {};
+    }
+}
+
+void EnvelopeView::hover (int h)
+{
+    if (h == near) return; near = h; repaint();
+    setMouseCursor (h == none ? juce::MouseCursor::NormalCursor : h == corner ? juce::MouseCursor::UpDownLeftRightResizeCursor : h >= attackBend ? juce::MouseCursor::UpDownResizeCursor : juce::MouseCursor::LeftRightResizeCursor);
+}
+void EnvelopeView::drop() { for (const auto p : paramsOf (held)) plugin.parameter (p).endChangeGesture(); held = none; }
+
+void EnvelopeView::mouseDown (const juce::MouseEvent& e)
+{
+    drop(); auto h = handleAt (e.position); if (h == peak && e.mods.isAltDown()) h = plateau; if (h == none) return;
+    // L'échelle du dessin est gelée au départ : le point suit la main même si la courbe se resserre pour tenir dans l'écran.
+    const auto s = shape(); held = h; from = e.position; scale = s.total / s.inner.getWidth(); const auto all = paramsOf (h); wide = std::sqrt (plugin.plain (all[0])); tall = h == corner ? s.sustain : h >= attackBend ? s.up (0) - placeOf (h)->y : 0;
+    for (const auto p : all) plugin.parameter (p).beginChangeGesture(); repaint();
+}
+
+void EnvelopeView::mouseDrag (const juce::MouseEvent& e)
+{
+    if (held == none) return; const auto set = [this] (int p, float v) { auto& to = plugin.parameter (p); const auto n = specs()[(size_t) p].toNorm (v); if (std::abs (n - to.getValue()) > 1.0e-6f) to.setValueNotifyingHost (n); };
+    const auto s = shape(); const auto move = e.position - from; const auto all = paramsOf (held);
+    if (held >= attackBend)
+    {
+        const auto start = held == attackBend ? 0.0f : held == decayBend ? 1.0f : s.sustain, end = held == attackBend ? 1.0f : held == decayBend ? s.sustain : 0.0f; if (std::abs (end - start) < 0.01f) return;
+        const auto middle = juce::jlimit (0.0181f, 0.9819f, ((tall - move.y) / s.inner.getHeight() - start) / (end - start)); set (all[0], juce::jlimit (-1.0f, 1.0f, 0.25f * std::log (middle / (1 - middle)))); // l'inverse de « curved » à mi-pente
+    }
+    else
+    {
+        const auto w = juce::jmax (0.0f, wide + move.x * scale); set (all[0], w * w); if (held == corner) set (all[1], juce::jlimit (0.0f, 1.0f, tall - move.y / s.inner.getHeight()));
+    }
+    tick();
+}
+
+void EnvelopeView::mouseDoubleClick (const juce::MouseEvent& e)
+{
+    const auto h = handleAt (e.position); drop(); if (h == none) return;
+    for (const auto p : paramsOf (h)) { auto& to = plugin.parameter (p); to.beginChangeGesture(); to.setValueNotifyingHost (specs()[(size_t) p].toNorm (specs()[(size_t) p].def)); to.endChangeGesture(); }
 }
 
 //==============================================================================
@@ -374,9 +480,6 @@ juce::int64 LfoView::state() const
     juce::int64 k = index; for (const auto i : { lfo::type, lfo::phase, lfo::mode }) k = keyOf (k, plugin.plain (lfoParam (index, i)));
     return keyOf (k, plugin.drawings.load(), grid);
 }
-
-static void dot (juce::Graphics& g, juce::Point<float> p, float r, juce::Colour c)
-{ g.setColour (c.withAlpha (0.3f)); g.fillEllipse (juce::Rectangle<float> (4 * r, 4 * r).withCentre (p)); g.setColour (c); g.fillEllipse (juce::Rectangle<float> (2 * r, 2 * r).withCentre (p)); }
 
 /** Le point qui court sur le dessin, s'il y en a un. */
 std::optional<juce::Point<float>> LfoView::runner() const

@@ -53,8 +53,8 @@ private:
     /** L'écran où se trouve la souris, donc celui où la fenêtre vient de s'ouvrir. */
     juce::Rectangle<int> screen() const
     {
-        const auto& all = juce::Desktop::getInstance().getDisplays(); const auto* d = all.getDisplayForPoint (juce::Desktop::getMousePosition());
-        if (d == nullptr) d = all.getPrimaryDisplay(); return d != nullptr ? d->userArea : juce::Rectangle<int> (wide + 20, tall + 90);
+        const auto& all = juce::Desktop::getInstance().getDisplays(); const auto* d = all.getDisplayForPoint (juce::Desktop::getMousePosition().toFloat());
+        if (d == nullptr) d = all.getPrimaryDisplay(); return d != nullptr ? d->userBounds.toNearestInt() : juce::Rectangle<int> (wide + 20, tall + 90);
     }
     void showMenu()
     {
