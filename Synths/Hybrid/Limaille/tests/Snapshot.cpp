@@ -192,7 +192,7 @@ int main (int argc, char** argv)
             for (const auto again : { 0, 1, 4 }) if (run (key, 100, again).first > 1) many.addIfNotAlreadyThere (title + " (depart double)");
         }
         check (counted > 130 && many.isEmpty(), juce::String (counted) + " presets : une touche, une seule voix, meme si le depart arrive deux fois " + juce::String (many.size()) + " " + many.joinIntoString (", ").substring (0, 300)); check (twice.isEmpty(), "Une touche, une seule attaque " + twice.joinIntoString (", "));
-        std::unique_ptr<juce::AudioProcessorEditor> window (q.createEditor()); juce::String heard; auto focus = false; for (auto* c : window->getChildren()) if (auto* k = dynamic_cast<juce::MidiKeyboardComponent*> (c)) { focus = k->getWantsKeyboardFocus() || k->getMouseClickGrabsKeyboardFocus(); for (const auto letter : juce::String ("azqsedwrftgyhujkolpm;")) if (k->keyPressed (juce::KeyPress (letter, 0, 0))) heard << juce::String::charToString (letter); }
+        std::unique_ptr<juce::AudioProcessorEditor> window (q.createEditor()); juce::String heard; auto focus = false; for (auto* c : dynamic_cast<Editor&> (*window).scene().getChildren()) if (auto* k = dynamic_cast<juce::MidiKeyboardComponent*> (c)) { focus = k->getWantsKeyboardFocus() || k->getMouseClickGrabsKeyboardFocus(); for (const auto letter : juce::String ("azqsedwrftgyhujkolpm;")) if (k->keyPressed (juce::KeyPress (letter, 0, 0))) heard << juce::String::charToString (letter); }
         check (heard.isEmpty() && ! focus, "Le clavier dessine laisse les lettres de l'ordinateur a l'hote " + heard);
     }
     for (const auto& e : bank.errors()) check (false, e);
@@ -398,7 +398,7 @@ int main (int argc, char** argv)
         Catalog::marksFile().replaceWithText ("<MARKS><oops"); Catalog third; third.scan(); check (Library::root.getChildFile ("Marks damaged.xml").existsAsFile() && third.mark (id, [] (auto& x) { x.stars = 1; }), "Fichier de marques abime : mis de cote, jamais ecrase"); Library::root.deleteRecursively(); Library::root = juce::File();
     }
     if (argc < 2) return failures != 0;
-    View::forced = true; bank.apply (1); p.prepareToPlay (sr, block); std::unique_ptr<juce::AudioProcessorEditor> e (p.createEditor()); auto& editor = dynamic_cast<Editor&> (*e);
+    View::forced = true; bank.apply (1); p.prepareToPlay (sr, block); std::unique_ptr<juce::AudioProcessorEditor> e (p.createEditor()); auto& editor = dynamic_cast<Editor&> (*e); editor.size().set (1, false);
     const auto shot = [&] (int page, const char* name)
     {
         editor.show (page); editor.tick(); editor.refreshPreset(); const auto image = e->createComponentSnapshot (e->getLocalBounds(), true, 2.0f);

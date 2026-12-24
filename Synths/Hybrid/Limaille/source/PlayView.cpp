@@ -106,7 +106,7 @@ void ArpView::mouseDown (const juce::MouseEvent& e)
         // Le clic droit choisit une touche ou un nombre de répétitions sans passer par toutes les valeurs.
         const auto a = plugin.arp (slot); const auto c0 = cell (0, 0, a.length); const auto i = juce::jlimit (0, a.length - 1, (int) ((e.position.x - c0.getX()) / c0.getWidth())); const auto keys = cell (key, i, a.length).contains (e.position); if (! keys && ! cell (ratchet, i, a.length).contains (e.position)) return;
         juce::PopupMenu m; for (int k = keys ? 0 : 1; k <= 8; ++k) m.addItem (keys ? (k == 0 ? juce::String ("Follow the shape") : "Held key " + juce::String (k)) : juce::String (k) + (k == 1 ? " hit" : " hits"), true, k == (keys ? a.steps[(size_t) i].key : a.steps[(size_t) i].ratchet), [this, i, k, keys] { onEdit(); auto b = plugin.arp (slot); (keys ? b.steps[(size_t) i].key : b.steps[(size_t) i].ratchet) = k; plugin.setArp (slot, b); });
-        lane = -1; m.showMenuAsync (juce::PopupMenu::Options().withMousePosition().withParentComponent (getTopLevelComponent())); return;
+        lane = -1; m.showMenuAsync (juce::PopupMenu::Options().withMousePosition().withParentComponent (menuHome (*this))); return;
     }
     if (onEdit) onEdit(); touch (e.position, true);
 }
@@ -266,6 +266,6 @@ void SlotRow::mouseDown (const juce::MouseEvent& e)
     m.addItem ("Copy", [this, i, mark] { juce::SystemClipboard::copyTextToClipboard (mark + juce::String (clips ? plugin.phrase (i).text() : plugin.arp (i).text())); });
     m.addItem ("Paste", held.startsWith (mark), false, [this, i, held, mark] { const auto t = held.substring (mark.length()).toStdString(); if (clips) plugin.setPhrase (i, Phrase::parse (t)); else plugin.setArp (i, Arp::parse (t)); });
     m.addItem ("Clear", plugin.state.state.hasProperty (name), false, [this, name] { plugin.state.state.removeProperty (name, nullptr); });
-    m.showMenuAsync (juce::PopupMenu::Options().withMousePosition().withParentComponent (getTopLevelComponent()));
+    m.showMenuAsync (juce::PopupMenu::Options().withMousePosition().withParentComponent (menuHome (*this)));
 }
 }

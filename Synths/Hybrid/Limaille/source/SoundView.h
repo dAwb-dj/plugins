@@ -38,8 +38,24 @@ public:
     void clicked() override { showMenu(); }
     /** Rang d'une table ou d'un son d'usine. */
     void choose (int factory);
+    /** Onde ou son suivant, dans l'ordre du menu. */
+    void step (int way);
+    juce::PopupMenu menu();
 private:
     void showMenu(); void browse (bool asTable);
     Processor& plugin; const int index; juce::String shown; bool lost = false; juce::int64 key = -1; std::unique_ptr<juce::FileChooser> chooser;
+};
+
+/** Une déformation et ce qu'elle écoute, dans un seul menu : « FM (Sub) », « Bend + ». */
+class WarpMenu final : public juce::Button
+{
+public:
+    WarpMenu (Processor&, int osc, int which, bool wavetable, bool spectral);
+    void paintButton (juce::Graphics&, bool over, bool down) override; void clicked() override;
+    /** « from » : rang dans warpSources, ignoré par les déformations qui n'écoutent rien. */
+    void choose (Warp, int from); juce::PopupMenu menu(); juce::String text() const;
+private:
+    bool usable (Warp) const;
+    Processor& plugin; const int index, which; const bool wavetable, spectral; juce::OwnedArray<juce::ParameterAttachment> links;
 };
 }

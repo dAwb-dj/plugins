@@ -33,7 +33,7 @@ void Control::resized()
 void Control::paint (juce::Graphics& g)
 {
     if (kind != Kind::knob) return;
-    g.setColour (palette.soft); g.setFont (font (11.0f));
+    g.setColour (palette.soft); g.setFont (font (12.0f));
     g.drawFittedText (title, getLocalBounds().removeFromTop (13), juce::Justification::centred, 1, 0.75f);
 }
 
@@ -109,7 +109,7 @@ void Control::showMenu()
         for (int s = 1; s < source::count; ++s) add.addItem (sourceNames[(size_t) s], [this, s] { plugin.connect (s, target(), 0.25f); });
         menu.addSubMenu ("Modulate with", add);
     }
-    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this).withParentComponent (getTopLevelComponent()).withMaximumNumColumns (1));
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this).withParentComponent (menuHome (*this)).withMaximumNumColumns (1));
 }
 
 void Control::Dial::mouseDown (const juce::MouseEvent& e)
@@ -140,6 +140,7 @@ Menu::Menu (Processor& p, int index, Content content)
     auto& root = *getRootMenu();
     const auto& spec = specs()[(size_t) index];
     if (content == Content::targets) fillTargets (p);
+    else if (index == filterParam (0, filter::type) || index == filterParam (1, filter::type)) for (const auto& group : filterGroups) { juce::PopupMenu m; for (const auto i : group.items) m.addItem (i + 1, spec.choices[(size_t) i]); root.addSubMenu (group.name, m); }
     else if (content == Content::choices) for (size_t i = 0; i < spec.choices.size(); ++i) root.addItem ((int) i + 1, spec.choices[i]);
     else if (content == Content::sources)
     {
@@ -167,6 +168,20 @@ void Menu::fillTargets (Processor& p)
         family.addItem (s.target + 1, effect ? f + ": " + p.title (i) : p.title (i));
     }
     flush(); attachment.sendInitialUpdate();
+}
+
+RouteBox::RouteBox (Processor& p, int route, int filter, const juce::String& text)
+    : juce::Button (text), plugin (p), param (route), number (filter), link (p.parameter (route), [this] (float v) { const auto now = (Route) juce::roundToInt (v); lit = now == Route::both || now == (number == 0 ? Route::filter1 : Route::filter2); repaint(); })
+{ link.sendInitialUpdate(); }
+void RouteBox::clicked()
+{
+    const auto now = (Route) (int) plugin.plain (param); const auto other = now == Route::both || now == (number == 0 ? Route::filter2 : Route::filter1); const auto mine = number == 0 ? Route::filter1 : Route::filter2, theirs = number == 0 ? Route::filter2 : Route::filter1;
+    link.setValueAsCompleteGesture ((float) (int) (lit ? (other ? theirs : Route::direct) : (other ? Route::both : mine)));
+}
+void RouteBox::paintButton (juce::Graphics& g, bool over, bool)
+{
+    const auto area = getLocalBounds().toFloat().reduced (0.5f); g.setColour (lit ? palette.accent : palette.night.withAlpha (0.65f)); g.fillRoundedRectangle (area, 4); g.setColour (over ? palette.edge : palette.seam); g.drawRoundedRectangle (area, 4, 1);
+    g.setColour (lit ? palette.night : palette.soft); g.setFont (font (11.5f, true)); g.drawText (getName(), area, juce::Justification::centred);
 }
 
 void Chip::paint (juce::Graphics& g)
@@ -233,6 +248,8 @@ void WaveView::paint (juce::Graphics& g)
         c.rect ({ inner.getX(), area.getBottom() - 5, inner.getWidth(), 2 }, palette.seam);
         c.rect ({ inner.getX() + (inner.getWidth() - 14) * pos, area.getBottom() - 6, 14, 4 }, palette.accent);
     });
+    if (on && table != nullptr && table->frameCount() > 2)
+    { g.setColour (palette.soft); g.setFont (font (11.0f)); g.drawText ("Frame " + juce::String (1 + juce::roundToInt (pos * (float) (table->frameCount() - 1))) + " / " + juce::String (table->frameCount()), getLocalBounds().reduced (8, 7), juce::Justification::bottomRight); }
     if (plugin.sources.failed (index)) { g.setColour (spark); g.setFont (font (11.5f)); g.drawFittedText (plugin.sources.problem (index), getLocalBounds().reduced (8, 5), juce::Justification::topLeft, 2); }
 }
 

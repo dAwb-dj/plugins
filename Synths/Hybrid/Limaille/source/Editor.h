@@ -2,6 +2,7 @@
 #include "Presets.h"
 #include "Views.h"
 #include <ui/Choice.h>
+#include <ui/Zoom.h>
 #include "FxView.h"
 #include "SoundView.h"
 #include "BrowseView.h"
@@ -10,6 +11,8 @@
 
 namespace limaille
 {
+using shared::style::Zoom;
+
 /** Une carte : un cadre, et des composants rangés par lignes. */
 class Card : public juce::Component
 {
@@ -50,11 +53,11 @@ private:
     void build();
     const int index; Kind kind = Kind::count; juce::ComboBox engines; std::unique_ptr<juce::ParameterAttachment> engineLink; Picker picker; juce::TextButton sieve { "Filter" }; GlyphButton pen { Glyph::pen, "", "Draw this wavetable" };
     juce::Component* power = nullptr; juce::Component* view = nullptr; SoundView* sound = nullptr; int zone = -1, perRow = 5, loops = -1; bool instrument = false;
-    std::vector<juce::Component*> tuning, choices, knobs, voices, spreads, warps, amounts;
+    std::vector<juce::Component*> tuning, choices, knobs, voices, fans, starts, warps, amounts; juce::Component* way = nullptr; juce::TextButton before { "<" }, after { ">" };
 };
 class SubCard final : public Card { public: explicit SubCard (Processor&); void resized() override; private: std::vector<juce::Component*> at; };
 class NoiseCard final : public Card { public: explicit NoiseCard (Processor&); void resized() override; private: std::vector<juce::Component*> at; };
-class FilterCard final : public Card { public: FilterCard (Processor&, int); void resized() override; private: std::vector<juce::Component*> at; };
+class FilterCard final : public Card { public: FilterCard (Processor&, int); void resized() override; private: std::vector<juce::Component*> at, sends; juce::TextButton before { "<" }, after { ">" }; };
 class BusCard final : public Card { public: BusCard (Processor&, int); void resized() override; private: std::vector<juce::Component*> at; };
 class StripCard final : public Card { public: StripCard (Processor&, const char*, int on, int route, std::vector<std::pair<int, const char*>>); void resized() override; private: juce::Component *power = nullptr, *way = nullptr; std::vector<juce::Component*> at; };
 class MatrixCard final : public Card { public: MatrixCard (Processor&, int from, int to); void resized() override; void paint (juce::Graphics&) override; void tick (bool) override; private: juce::int64 effects = -1; std::vector<std::array<juce::Component*, 7>> rows; };
@@ -84,6 +87,8 @@ public:
 private:
     std::array<Chip*, macroCount> chips {}; std::array<Control*, macroCount> dials {}; std::array<juce::Label, macroCount> names; int shown = -1;
 };
+/** Jeu des voix, toujours visible : poly, mono ou legato, et le glissé d'une note à l'autre. */
+class VoicingCard final : public Card { public: explicit VoicingCard (Processor&); void resized() override; private: std::vector<juce::Component*> at; std::unique_ptr<shared::style::Choice> mode; };
 class PlayCard final : public Card { public: explicit PlayCard (Processor&); void resized() override; void tick (bool) override; private: std::vector<Chip*> chips; };
 
 /** Mode de jeu, gamme, transposition, zones des oscillateurs. */
@@ -168,6 +173,7 @@ private:
     Processor& plugin; Browser& browser; juce::TextEditor name; juce::ComboBox category; juce::TextButton cancel { "Cancel" }, save { "Save" }; juce::Label message;
 };
 
+/** La fenêtre : une scène dessinée à sa taille de référence, agrandie ou réduite d'un bloc. */
 class Editor final : public juce::AudioProcessorEditor, public juce::DragAndDropContainer, private juce::Timer
 {
 public:
@@ -183,17 +189,19 @@ public:
     BrowsePanel& browser() { return browsing; }
     bool keyPressed (const juce::KeyPress&) override;
     void showBuses (bool);
+    static constexpr int wide = 1320, tall = 848;
+    Zoom& size() { return zoom; } juce::Component& scene() { return zoom.stage; }
     void editTable (int osc);
     PatternCard* patterns() const { return pages[4].size() > 1 ? static_cast<PatternCard*> (pages[4][1].get()) : nullptr; }
     TableCard* tables() const { return pages[tablePage].empty() ? nullptr : static_cast<TableCard*> (pages[tablePage][0].get()); }
 
     static constexpr int rate = 24; // images par seconde, au plus
     static constexpr int pageCount = 7, tabCount = 6, tablePage = 6; // l'éditeur de tables s'ouvre depuis un oscillateur
-    static constexpr const char* pageNames[pageCount] { "Osc", "Mix", "FX", "Matrix", "Play", "Global", "Table" };
+    static constexpr const char* pageNames[pageCount] { "Osc", "Mix", "FX", "Matrix", "Play", "Global", "Table" }; static constexpr int tabOrder[tabCount] { 0, 1, 2, 3, 5, 4 }; // la page Play, propre à Limaille, vient en dernier
 
 private:
-    void timerCallback() override { tick(); }
-    Processor& plugin; Look look; juce::TooltipWindow tooltips { this, 700 };
+    void timerCallback() override { tick(); } void arrange(); void draw (juce::Graphics&);
+    Processor& plugin; Look look; Zoom zoom { *this, wide, tall, JucePlugin_Name }; juce::TooltipWindow tooltips { &zoom.stage, 700 };
     Browser presets; std::array<juce::TextButton, tabCount> tabs; Control volume; LevelView meters; juce::Label voices;
     std::array<std::vector<std::unique_ptr<Card>>, pageCount> pages; std::vector<std::unique_ptr<Card>> common;
     juce::MidiKeyboardComponent keys; shared::style::Layer background; int page = -1, shownVoices = -1, followed = 0; juce::int64 matrix = -1;

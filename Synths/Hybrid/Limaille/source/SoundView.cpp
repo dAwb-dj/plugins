@@ -158,13 +158,14 @@ void Picker::browse (bool asTable)
     const auto instrument = ! asTable && plugin.engineOf (index) == Kind::multisample; chooser = std::make_unique<juce::FileChooser> (asTable ? "Open a wavetable" : instrument ? "Open an SFZ instrument" : "Open a sound", juce::File(), instrument ? "*.sfz" : "*.wav;*.aif;*.aiff;*.flac");
     chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles, [this, asTable] (const juce::FileChooser& c) { if (c.getResult().existsAsFile()) plugin.openFile (index, c.getResult(), asTable); });
 }
-void Picker::showMenu()
+juce::PopupMenu Picker::menu()
 {
     juce::PopupMenu m; const auto kind = plugin.engineOf (index); const auto wave = kind == Kind::wavetable; const auto now = wave ? plugin.waveOf (index) : plugin.soundOf (index); const auto own = now.isNotEmpty() && ! now.startsWith ("factory:");
     if (wave) for (const auto& group : tableGroups)
     {
-        m.addSectionHeader (group.name);
-        for (const auto i : group.tables) m.addItem (tableNames[(size_t) i], true, ! own && (int) plugin.plain (oscParam (index, osc::table)) == i, [this, i] { choose (i); });
+        juce::PopupMenu family; auto here = false;
+        for (const auto i : group.tables) { const auto chosen = ! own && (int) plugin.plain (oscParam (index, osc::table)) == i; here |= chosen; family.addItem (tableNames[(size_t) i], true, chosen, [this, i] { choose (i); }); }
+        m.addSubMenu (group.name, family, true, nullptr, here);
     }
     else for (int i = 0; i < (int) std::size (factorySounds); ++i) if (const auto& s = factorySounds[i]; s.instrument == (kind == Kind::multisample) && ! s.old) m.addItem (s.name, true, now == "factory:" + juce::String (s.name), [this, i] { choose (i); });
     m.addSeparator(); if (own) m.addItem (plugin.nameOfSound (index), true, true, [] {});
@@ -175,6 +176,59 @@ void Picker::showMenu()
         if (! wave && import::isSound (f)) m.addItem ("Use as a wavetable", [this, f] { plugin.openFile (index, f, true); });
         if (wave) m.addItem ("Use as a sample", [this, f] { plugin.openFile (index, f, false); });
     }
-    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this).withParentComponent (getTopLevelComponent()).withMinimumWidth (getWidth()));
+    return m;
+}
+void Picker::showMenu() { menu().showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this).withParentComponent (menuHome (*this)).withMinimumWidth (getWidth()).withStandardItemHeight (26)); }
+void Picker::step (int way)
+{
+    std::vector<int> all; auto at = -1; const auto kind = plugin.engineOf (index);
+    if (kind == Kind::wavetable) { const auto own = plugin.waveOf (index).isNotEmpty(); for (const auto& group : tableGroups) for (const auto i : group.tables) { if (! own && (int) plugin.plain (oscParam (index, osc::table)) == i) at = (int) all.size(); all.push_back (i); } }
+    else for (int i = 0; i < (int) std::size (factorySounds); ++i) if (const auto& f = factorySounds[i]; f.instrument == (kind == Kind::multisample) && ! f.old) { if (plugin.soundOf (index) == "factory:" + juce::String (f.name)) at = (int) all.size(); all.push_back (i); }
+    if (const auto n = (int) all.size(); n > 0) choose (all[(size_t) (at < 0 ? (way > 0 ? 0 : n - 1) : (at + way + n) % n)]);
+}
+
+//==============================================================================
+WarpMenu::WarpMenu (Processor& p, int o, int w, bool wave, bool spec) : juce::Button ("Warp " + juce::String (w + 1)), plugin (p), index (o), which (w), wavetable (wave), spectral (spec)
+{
+    setTitle (getName()); setTooltip ("Bends the wave. FM, PD, AM and RM listen to another oscillator, chosen in the same menu");
+    for (const auto k : { osc::warp1, osc::warp2, osc::from, osc::from2 }) links.add (new juce::ParameterAttachment (p.parameter (oscParam (o, k)), [this] (float) { repaint(); }));
+}
+juce::String WarpMenu::text() const
+{
+    float p[osc::count]; for (const auto k : { osc::from, osc::from2 }) p[k] = plugin.plain (oscParam (index, k)); const auto w = (Warp) (int) plugin.plain (oscParam (index, which == 0 ? osc::warp1 : osc::warp2));
+    const auto name = juce::String (warpNames[(size_t) w]); return listens (w) ? name + " (" + juce::String (warpSources[(size_t) warpSourceOf (p, which)]).replace ("Osc ", "") + ")" : name;
+}
+void WarpMenu::paintButton (juce::Graphics& g, bool over, bool)
+{
+    const auto area = getLocalBounds().toFloat().reduced (0.5f); g.setColour (palette.night.withAlpha (0.65f)); g.fillRoundedRectangle (area, 5); g.setColour (over ? palette.edge : palette.seam); g.drawRoundedRectangle (area, 5, 1);
+    juce::Path arrow; const auto x = (float) getWidth() - 10, y = (float) getHeight() * 0.5f; arrow.startNewSubPath (x - 3, y - 1.5f); arrow.lineTo (x, y + 1.5f); arrow.lineTo (x + 3, y - 1.5f); g.setColour (palette.soft); g.strokePath (arrow, juce::PathStrokeType (1.4f));
+    const auto t = text(); g.setColour (t == "Off" ? palette.soft : palette.text); g.setFont (font (12.0f)); g.drawFittedText (t, getLocalBounds().withTrimmedLeft (6).withTrimmedRight (17), juce::Justification::centredLeft, 1, 0.75f);
+}
+/** Un enregistrement n'a pas de cycle à déformer : ne restent que les effets qui ont un sens pour lui. */
+bool WarpMenu::usable (Warp w) const { return wavetable || w == Warp::off || w == Warp::fold || w == Warp::am || w == Warp::rm || ((w == Warp::fm || w == Warp::pd) && ! spectral); }
+juce::PopupMenu WarpMenu::menu()
+{
+    juce::PopupMenu m; const auto now = text(); const auto put = [&] (juce::PopupMenu& to, Warp w) { const auto n = juce::String (warpNames[(size_t) w]); to.addItem (n, usable (w), now == n, [this, w] { choose (w, 0); }); };
+    put (m, Warp::off); const std::pair<const char*, std::vector<Warp>> families[] { { "Sync", { Warp::sync, Warp::softSync } }, { "Bend", { Warp::bendPlus, Warp::bendMinus, Warp::bendIn, Warp::bendOut } }, { "Shape", { Warp::squeeze, Warp::skew, Warp::mirror, Warp::stairs, Warp::fold } } };
+    for (const auto& [name, list] : families) { juce::PopupMenu sub; for (const auto w : list) put (sub, w); m.addSubMenu (name, sub); }
+    m.addSeparator();
+    for (const auto w : { Warp::fm, Warp::pd, Warp::am, Warp::rm })
+    { juce::PopupMenu sub; for (int k = 0; k < (int) warpSources.size(); ++k) sub.addItem ("From " + juce::String (warpSources[(size_t) k]) + (k == index ? " (itself)" : ""), usable (w), now.startsWith (warpNames[(size_t) w]) && now.contains ("(" + juce::String (warpSources[(size_t) k]).replace ("Osc ", "") + ")"), [this, w, k] { choose (w, k); }); m.addSubMenu (warpNames[(size_t) w], sub, usable (w)); }
+    return m;
+}
+void WarpMenu::clicked() { menu().showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this).withParentComponent (menuHome (*this)).withStandardItemHeight (26)); }
+void WarpMenu::choose (Warp w, int from)
+{
+    plugin.history.whole ("Warp", [&]
+    {
+        const auto q = [this] (int k) { return oscParam (index, k); };
+        if (listens (w))
+        {
+            // La seconde suivait la première : elle garde ce qu'elle écoutait.
+            if (which == 0 && plugin.plain (q (osc::from2)) < 0.5f && listens ((Warp) (int) plugin.plain (q (osc::warp2)))) plugin.change (q (osc::from2), plugin.plain (q (osc::from)) + 1);
+            if (which == 0) plugin.change (q (osc::from), (float) from); else plugin.change (q (osc::from2), (float) from + 1);
+        }
+        plugin.change (q (which == 0 ? osc::warp1 : osc::warp2), (float) (int) w);
+    });
 }
 }

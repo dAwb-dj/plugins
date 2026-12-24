@@ -27,15 +27,20 @@ private:
 class WaveView final : public View
 {
 public:
-    WaveView (Processor& p, int o) : View (p), index (o) { setTooltip ("Drag up or down to move through the table"); }
+    WaveView (Processor& p, int o) : View (p), index (o) { setTooltip ("Click to choose a wave. Drag up or down to move WT Pos"); setMouseCursor (juce::MouseCursor::PointingHandCursor); }
     void paint (juce::Graphics&) override;
-    void mouseDown (const juce::MouseEvent&) override { start = plugin.plain (oscParam (index, osc::pos)); plugin.parameter (oscParam (index, osc::pos)).beginChangeGesture(); }
-    void mouseDrag (const juce::MouseEvent& e) override { plugin.parameter (oscParam (index, osc::pos)).setValueNotifyingHost (juce::jlimit (0.0f, 1.0f, start - (float) e.getDistanceFromDragStartY() / 150.0f)); }
-    void mouseUp (const juce::MouseEvent&) override { plugin.parameter (oscParam (index, osc::pos)).endChangeGesture(); }
+    void mouseDown (const juce::MouseEvent&) override { start = plugin.plain (oscParam (index, osc::pos)); moving = false; }
+    void mouseDrag (const juce::MouseEvent& e) override
+    {
+        auto& p = plugin.parameter (oscParam (index, osc::pos)); if (! moving) { if (std::abs (e.getDistanceFromDragStartY()) < 4) return; moving = true; p.beginChangeGesture(); }
+        p.setValueNotifyingHost (juce::jlimit (0.0f, 1.0f, start - (float) e.getDistanceFromDragStartY() / 150.0f));
+    }
+    void mouseUp (const juce::MouseEvent& e) override { if (moving) { moving = false; plugin.parameter (oscParam (index, osc::pos)).endChangeGesture(); } else if (! e.mouseWasDraggedSinceMouseDown() && onClick) onClick(); }
+    std::function<void()> onClick;
 private:
     juce::int64 state() const override;
     Canvas canvas; std::vector<float> heights;
-    const int index; float start = 0;
+    const int index; float start = 0; bool moving = false;
 };
 
 /** Module de la réponse du modèle analogique d'un filtre, en dB. */

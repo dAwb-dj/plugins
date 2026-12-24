@@ -13,17 +13,21 @@ inline const shared::style::Theme palette { juce::Colour (0xff0b0d10), juce::Col
                                           juce::Colour (0xff5c6976), juce::Colour (0xff363f49), juce::Colour (0xff191d23) };
 inline const juce::Colour spark { 0xffff9d5c };
 
+/** Où poser un menu : dans la fenêtre du plugin, à sa taille du moment. */
+inline juce::Component* menuHome (juce::Component& c) { for (auto* p = &c; p != nullptr; p = p->getParentComponent()) if (p->getComponentID() == "stage") return p; return c.getTopLevelComponent(); }
+
 struct Look final : shared::style::Look
 {
     Look() : shared::style::Look (palette) {}
     juce::Label* createSliderTextBox (juce::Slider& s) override
     {
         auto* l = shared::style::Look::createSliderTextBox (s);
-        l->setFont (font (11.5f)); l->setMinimumHorizontalScale (0.75f); l->setBorderSize ({});
+        l->setFont (font (12.0f)); l->setMinimumHorizontalScale (0.75f); l->setBorderSize ({});
         l->setColour (juce::Label::outlineColourId, juce::Colours::transparentBlack);
         return l;
     }
-    juce::Font getComboBoxFont (juce::ComboBox&) override { return font (12.0f); }
+    juce::Font getComboBoxFont (juce::ComboBox&) override { return font (12.5f); }
+    juce::PopupMenu::Options getOptionsForComboBoxPopupMenu (juce::ComboBox& box, juce::Label& label) override { return shared::style::Look::getOptionsForComboBoxPopupMenu (box, label).withParentComponent (menuHome (box)); }
     juce::Font getTextButtonFont (juce::TextButton&, int) override { return font (12.0f, true); }
     void drawComboBox (juce::Graphics& g, int w, int h, bool, int, int, int, int, juce::ComboBox& box) override
     {
@@ -33,7 +37,7 @@ struct Look final : shared::style::Look
         juce::Path arrow; const auto x = (float) w - 11, y = (float) h * 0.5f; arrow.startNewSubPath (x - 3, y - 1.5f); arrow.lineTo (x, y + 1.5f); arrow.lineTo (x + 3, y - 1.5f);
         g.setColour (palette.soft); g.strokePath (arrow, juce::PathStrokeType (1.4f));
     }
-    void positionComboBoxText (juce::ComboBox& box, juce::Label& label) override { label.setBounds (4, 0, box.getWidth() - 20, box.getHeight()); label.setFont (font (12.0f)); label.setMinimumHorizontalScale (0.75f); }
+    void positionComboBoxText (juce::ComboBox& box, juce::Label& label) override { label.setBounds (4, 0, box.getWidth() - 20, box.getHeight()); label.setFont (font (12.5f)); label.setMinimumHorizontalScale (0.75f); }
     /** Barre fine : le nom à gauche, la valeur à droite, le niveau en fond. */
     void drawLinearSlider (juce::Graphics& g, int x, int y, int w, int h, float, float, float, juce::Slider::SliderStyle, juce::Slider& s) override
     {
@@ -45,9 +49,10 @@ struct Look final : shared::style::Look
             g.setColour (palette.accent.withAlpha (0.32f)); g.fillRect (area.withX (area.getX() + area.getWidth() * juce::jmin (at, zero)).withWidth (area.getWidth() * std::abs (at - zero)));
         }
         g.setColour (palette.seam); g.drawRoundedRectangle (area, 5, 1);
-        g.setFont (font (11.0f)); const auto text = area.reduced (5, 0);
+        g.setFont (font (12.0f)); const auto text = area.reduced (5, 0); auto value = s.getTextFromValue (s.getValue());
+        if (s.getProperties().contains ("bare")) value = value.upToFirstOccurrenceOf (" ", false, false).replace (".0", "");
         g.setColour (palette.soft); g.drawText (s.getName(), text, juce::Justification::centredLeft, false);
-        g.setColour (palette.text); g.drawText (s.getTextFromValue (s.getValue()), text, juce::Justification::centredRight, false);
+        g.setColour (palette.text); g.drawText (value, text, juce::Justification::centredRight, false);
     }
     void drawToggleButton (juce::Graphics& g, juce::ToggleButton& b, bool over, bool) override
     {
@@ -55,7 +60,7 @@ struct Look final : shared::style::Look
         const auto track = area.withSizeKeepingCentre (24, 13).withX (area.getX());
         g.setColour (on ? palette.accent : over ? palette.soft : palette.seam); g.fillRoundedRectangle (track, 6.5f);
         g.setColour (palette.text); g.fillEllipse (juce::Rectangle<float> (9, 9).withCentre ({ on ? track.getRight() - 6.5f : track.getX() + 6.5f, track.getCentreY() }));
-        g.setColour (on ? palette.text : palette.soft); g.setFont (font (b.getProperties().contains ("title") ? 14.0f : 11.5f, b.getProperties().contains ("title")));
+        g.setColour (on ? palette.text : palette.soft); g.setFont (font (b.getProperties().contains ("title") ? 14.0f : 12.0f, b.getProperties().contains ("title")));
         g.drawText (b.getButtonText(), area.withLeft (track.getRight() + 6), juce::Justification::centredLeft, false);
     }
 };
@@ -72,6 +77,8 @@ public:
     void paintOverChildren (juce::Graphics&) override;
     void refresh (bool matrixChanged);
     void retext() { dial.updateText(); }
+    /** Barre étroite : la valeur sans son unité. */
+    void bare() { dial.getProperties().set ("bare", true); }
 
     bool isInterestedInDragSource (const SourceDetails& d) override { return target() > 0 && d.description.isInt(); }
     void itemDragEnter (const SourceDetails&) override { aimed = true; repaint(); }
@@ -105,6 +112,8 @@ public:
     enum class Content { choices, sources, targets };
     Menu (Processor& p, int index, Content c = Content::choices);
     void fillTargets (Processor&);
+    /** Choix suivant ou précédent, dans l'ordre du menu. */
+    void step (int way) { if (const auto n = getNumItems(); n > 0) setSelectedItemIndex ((getSelectedItemIndex() + way + n) % n, juce::sendNotificationSync); }
 private:
     juce::ParameterAttachment attachment;
 };
@@ -114,6 +123,16 @@ struct Toggle final : juce::ToggleButton
     Toggle (Processor& p, int index, const juce::String& text, bool title = false) : juce::ToggleButton (text), attachment (p.parameter (index), *this)
     { if (title) getProperties().set ("title", true); setTitle (p.parameter (index).getName (64)); }
     juce::ButtonParameterAttachment attachment;
+};
+
+/** Une source envoyée ou non dans un filtre. Lit et écrit le chemin de la source : les deux filtres, un seul, ou aucun. */
+class RouteBox final : public juce::Button
+{
+public:
+    RouteBox (Processor&, int route, int filter, const juce::String& text);
+    void paintButton (juce::Graphics&, bool, bool) override; void clicked() override;
+private:
+    Processor& plugin; const int param, number; bool lit = false; juce::ParameterAttachment link;
 };
 
 /** Étiquette d'une source de modulation : un clic la choisit, on la glisse sur un réglage pour l'y relier. */
