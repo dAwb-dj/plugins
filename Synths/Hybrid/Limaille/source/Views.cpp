@@ -265,8 +265,8 @@ void WaveView::paint (juce::Graphics& g)
         if (! on) return;
         c.curve (heights, 1.6f, palette.text.interpolatedWith (palette.accent, 0.35f), 6);
         // Position dans la table, en bas.
-        c.rect ({ inner.getX(), area.getBottom() - 5, inner.getWidth(), 2 }, palette.seam);
-        c.rect ({ inner.getX() + (inner.getWidth() - 14) * pos, area.getBottom() - 6, 14, 4 }, palette.accent);
+        c.rect ({ inner.getX(), area.getBottom() - 6, inner.getWidth(), 2 }, palette.seam);
+        c.rect ({ inner.getX() + (inner.getWidth() - 14) * pos, area.getBottom() - 7, 14, 4 }, palette.accent);
     });
     if (on && table != nullptr && table->frameCount() > 2)
     {
@@ -353,7 +353,7 @@ void FilterView::paint (juce::Graphics& g)
         const auto at = [&] (int i) { const auto n = juce::jlimit (0.0f, 1.0f, (c.toPoints (i) - inner.getX()) / inner.getWidth()); return inner.getY() + inner.getHeight() * (18 - juce::jlimit (-42.0f, 21.0f, response (20 * std::exp2 (n * std::log2 (1000.0f))))) / 58; };
         auto last = at (0);
         for (int i = 0; i < count; i += step) { const auto next = at (juce::jmin (count - 1, i + step)); for (int k = 0; k < step && i + k < count; ++k) heights[(size_t) (i + k)] = last + (next - last) * (float) k / (float) step; last = next; }
-        const auto colour = on ? palette.accent : palette.edge; c.below (heights, 0.28f, 0.02f, colour); c.curve (heights, on ? 1.6f : 1.0f, colour);
+        const auto colour = on ? palette.accent : palette.edge; c.below (heights, 0.28f, 0.02f, colour); c.curve (heights, on ? 1.6f : 1.0f, colour); c.restore (rim);
     });
 }
 
@@ -635,7 +635,7 @@ void LevelView::tick()
         const auto db = juce::Decibels::gainToDecibels (r.source.take(), floorDb); r.level = juce::jmax (db, r.level - 1.2f);
         if (db >= r.peak) { r.peak = db; r.hold = 45; } else if (--r.hold < 0) r.peak = juce::jmax (floorDb, r.peak - 0.8f);
         const auto place = [] (float v) { return juce::jlimit (0, segments, juce::roundToInt (segments * (1 - v / floorDb))); };
-        const auto change = [&] (int& held, int now) { if (now == held) return; const auto a = xOf (juce::jmin (held, now)) - 2, b = xOf (juce::jmax (held, now)) + 1; held = now; repaint (a, y, b - a, h); };
+        const auto change = [&] (int& held, int now) { if (now == held) return; const auto a = xOf (juce::jmin (held, now)) - 2, b = xOf (juce::jmax (held, now)) + 1; held = now; repaint (a, y + 1, b - a, h - 3); };
         change (r.lit, place (r.level)); change (r.mark, place (r.peak));
         if (write) { const auto t = r.peak <= floorDb ? juce::String ("-inf") : juce::String (r.peak, 1) + " dB"; if (t != r.text) { r.text = t; repaint (getWidth() - 54, y, 54, h); } }
     }

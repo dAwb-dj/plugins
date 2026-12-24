@@ -75,6 +75,13 @@ public:
         for (int y = 0; y < height; ++y) { auto* __restrict p = reinterpret_cast<juce::uint32*> (row (y)); const auto* __restrict tops = heights.data(); const auto at = ((float) y + 0.5f) / scale; const auto k = (juce::uint32) (int) (ink.a * shade[(size_t) y]); if (k > 0) for (int x = 0; x < count; ++x) p[x] = at > tops[x] ? ink.blend (p[x], k) : p[x]; }
     }
 
+    /** Remet le fond sur un bord de « margin » points : ce qui a débordé n'y laisse pas de trace, puisque ce bord n'est pas redessiné à chaque image. */
+    void restore (int margin)
+    {
+        const auto m = juce::jmin (width / 2, height / 2, (int) std::ceil ((float) margin * scale)); const auto copy = [&] (int x, int y, int n) { std::memcpy (row (y) + 4 * x, clean.data() + y * width + x, (size_t) n * 4); };
+        for (int y = 0; y < height; ++y) if (y < m || y >= height - m) copy (0, y, width); else { copy (0, y, m); copy (width - m, y, m); }
+    }
+
     void rect (juce::Rectangle<float> r, juce::Colour c)
     {
         const Ink ink (c); const auto x0 = juce::jmax (0, juce::roundToInt (r.getX() * scale)), x1 = juce::jmin (width, juce::roundToInt (r.getRight() * scale));

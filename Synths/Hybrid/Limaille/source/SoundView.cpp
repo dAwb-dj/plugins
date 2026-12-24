@@ -4,7 +4,7 @@ namespace limaille
 {
 using shared::style::keyOf;
 
-SoundView::SoundView (Processor& p, int o, Kind k) : View (p), index (o), kind (k) { hint(); }
+SoundView::SoundView (Processor& p, int o, Kind k) : View (p), index (o), kind (k) { still = rim; hint(); }
 void SoundView::showSieve (bool s) { sieve = s; held = -1; hint(); repaint(); }
 void SoundView::hint()
 {
@@ -30,7 +30,7 @@ void SoundView::paint (juce::Graphics& g)
         drawBack (b); if (! sieve) return; const auto s = screen(); b.setColour (palette.seam.withAlpha (0.5f));
         for (const auto hz : { 100.0f, 1000.0f, 10000.0f }) b.fillRect (s.getX() + s.getWidth() * std::log2 (hz / 20) / 9.965784f, s.getY(), 1.0f, s.getHeight());
     },
-    [&] (Canvas& c) { if (sieve) drawSieve (c, m.get()); else if (m != nullptr) { if (kind == Kind::multisample) drawZones (c, *m); else drawSound (c, *m); } });
+    [&] (Canvas& c) { if (sieve) drawSieve (c, m.get()); else if (m != nullptr) { if (kind == Kind::multisample) drawZones (c, *m); else drawSound (c, *m); } c.restore (rim); });
     juce::String text; auto colour = palette.soft; auto where = juce::Justification::centred;
     if (plugin.sources.busy (index)) text = "Loading...";
     else if (plugin.sources.failed (index)) { text = plugin.sources.problem (index); colour = spark; }

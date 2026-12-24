@@ -10,14 +10,18 @@ class View : public juce::Component, public juce::SettableTooltipClient
 {
 public:
     explicit View (Processor& p) : plugin (p) { setOpaque (true); }
-    void tick() { if (! isShowing() && ! forced) return; const auto k = state(); if (k != shown) { shown = k; repaint(); } else follow(); }
+    void tick() { if (! isShowing() && ! forced) return; const auto k = state(); if (k != shown) { shown = k; repaint (getLocalBounds().reduced (still)); } else follow(); }
     static inline bool forced = false; // pour les images hors écran
+    /** Bord où rien ne bouge, pour les vues animées. Fenêtre agrandie ou réduite, le bord d'une vue tombe entre deux pixels : le repeindre obligerait
+        à repeindre aussi la carte et le fond qui sont dessous, deux à quatre fois plus de travail. À 3 points, la zone reste dans la vue même à 50 %. */
+    static constexpr int rim = 3;
 protected:
     void drawBack (juce::Graphics& g) const { g.fillAll (palette.panelTop.interpolatedWith (palette.panel, 0.4f)); shared::style::drawScreen (g, getLocalBounds().toFloat(), palette); }
     virtual juce::int64 state() const = 0;
     /** Ce qui bouge par-dessus un dessin fixe : à redessiner par petites zones. */
     virtual void follow() {}
     void moveMark (juce::Rectangle<float> to) { const auto now = to.getSmallestIntegerContainer(); if (now == mark) return; repaint (mark); repaint (now); mark = now; }
+    int still = 0; // le bord épargné par « tick »
     Processor& plugin;
 private:
     juce::int64 shown = -1; juce::Rectangle<int> mark;
@@ -27,7 +31,7 @@ private:
 class WaveView final : public View
 {
 public:
-    WaveView (Processor& p, int o) : View (p), index (o) { setTooltip ("Click to choose a wave. Drag up or down to move WT Pos"); setMouseCursor (juce::MouseCursor::PointingHandCursor); }
+    WaveView (Processor& p, int o) : View (p), index (o) { setTooltip ("Click to choose a wave. Drag up or down to move WT Pos"); still = rim; setMouseCursor (juce::MouseCursor::PointingHandCursor); }
     void paint (juce::Graphics&) override;
     void mouseDown (const juce::MouseEvent&) override { start = plugin.plain (oscParam (index, osc::pos)); moving = false; }
     void mouseDrag (const juce::MouseEvent& e) override
@@ -50,7 +54,7 @@ float filterResponse (FilterType, float cut, float res, float shape, float mix, 
 class FilterView final : public View
 {
 public:
-    FilterView (Processor& p, int f) : View (p), index (f) {}
+    FilterView (Processor& p, int f) : View (p), index (f) { still = rim; }
     void paint (juce::Graphics&) override;
 private:
     juce::int64 state() const override;

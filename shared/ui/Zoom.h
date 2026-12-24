@@ -40,7 +40,8 @@ public:
     float sizeFor (juce::Rectangle<int> area, float wanted) const
     {
         const auto fits = juce::jlimit (0.5f, 2.0f, juce::jmin ((float) (area.getWidth() - 20) / (float) wide, (float) (area.getHeight() - 90) / (float) tall));
-        return wanted > 0 ? juce::jlimit (0.5f, fits, wanted) : juce::jmin (fits, 1.25f);
+        // Sans demande, une taille ronde : à 100 %, les images gardées tombent pile sur les pixels et l'interface coûte le moins cher à dessiner.
+        return wanted > 0 ? juce::jlimit (0.5f, fits, wanted) : fits >= 1.25f ? 1.25f : fits >= 1 ? 1.0f : fits;
     }
 
     Stage stage; juce::TextButton button; const int wide, tall;
