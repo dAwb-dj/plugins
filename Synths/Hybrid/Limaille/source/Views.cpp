@@ -249,7 +249,10 @@ void WaveView::paint (juce::Graphics& g)
         c.rect ({ inner.getX() + (inner.getWidth() - 14) * pos, area.getBottom() - 6, 14, 4 }, palette.accent);
     });
     if (on && table != nullptr && table->frameCount() > 2)
-    { g.setColour (palette.soft); g.setFont (font (11.0f)); g.drawText ("Frame " + juce::String (1 + juce::roundToInt (pos * (float) (table->frameCount() - 1))) + " / " + juce::String (table->frameCount()), getLocalBounds().reduced (8, 7), juce::Justification::bottomRight); }
+    {
+        const auto tag = getLocalBounds().reduced (6, 8).removeFromBottom (15).removeFromRight (74); g.setColour (palette.night.withAlpha (0.75f)); g.fillRoundedRectangle (tag.toFloat(), 3);
+        g.setColour (palette.soft); g.setFont (font (11.0f)); g.drawText ("Frame " + juce::String (1 + juce::roundToInt (pos * (float) (table->frameCount() - 1))) + " / " + juce::String (table->frameCount()), tag, juce::Justification::centred);
+    }
     if (plugin.sources.failed (index)) { g.setColour (spark); g.setFont (font (11.5f)); g.drawFittedText (plugin.sources.problem (index), getLocalBounds().reduced (8, 5), juce::Justification::topLeft, 2); }
 }
 

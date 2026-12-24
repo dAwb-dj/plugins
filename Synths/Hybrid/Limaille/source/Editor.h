@@ -74,7 +74,7 @@ private:
 class LfoCard final : public Card
 {
 public:
-    explicit LfoCard (Processor&); void resized() override; void tick (bool) override;
+    explicit LfoCard (Processor&); void resized() override; void paint (juce::Graphics&) override; void tick (bool) override;
 private:
     struct Set { Menu *type, *mode, *division; Toggle *sync, *mono; std::vector<Control*> knobs; };
     void select (int); void refreshRate();

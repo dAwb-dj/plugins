@@ -246,7 +246,7 @@ void LfoCard::select (int l)
 void LfoCard::refreshRate()
 {
     // En synchro la vitesse est une division, sinon des hertz : un seul des deux se montre.
-    auto& s = sets[(size_t) current]; const auto sync = plugin.plain (lfoParam (current, lfo::sync)) > 0.5f; s.division->setVisible (sync); s.knobs[0]->setVisible (! sync);
+    auto& s = sets[(size_t) current]; const auto sync = plugin.plain (lfoParam (current, lfo::sync)) > 0.5f; if (s.division->isVisible() != sync) repaint(); s.division->setVisible (sync); s.knobs[0]->setVisible (! sync);
     shapes.setEnabled ((int) plugin.plain (lfoParam (current, lfo::type)) == (int) LfoType::drawn);
 }
 void LfoCard::resized()
@@ -263,6 +263,8 @@ void LfoCard::resized()
         s.division->setBounds (s.knobs[0]->getBounds().withSizeKeepingCentre (cell, 22).translated (0, 4));
     }
 }
+void LfoCard::paint (juce::Graphics& g)
+{ Card::paint (g); const auto& s = sets[(size_t) current]; if (s.division->isVisible()) { g.setColour (palette.soft); g.setFont (font (12.0f)); g.drawText ("Rate", s.knobs[0]->getBounds().removeFromTop (13), juce::Justification::centred); } }
 void LfoCard::tick (bool changed) { Card::tick (changed); refreshRate(); if (changed) for (int l = 0; l < lfoCount; ++l) tabs[(size_t) l]->setUses (usesOf (plugin, { source::lfo1 + l, source::lfoY1 + l })); }
 
 MacroCard::MacroCard (Processor& p) : Card (p)
