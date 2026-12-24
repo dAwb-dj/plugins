@@ -100,7 +100,11 @@ int main()
             Rig y; y.set ("a_pos", 0.6f); y.set ("b_on", 1); y.set ("b_level", 0); y.set ("b_semi", 7); y.set ("b_rand", 0); y.set ("a_warp1", (float) w); y.set ("a_amt1", 0.6f); y.push(); y.e->noteOn (48, 1); y.play (0.3);
             auto diff = 0.0; for (size_t i = 0; i < plain.size(); ++i) diff = std::max (diff, (double) std::abs (plain[i] - y.l[i])); if (diff < 0.05) silent += " " + warpNames[(size_t) w];
         }
-        check (ok && silent.empty(), "13 deformations : bornees et audibles" + (silent.empty() ? "" : ", sans effet :" + silent));
+        check (ok && silent.empty(), std::to_string (warpNames.size() - 1) + " deformations : bornees et audibles" + (silent.empty() ? "" : ", sans effet :" + silent));
+    }
+    {   // Une source par déformation : la seconde suit la première par défaut, et en changer change le son.
+        const auto two = [] (float second, float quality) { Rig x; for (const auto* k : { "b_on", "c_on" }) x.set (k, 1); x.set ("b_level", 0); x.set ("c_level", 0); x.set ("b_rand", 0); x.set ("c_rand", 0); x.set ("c_semi", 7); x.set ("quality", quality); x.set ("a_warp1", 10); x.set ("a_amt1", 0.4f); x.set ("a_warp2", 11); x.set ("a_amt2", 0.4f); x.set ("a_from", 1); x.set ("a_from2", second); x.push(); x.e->noteOn (48, 1); return x.play (0.3).l; };
+        check (two (0, 0) == two (2, 0) && two (0, 0) != two (3, 0) && two (0, 1) == two (2, 1) && two (0, 1) != two (3, 1), "Deux deformations, deux sources, avec et sans surechantillonnage");
     }
     {   // Unison : volume stable, stéréo large, chaque loi de désaccord et chaque empilement change le son.
         std::vector<double> levels; auto wide = 0.0;
@@ -115,9 +119,12 @@ int main()
             auto s = 0.0; for (int k = 0; k < 40; ++k) s += std::pow (10, tone (x.l, hz * (1 + 0.004 * k), 0.3, 2) / 10); return 10 * std::log10 (s); };
         const auto drop = through (1, 500, 200) - through (1, 500, 2000), rise = through (4, 2000, 6000) - through (4, 2000, 500);
         check (drop > 38 && drop < 56, "Low 24 : -" + num (drop) + " dB deux octaves plus haut"); check (rise > 38, "High 24 : -" + num (rise) + " dB deux octaves plus bas");
+        // Pentes ajoutées en 0.8 : de 6 à 36 dB par octave, dans l'ordre.
+        std::vector<double> lows, highs; for (const auto t : { 11, 0, 16, 1, 18 }) lows.push_back (through (t, 500, 250) - through (t, 500, 1500)); for (const auto t : { 12, 3, 19, 4, 20 }) highs.push_back (through (t, 4000, 8000) - through (t, 4000, 1300));
+        check (std::is_sorted (lows.begin(), lows.end()) && std::is_sorted (highs.begin(), highs.end()) && lows[0] > 6 && highs[0] > 6, "Pentes de 6 a 36 dB dans l'ordre, graves " + num (lows[0]) + " a " + num (lows[4]) + ", aigus " + num (highs[0]) + " a " + num (highs[4]));
         auto ok = true; std::string bad;
-        for (int t = 0; t < 11; ++t) { Rig x; x.set ("a_pos", 0.66f); x.set ("f1_on", 1); x.set ("f1_type", (float) t); x.set ("f1_res", 1); x.set ("f1_drive", 1); x.set ("f1_split", 12); x.set ("l1_sync", 0); x.set ("l1_rate", 30); x.link (0, source::lfo1, "f1_cut", 1, true); x.push(); x.e->noteOn (36, 1); x.play (1); const auto top = peak (x.l); if (! (top < 8) || rms (x.l, 0.2, 1) < -45) { ok = false; bad += " " + std::to_string (t) + ":" + num (top); } }
-        check (ok, "11 filtres stables, resonance et drive a fond, balayes a 30 Hz" + bad);
+        for (int t = 0; t < (int) filterNames.size(); ++t) { Rig x; x.set ("a_pos", 0.66f); x.set ("f1_on", 1); x.set ("f1_type", (float) t); x.set ("f1_res", 1); x.set ("f1_drive", 1); x.set ("f1_split", 12); x.set ("l1_sync", 0); x.set ("l1_rate", 30); x.link (0, source::lfo1, "f1_cut", 1, true); x.push(); x.e->noteOn (36, 1); x.play (1); const auto top = peak (x.l); if (! (top < 8) || rms (x.l, 0.2, 1) < -45) { ok = false; bad += " " + std::to_string (t) + ":" + num (top); } }
+        check (ok, std::to_string (filterNames.size()) + " filtres stables, resonance et drive a fond, balayes a 30 Hz" + bad);
         Rig x; x.set ("a_pos", 0.66f); x.set ("f1_on", 1); x.set ("f1_type", 9); x.set ("f1_res", 0.9f); x.set ("f1_key", 1); x.set ("f1_cut", 261.6f); x.push(); x.e->noteOn (72, 1); x.play (1); check (peak (x.l) < 6 && rms (x.l, 0.5, 1) > -30, "Peigne accorde sur la note");
     }
     {   // Enveloppe et silence

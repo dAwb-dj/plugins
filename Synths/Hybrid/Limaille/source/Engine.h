@@ -170,16 +170,24 @@ private:
             if (! wave)
             {
                 if (again) sampled[o].start ({ note, strike, (uint32_t) order + ++turns, random.bits() }, true);
-                float from[chunk]; std::memcpy (from, mono[(int) p[osc::from]], sizeof from); const auto detuned = 12 * p[osc::oct] + p[osc::semi] + p[osc::coarse] + 0.01f * p[osc::fine];
+                float copy[2][chunk]; const float* const from[2] { copy[0], borrow (p, mono, copy, n) }; const auto detuned = 12 * p[osc::oct] + p[osc::semi] + p[osc::coarse] + 0.01f * p[osc::fine];
                 send ((int) p[osc::route], [&] (float* l, float* r)
                 { sampled[o].render (*c.materials[o], kind, p, value + srcParam (o, 0), tuned, detuned, c.rate, from, n, l, r, mono[o], c.clouds[o] != nullptr ? c.clouds[o] + place : nullptr, c.weaves[o] != nullptr ? c.weaves[o] + place : nullptr, c.sieves[o]); });
                 continue;
             }
             const auto inc = cycles (tuned + 12 * p[osc::oct] + p[osc::semi] + p[osc::coarse] + 0.01f * p[osc::fine]);
-            float from[chunk]; std::memcpy (from, mono[(int) p[osc::from]], sizeof from); // copie : un oscillateur peut se moduler lui-même
+            float copy[2][chunk]; const float* const from[2] { copy[0], borrow (p, mono, copy, n) };
             send ((int) p[osc::route], [&] (float* l, float* r) { oscs[o].render (*c.tables[o], p, inc, from, n, l, r, mono[o]); });
         }
         again = false;
+    }
+
+    /** Copie ce que les deux déformations écoutent, car un oscillateur peut se moduler lui-même. Rend la copie de la seconde, la même si la source est la même. */
+    template <int size>
+    static const float* borrow (const float* p, const float (&all)[5][size], float (&copy)[2][size], int n)
+    {
+        const auto a = warpSourceOf (p, 0), b = warpSourceOf (p, 1); std::memcpy (copy[0], all[a], sizeof (float) * (size_t) n); if (a == b) return copy[0];
+        std::memcpy (copy[1], all[b], sizeof (float) * (size_t) n); return copy[1];
     }
 
     /** Comme « sources », mais tables d'ondes et sub avancent 2 ou 4 fois plus vite puis redescendent par un filtre raide : les déformations
@@ -211,17 +219,17 @@ private:
         {
             const auto kind = c.kinds[o]; const auto wave = kind == Kind::wavetable;
             if (! c.heard[o] || ! inZone[o] || (wave ? c.tables[o] == nullptr : c.materials[o] == nullptr || (kind == Kind::spectral && c.materials[o]->spectrum() == nullptr))) continue;
-            const auto* p = value + oscParam (o, 0); const auto source = (int) p[osc::from]; const auto detuned = 12 * p[osc::oct] + p[osc::semi] + p[osc::coarse] + 0.01f * p[osc::fine];
+            const auto* p = value + oscParam (o, 0); const auto detuned = 12 * p[osc::oct] + p[osc::semi] + p[osc::coarse] + 0.01f * p[osc::fine];
             if (! wave)
             {
                 if (again) sampled[o].start ({ note, strike, (uint32_t) order + ++turns, random.bits() }, true);
-                float from[chunk]; std::memcpy (from, mono[source], sizeof from);
+                float copy[2][chunk]; const float* const from[2] { copy[0], borrow (p, mono, copy, n) };
                 low ((int) p[osc::route], [&] (float* l, float* r)
                 { sampled[o].render (*c.materials[o], kind, p, value + srcParam (o, 0), tuned, detuned, c.rate, from, n, l, r, mono[o], c.clouds[o] != nullptr ? c.clouds[o] + place : nullptr, c.weaves[o] != nullptr ? c.weaves[o] + place : nullptr, c.sieves[o]); });
                 raise (o); continue;
             }
-            const auto inc = cycles (tuned + detuned); float from[4 * chunk]; std::memcpy (from, fine[source], sizeof (float) * (size_t) m);
-            up ((int) p[osc::route], [&] (float* l, float* r) { for (int at = 0; at < m; at += n) oscs[o].render (*c.tables[o], p, inc, from + at, n, l + at, r + at, fine[o] + at); }); lower (o);
+            const auto inc = cycles (tuned + detuned); float copy[2][4 * chunk]; const float* const from[2] { copy[0], borrow (p, fine, copy, m) };
+            up ((int) p[osc::route], [&] (float* l, float* r) { for (int at = 0; at < m; at += n) { const float* const here[2] { from[0] + at, from[1] + at }; oscs[o].render (*c.tables[o], p, inc, here, n, l + at, r + at, fine[o] + at); } }); lower (o);
         }
         again = false;
         for (int k = 0; k < 5; ++k)
@@ -386,17 +394,17 @@ public:
 
         // Oscillateurs utiles : allumés, et entendus ou modulateurs d'un autre. Les modulateurs passent d'abord.
         const auto modulated = [&] (int param) { for (int t = 0; t < c.targetCount; ++t) if (c.targets[t].param == param) return true; return false; };
-        const auto bends = [&] (int o) { const auto* p = c.base + oscParam (o, 0); const auto w = [] (float v) { return v >= (float) Warp::fm; }; return w (p[osc::warp1]) || w (p[osc::warp2]); };
+        const auto needs = [&] (int o, auto&& use) { const auto* p = c.base + oscParam (o, 0); for (int w = 0; w < 2; ++w) if (listens ((Warp) (int) p[w == 0 ? osc::warp1 : osc::warp2])) if (const auto from = warpSourceOf (p, w); from < oscCount) use (from); };
         bool audible[5];
         for (int o = 0; o < oscCount; ++o) audible[o] = c.base[oscParam (o, osc::on)] > 0.5f && (goal[oscParam (o, osc::level)] > 0 || c.base[oscParam (o, osc::level)] > 0 || modulated (oscParam (o, osc::level)));
         audible[3] = c.base[subAt + sub::on] > 0.5f; audible[4] = c.base[noiseAt + noise::on] > 0.5f;
         for (int pass = 0; pass < oscCount; ++pass)
             for (int o = 0; o < oscCount; ++o)
-                if (audible[o] && bends (o)) { const auto from = (int) c.base[oscParam (o, osc::from)]; if (from < 3 && c.base[oscParam (from, osc::on)] > 0.5f) audible[from] = true; }
+                if (audible[o]) needs (o, [&] (int from) { if (c.base[oscParam (from, osc::on)] > 0.5f) audible[from] = true; });
         bool done[oscCount] {}; int at = 0;
         for (int pass = 0; pass < oscCount; ++pass)
             for (int o = 0; o < oscCount; ++o)
-                if (! done[o]) { const auto from = (int) c.base[oscParam (o, osc::from)]; if (! audible[o] || ! bends (o) || from > 2 || from == o || done[from] || pass == oscCount - 1) { c.order[at++] = o; done[o] = true; } }
+                if (! done[o]) { auto waits = false; if (audible[o]) needs (o, [&] (int from) { waits |= from != o && ! done[from]; }); if (! waits || pass == oscCount - 1) { c.order[at++] = o; done[o] = true; } }
         for (int o = 0; o < oscCount; ++o) c.heard[o] = audible[o];
         c.subHeard = audible[3]; c.noiseHeard = audible[4];
     }

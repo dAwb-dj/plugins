@@ -69,9 +69,9 @@ public:
         fresh = true;
     }
 
-    /** « increment » : cycles par échantillon. « modulator » : signal mono de la source des déformations FM, Phase, AM, Ring.
+    /** « increment » : cycles par échantillon. « modulators » : pour chaque déformation, signal mono de la source que FM, PD, AM et RM écoutent.
         Ajoute à left/right le son au niveau demandé, et écrit dans « mono » le son nu qui peut moduler un autre oscillateur. */
-    void render (const Wavetable& table, const float* p, float increment, const float* modulator, int n, float* left, float* right, float* mono)
+    void render (const Wavetable& table, const float* p, float increment, const float* const (&modulators)[2], int n, float* left, float* right, float* mono)
     {
         const auto count = std::clamp ((int) p[osc::unison], 1, 16), groups = (count + 3) / 4;
         const Warp warps[2] { (Warp) (int) p[osc::warp1], (Warp) (int) p[osc::warp2] };
@@ -105,15 +105,20 @@ public:
             f4 depth[2]; for (int w = 0; w < 2; ++w) depth[w] = minOf (maxOf (f4 (amounts[w]) + lane * f4 (0.5f * fan), f4 (0.0f)), f4 (1.0f));
 
             // 1. Phase, avec la modulation de fréquence qui agit sur l'avance elle-même.
-            auto fm = f4 (0.0f); auto wobbles = false;
-            for (int w = 0; w < 2; ++w) if (active (w) && warps[w] == Warp::fm) { fm += f4 (24.0f) * depth[w] * depth[w]; wobbles = true; }
+            f4 fm[2] {}; bool wobbles[2] {};
+            for (int w = 0; w < 2; ++w) if (active (w) && warps[w] == Warp::fm) { const auto into = w == 1 && wobbles[0] && modulators[0] == modulators[1] ? 0 : w; fm[into] += f4 (24.0f) * depth[w] * depth[w]; wobbles[into] = true; }
             auto ph = phase[g];
-            if (wobbles) for (int s = 0; s < n; ++s) { x[s] = unit (ph); ph += cycles (fraction (inc * (f4 (1.0f) + fm * f4 (modulator[s])))); }
+            if (wobbles[0] && wobbles[1]) for (int s = 0; s < n; ++s) { x[s] = unit (ph); ph += cycles (fraction (inc * (f4 (1.0f) + fm[0] * f4 (modulators[0][s]) + fm[1] * f4 (modulators[1][s])))); }
+            else if (wobbles[0] || wobbles[1])
+            {
+                const auto w = wobbles[0] ? 0 : 1; const auto k = fm[w]; const auto* m = modulators[w];
+                for (int s = 0; s < n; ++s) { x[s] = unit (ph); ph += cycles (fraction (inc * (f4 (1.0f) + k * f4 (m[s])))); }
+            }
             else { const auto d = cycles (inc); for (int s = 0; s < n; ++s) { x[s] = unit (ph); ph += d; } }
             phase[g] = ph;
 
             // 2. Déformations de la phase.
-            for (int w = 0; w < 2; ++w) if (active (w)) bendPhase (warps[w], depth[w], modulator, x, amp, windowed, n);
+            for (int w = 0; w < 2; ++w) if (active (w)) bendPhase (warps[w], depth[w], modulators[w], x, amp, windowed, n);
 
             // 3. Lecture : deux échantillons voisins dans deux images voisines.
             const auto mix = f4 (morph);
@@ -134,7 +139,7 @@ public:
 
             // 4. Déformations de l'amplitude.
             if (windowed) for (int s = 0; s < n; ++s) y[s] *= amp[s];
-            for (int w = 0; w < 2; ++w) if (active (w)) bendLevel (warps[w], depth[w], modulator, y, n);
+            for (int w = 0; w < 2; ++w) if (active (w)) bendLevel (warps[w], depth[w], modulators[w], y, n);
 
             // 5. Mélange, avec des gains qui glissent d'un morceau à l'autre.
             const auto toL = f4 (scale) * f4 { gl[k], gl[k + 1], gl[k + 2], gl[k + 3] }, toR = f4 (scale) * f4 { gr[k], gr[k + 1], gr[k + 2], gr[k + 3] };
@@ -154,7 +159,7 @@ private:
         switch (w)
         {
             case Warp::sync: case Warp::softSync: return std::exp2 (4 * a);
-            case Warp::bendIn: case Warp::bendOut: return 1 + 7 * a;
+            case Warp::bendIn: case Warp::bendOut: case Warp::bendPlus: case Warp::bendMinus: return 1 + 7 * a;
             case Warp::squeeze: return 1 / (1 - 0.95f * a);
             case Warp::skew: return 0.5f / (0.5f - 0.47f * a);
             case Warp::mirror: return 1 + a;
@@ -179,6 +184,13 @@ private:
             case Warp::sync: { const auto r = powerOfTwo (f4 (4.0f) * a); for (int s = 0; s < n; ++s) x[s] = fraction (x[s] * r); break; }
             case Warp::bendIn: { const auto c = one + f4 (7.0f) * a; for (int s = 0; s < n; ++s) x[s] = x[s] / (x[s] + (one - x[s]) * c); break; }
             case Warp::bendOut: { const auto c = one / (one + f4 (7.0f) * a); for (int s = 0; s < n; ++s) x[s] = x[s] / (x[s] + (one - x[s]) * c); break; }
+            // Autour du milieu du cycle : « + » y resserre l'onde, « - » l'étale vers les bords.
+            case Warp::bendPlus: case Warp::bendMinus:
+            {
+                const auto k = one + f4 (7.0f) * a, c = w == Warp::bendPlus ? one / k : k, half = f4 (0.5f), top = f4 (0.9999999f);
+                for (int s = 0; s < n; ++s) { const auto d = x[s] * f4 (2.0f) - one, u = absOf (d), v = u / (u + (one - u) * c); x[s] = minOf (half + half * pick (d < f4 (0.0f), -v, v), top); }
+                break;
+            }
             case Warp::squeeze: { const auto r = one / (one - f4 (0.95f) * a); for (int s = 0; s < n; ++s) x[s] = minOf (x[s] * r, f4 (0.9999999f)); break; }
             case Warp::skew:
             {

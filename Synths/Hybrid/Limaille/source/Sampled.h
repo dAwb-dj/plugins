@@ -24,7 +24,7 @@ public:
     { strike = s; random.s = s.seed | 1u; for (auto& x : scatter) x = 2 * random.unit() - 1; fresh = true; if (cut) ghost = last; else ghost = last = f2 (0.0f); }
 
     /** « tuned » : note entendue, avec portamento et molette ; « detuned » : ce que les réglages de l'oscillateur y ajoutent, en demi-tons. */
-    void render (const Material& m, Kind kind, const float* p, const float* q, float tuned, float detuned, float rate, const float* modulator, int n, float* left, float* right, float* mono, Cloud* cloud, Weave* weave, const float* sieve)
+    void render (const Material& m, Kind kind, const float* p, const float* q, float tuned, float detuned, float rate, const float* const (&modulators)[2], int n, float* left, float* right, float* mono, Cloud* cloud, Weave* weave, const float* sieve)
     {
         for (int s = 0; s < n; ++s) mono[s] = 0;
         if (shownMaterial != m.serial || shownKind != kind) { if (shownMaterial != 0) ghost = last; shownMaterial = m.serial; shownKind = kind; fresh = true; }
@@ -33,8 +33,9 @@ public:
         f2 y[chunk]; for (int s = 0; s < n; ++s) y[s] = f2 (0.0f);
         const Warp warps[2] { (Warp) (int) p[osc::warp1], (Warp) (int) p[osc::warp2] }; const float amounts[2] { p[osc::amount1], p[osc::amount2] };
         // FM : la vitesse de lecture suit le modulateur. Phase : c'est l'endroit lu. « way » compte le chemin depuis le début du morceau.
-        float way[chunk + 1], push[chunk]; auto fm = 0.0f, pd = 0.0f; for (int w = 0; w < 2; ++w) { if (warps[w] == Warp::fm) fm += 24 * amounts[w] * amounts[w]; if (warps[w] == Warp::pd) pd += 2 * amounts[w] * amounts[w]; }
-        bent = fm > 0 || pd > 0; way[0] = 0; for (int s = 0; s < n; ++s) { way[s + 1] = way[s] + 1 + (fm > 0 ? fm * modulator[s] : 0.0f); push[s] = pd * modulator[s]; }
+        float way[chunk + 1], push[chunk]; float fm[2] {}, pd[2] {}; for (int w = 0; w < 2; ++w) { const auto into = modulators[0] == modulators[1] ? 0 : w; if (warps[w] == Warp::fm) fm[into] += 24 * amounts[w] * amounts[w]; if (warps[w] == Warp::pd) pd[into] += 2 * amounts[w] * amounts[w]; }
+        bent = fm[0] > 0 || fm[1] > 0 || pd[0] > 0 || pd[1] > 0; way[0] = 0; for (int s = 0; s < n; ++s) { way[s + 1] = way[s] + 1 + (fm[0] > 0 ? fm[0] * modulators[0][s] : 0.0f); push[s] = pd[0] * modulators[0][s]; }
+        if (fm[1] > 0 || pd[1] > 0) { auto more = 0.0f; for (int s = 0; s < n; ++s) { more += fm[1] * modulators[1][s]; way[s + 1] += more; push[s] += pd[1] * modulators[1][s]; } }
 
         const auto count = std::clamp ((int) p[osc::unison], 1, kind == Kind::spectral ? Weave::most : 16);
         const Fan fan (p, count, scatter); const auto level = p[osc::level] * p[osc::level] / std::sqrt (fan.power);
@@ -51,7 +52,7 @@ public:
 
         for (int w = 0; w < 2; ++w)
             if (amounts[w] > 0.0005f && (warps[w] == Warp::fold || warps[w] == Warp::am || warps[w] == Warp::rm))
-            { f4 wide[chunk]; for (int s = 0; s < n; ++s) wide[s] = f4 { y[s].x, y[s].y, 0, 0 }; WavetableOscillator::bendLevel (warps[w], f4 (amounts[w]), modulator, wide, n); for (int s = 0; s < n; ++s) y[s] = wide[s].xy; }
+            { f4 wide[chunk]; for (int s = 0; s < n; ++s) wide[s] = f4 { y[s].x, y[s].y, 0, 0 }; WavetableOscillator::bendLevel (warps[w], f4 (amounts[w]), modulators[w], wide, n); for (int s = 0; s < n; ++s) y[s] = wide[s].xy; }
         // Un son relancé ou changé en cours de note : l'écart avec le précédent s'efface en une milliseconde au lieu de claquer.
         const auto calm = f2 (std::exp (-1 / (0.001f * rate))); const auto ghosts = std::abs (ghost.x) + std::abs (ghost.y) > 1.0e-6f;
         if (begin) gain = level; const auto step = (level - gain) / (float) n, bare = 0.5f / std::sqrt ((float) count);

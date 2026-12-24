@@ -31,6 +31,9 @@ inline std::vector<double> additive (int count, Amp&& amp, Phase&& phase)
     for (size_t i = 0; i < s.size(); ++i) out[i] = s[i].real();
     return out;
 }
+inline double saw (double v) { return 2 * (v - std::floor (v)) - 1; }
+/** Hauteur qui descend pendant le cycle : la phase, en tours, calée pour finir juste sur zéro. « turns » tours en tout, serrés au début selon « bend ». */
+inline double falling (double x, double turns, double bend) { return turns * (std::log1p (bend * x) / std::log1p (bend) - 1); }
 /** Tirage fixe : la même table à chaque ouverture. */
 inline double dice (int a, int b)
 {
@@ -111,6 +114,34 @@ inline std::vector<double> frameOf (int table, double t)
         case 19: return additive (1023, [] (int h) { return h % 2 ? ((h / 2) % 2 ? -1.0 : 1.0) / (h * h) : 0.0; }, zero);
         case 20: return additive (1023, [] (int h) { return 0.64 / h; }, zero);
         case 21: return additive (1023, [] (int h) { return h % 2 ? 1.0 / h : 0.0; }, zero);
+        case 22: return additive (1023, [&] (int h) { return (1 - t) * (h % 2 ? 0.8 * ((h / 2) % 2 ? -1.0 : 1.0) / (h * h) : 0.0) + t * 0.64 / h; }, zero); // Triangle to Saw
+        case 23: return additive (1023, [&] (int h) { return (h % 2 ? 0.64 + 0.36 * t : 0.64 * (1 - t)) / h; }, zero); // Saw to Square
+        case 24: return wave ([&] (double x) { const auto s = std::sin (tau * x); return s > 0 ? s : -s * (2 * t - 1); }); // Half Sine : du sinus au sinus redressé, en passant par la demi-onde
+        case 25: { const auto push = 1 + 24 * t * t; return wave ([&] (double x) { return std::tanh (push * std::sin (tau * x)) / std::tanh (push); }); } // Rounded Square
+        case 26: { const auto edge = std::exp2 (0.5 + 8.5 * t); return additive (1023, [&] (int h) { const auto r = h / edge; return h % 2 ? (1 + 1.2 * bump (std::log2 (r + 1e-9), 0, 0.35)) / (h * (1 + r * r * r * r)) : 0.0; }, zero); } // Filtered Square
+        case 27: { const auto peak = std::exp2 (0.3 + 5.4 * t); return additive (1023, [&] (int h) { const auto r = h / peak; return (1 / (1 + r * r * r * r) + 5 * bump (std::log2 (r), 0, 0.16)) / std::pow (h, 0.9); }, zero); } // Resonant Saw
+        case 28: return wave ([&] (double x) { return saw (x) + 0.9 * std::min (1.0, 2 * t) * saw (2 * x) + 0.8 * std::max (0.0, 2 * t - 1) * saw (4 * x); }); // Saw and Octave
+        case 29: return wave ([&] (double x) { return (1 - 0.5 * t) * saw (2 * x) + t * saw (3 * x) + 0.35 * std::sin (tau * x); }); // Saw and Fifth : rapport 3 pour 2
+        case 30: { const auto r = 1 + 7 * t; return wave ([&] (double x) { const auto p = x * r - std::floor (x * r); return (p < 0.5 ? 1.0 : -1.0) * (1 - 0.5 * x * t) + 0.3 * std::sin (tau * x); }); } // Sync Square
+        case 31: { const auto r = 1 + 11 * t; return wave ([&] (double x) { return std::sin (tau * r * x) * (1 - 0.6 * x * t); }); } // Sync Sine
+        case 32: return wave ([&] (double x) { return std::sin (tau * x + 4 * t * std::sin (tau * x)); }); // FM Soft
+        case 33: return wave ([&] (double x) { return std::sin (tau * x + 5 * t * std::sin (2 * tau * x)); });
+        case 34: return wave ([&] (double x) { return std::sin (tau * x + 5 * t * std::sin (3 * tau * x)); });
+        case 35: return wave ([&] (double x) { return std::sin (tau * x + 4.5 * t * std::sin (5 * tau * x)); });
+        case 36: { const auto knee = 0.5 - 0.48 * t; return wave ([&] (double x) { return -std::cos (tau * (x < knee ? 0.5 * x / knee : 0.5 + 0.5 * (x - knee) / (1 - knee))); }); } // Phase Distortion : d'un sinus à presque une scie
+        case 37: { const auto r = 1 + 23 * t * t; return wave ([&] (double x) { return (1 - x) * (1 - std::cos (tau * r * x)) + 0.4 * std::sin (tau * x); }); } // Resonant Sine
+        case 38: return additive (17, [&] (int h) { return std::max (0.0, 1 - std::abs (h - 1 - 15 * t)); }, zero); // Single Harmonic : un seul harmonique, du premier au seizième
+        case 39: return additive (120, [&] (int h) { const auto c = std::exp2 (1 + 4.6 * t); return (0.05 + bump (h, c, 0.8 + 0.12 * c)) / std::pow (h, 0.2); }, [] (int h) { return 0.03 * h * h; }); // Formant Sweep
+        case 40: // Choir : la voyelle s'ouvre, phases éparpillées comme plusieurs voix
+            return additive (110, [&] (int h) { const auto hz = 130.0 * h; return (0.05 + bump (hz, 330 + 470 * t, 130) + 0.55 * bump (hz, 850 + 420 * t, 170) + 0.3 * bump (hz, 2700, 320)) / std::pow (h, 0.45); }, [] (int h) { return tau * dice (h, 9); });
+        case 41: // Robot Voice : la même bouche, nourrie d'impulsions
+            return additive (300, [&] (int h) { const auto hz = 90.0 * h; const auto a = 300 + 500 * std::sin (0.5 * tau * t), b = 2300 - 1450 * t; return 0.12 / std::sqrt (h) + bump (hz, a, 110) + 0.8 * bump (hz, b, 160) + 0.4 * bump (hz, 3100, 260); }, [] (int) { return tau / 4; });
+        case 42: { const auto steps = std::exp2 (5.0 - 4.0 * t), hold = std::exp2 (7.0 - 4.0 * t); return wave ([&] (double x) { return std::round (saw ((std::floor (x * hold) + 0.5) / hold) * steps) / steps; }); } // Bitcrushed Saw
+        // Falling : la hauteur chute pendant le cycle, comme une grosse caisse ou un zap en miniature.
+        case 43: return wave ([&] (double x) { return std::min (1.0, 60 * x) * std::sin (tau * falling (x, 1.5 + 6.5 * t, 12 + 110 * t)); });
+        case 44: return wave ([&] (double x) { return std::tanh (6 * std::min (1.0, 60 * x) * std::sin (tau * falling (x, 1.5 + 5 * t, 12 + 60 * t))); });
+        case 45: return wave ([&] (double x) { return std::min (1.0, 60 * x) * saw (0.5 + falling (x, 1.5 + 5 * t, 12 + 60 * t)); });
+        case 46: return wave ([&] (double x) { return std::min (1.0, 60 * (1 - x)) * std::sin (tau * falling (1 - x, 1.5 + 6.5 * t, 12 + 110 * t)); }); // Rising Sine
         default: // 8-Bit Pulse : créneaux au huitième, au quart, à la moitié, puis scie et accord d'octaves sur seize niveaux
         {
             const auto at = t * 4; const auto k = std::min (3, (int) at); const auto m = at - k; const auto coarse = [] (double v) { return std::round ((v * 0.5 + 0.5) * 15) / 7.5 - 1; };
@@ -123,9 +154,9 @@ inline std::vector<double> frameOf (int table, double t)
 
 inline std::unique_ptr<Wavetable> buildTable (int which)
 {
-    std::vector<double> held; auto heldFrame = -1;
-    return std::make_unique<Wavetable> (which >= 18 ? 2 : frameCount, [&] (int f, int i)
-    { if (f != heldFrame) { held = detail::frameOf (which, which >= 18 ? 0 : (double) f / (frameCount - 1)); heldFrame = f; } return held[(size_t) i]; });
+    const auto fixed = which >= 18 && which <= 21; std::vector<double> held; auto heldFrame = -1; // les formes exactes n'ont pas de mouvement
+    return std::make_unique<Wavetable> (fixed ? 2 : frameCount, [&] (int f, int i)
+    { if (f != heldFrame) { held = detail::frameOf (which, fixed ? 0 : (double) f / (frameCount - 1)); heldFrame = f; } return held[(size_t) i]; });
 }
 inline std::unique_ptr<Wavetable> buildSubTable()
 {
@@ -149,7 +180,7 @@ class TableStore
 public:
     static TableStore& get() { static TableStore s; return s; }
     const Wavetable* ready (int i) const { return shown[(size_t) i].load (std::memory_order_acquire); }
-    const Wavetable* subTable() const { return shown.back().load (std::memory_order_acquire); }
+    const Wavetable* subTable() const { return shown[tableNames.size()].load (std::memory_order_acquire); }
     const Wavetable* load (int i)
     {
         const std::lock_guard<std::mutex> lock (building);
@@ -160,7 +191,7 @@ public:
     void loadSub() { load ((int) tableNames.size()); }
 
 private:
-    static constexpr size_t total = 23; static_assert (total > 22);
+    static constexpr size_t total = 64; // de la place d'avance : les tables, puis celle du sub
     std::array<std::unique_ptr<Wavetable>, total> tables;
     std::array<std::atomic<const Wavetable*>, total> shown {};
     std::mutex building;

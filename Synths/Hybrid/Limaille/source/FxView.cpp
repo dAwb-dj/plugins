@@ -59,7 +59,7 @@ void FxView::paint (juce::Graphics& g)
                     const auto low = mode == 1 || mode == 3 ? bell (hz / v[0], k, 1, -k, -1) : bell (hz / v[0] * std::sqrt (a), k, 1, k * (a - 1), a * a - 1), mid = bell (hz / v[2], 1 / (v[4] * b), 1, (b * b - 1) / (v[4] * b), 0), high = mode >= 2 ? bell (hz / v[5], k, 0, 0, 1) : bell (hz / v[5] / std::sqrt (e), k, e * e, k * (1 - e) * e, 1 - e * e);
                     return 20 * std::log10 (std::abs (low * mid * high) + 1.0e-4f);
                 }, 20, -20); break;
-            case Fx::filter: dbLine ([&] (float hz) { return filterResponse ((FilterType) juce::jlimit (0, 10, mode), v[0], v[1], v[3], mix, 1, hz); }, 18, -36); break;
+            case Fx::filter: dbLine ([&] (float hz) { return filterResponse ((FilterType) juce::jlimit (0, 15, mode), v[0], v[1], v[3], mix, 1, hz); }, 18, -36); break;
             case Fx::chorus: case Fx::flanger: case Fx::phaser:
             {
                 const auto count = kind == Fx::chorus ? 2 + 2 * mode : 2; const auto wide = kind == Fx::chorus ? 1.0f / (float) count : 0.5f * v[5], cycles = 1 + 3 * raw[0];

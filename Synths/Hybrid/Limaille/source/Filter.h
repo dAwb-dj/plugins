@@ -9,7 +9,7 @@ class VoiceFilter
 {
 public:
     void prepare (float sampleRate) { rate = sampleRate; line.assign ((size_t) (rate / 20.0f) + 8, f2 (0.0f)); reset(); }
-    void reset() { for (auto& s : z) s = f2 (0.0f); fresh = true; if (last == FilterType::comb) std::fill (line.begin(), line.end(), f2 (0.0f)); at = 0; }
+    void reset() { for (auto& s : z) s = f2 (0.0f); fresh = true; if (last == FilterType::comb || last == FilterType::combMinus || last == FilterType::flanger) std::fill (line.begin(), line.end(), f2 (0.0f)); at = 0; }
 
     /** Traite left/right sur place. « hz » : coupure finale, suivi de clavier compris. */
     void process (const float* p, float centre, int n, float* left, float* right)
@@ -39,8 +39,24 @@ public:
             case FilterType::low24: cell (0, g, 1.6f - 0.6f * res, n, x, 0, 0, 1); cell (1, offset (g, shape), damping (res), n, x, 0, 0, 1); break;
             case FilterType::high24: cell (0, g, 1.6f - 0.6f * res, n, x, 1, -(1.6f - 0.6f * res), -1); cell (1, g / f2 (1 + 3 * shape), damping (res), n, x, 1, -damping (res), -1); break;
             case FilterType::band24: cell (0, g, damping (res), n, x, 0, std::sqrt (2 * damping (res)), 0); cell (1, offset (g, shape), damping (res), n, x, 0, std::sqrt (2 * damping (res)), 0); break;
-            case FilterType::ladder: ladder (g, 4.1f * res, 1 + 3 * shape, n, x); break;
-            case FilterType::comb: comb (f2 (rate) / hz, res, shape, n, x); break;
+            case FilterType::ladder: ladder (g, 4.1f * res, 1 + 3 * shape, n, x, 4); break;
+            case FilterType::ladder6: ladder (g, 4.1f * res, 1 + 3 * shape, n, x, 1); break;
+            case FilterType::ladder12: ladder (g, 4.1f * res, 1 + 3 * shape, n, x, 2); break;
+            case FilterType::ladder18: ladder (g, 4.1f * res, 1 + 3 * shape, n, x, 3); break;
+            // Un pôle n'a pas de résonance : une cellule posée sur la coupure la lui donne.
+            case FilterType::low6: pole (g, n, x, false); cell (1, g, 1.2f - 0.9f * res, n, x, 1, 3 * res, 0); break;
+            case FilterType::high6: pole (g, n, x, true); cell (1, g, 1.2f - 0.9f * res, n, x, 1, 3 * res, 0); break;
+            case FilterType::low18: pole (g, n, x, false); cell (1, offset (g, shape), damping (res), n, x, 0, 0, 1); break;
+            case FilterType::high18: pole (g, n, x, true); cell (1, g / f2 (1 + 3 * shape), damping (res), n, x, 1, -damping (res), -1); break;
+            case FilterType::low36: cell (0, g, 1.93f, n, x, 0, 0, 1); cell (1, offset (g, 0.5f * shape), 1.41f, n, x, 0, 0, 1); cell (2, offset (g, shape), damping (res), n, x, 0, 0, 1); break;
+            case FilterType::high36: cell (0, g, 1.93f, n, x, 1, -1.93f, -1); cell (1, g / f2 (1 + 1.5f * shape), 1.41f, n, x, 1, -1.41f, -1); cell (2, g / f2 (1 + 3 * shape), damping (res), n, x, 1, -damping (res), -1); break;
+            case FilterType::notch24: cell (0, g, damping (res), n, x, 1, -damping (res), 0); cell (1, offset (g, 0.2f + shape), damping (res), n, x, 1, -damping (res), 0); break;
+            case FilterType::morph: { const auto k = damping (res), a = std::max (0.0f, 1 - 2 * shape), b = 1 - std::abs (2 * shape - 1), c = std::max (0.0f, 2 * shape - 1); cell (0, g, k, n, x, c, b * std::sqrt (2 * k) - c * k, a - c); break; }
+            case FilterType::phaser: phaser (g, 0.85f * res, shape, n, x); break;
+            case FilterType::reducer: reducer (hz, res, n, x); break;
+            case FilterType::comb: comb (f2 (rate) / hz, res, shape, n, x, 1, false); break;
+            case FilterType::combMinus: comb (f2 (rate) / hz, res, shape, n, x, -1, false); break;
+            case FilterType::flanger: comb (f2 (rate) / hz, res, shape, n, x, 1, true); break;
             case FilterType::vowel: vowel (hz, res, shape, n, x); break;
         }
         fresh = false;
@@ -73,8 +89,8 @@ private:
         for (int i = 0; i < 3; ++i) now[i] = target[i];
     }
 
-    /** Quatre pôles en cascade, réaction saturée : la résonance chante sans exploser. */
-    void ladder (f2 g, float k, float push, int n, f2* x)
+    /** Quatre pôles en cascade, réaction saturée : la résonance chante sans exploser. « taps » : sortie prise après 1 à 4 pôles. */
+    void ladder (f2 g, float k, float push, int n, f2* x, int taps)
     {
         const auto one = f2 (1.0f), G = g / (one + g); auto* now = coef[0];
         if (fresh) { now[0] = G; now[1] = f2 (k); }
@@ -86,18 +102,52 @@ private:
             const auto h = now[0], r = one - h, h2 = h * h;
             const auto held = r * (h2 * h * z[0] + h2 * z[1] + h * z[2] + z[3]);
             auto u = soften ((in * x[s] - now[1] * held) / (one + now[1] * h2 * h2));
-            for (int i = 0; i < 4; ++i) { const auto v = h * (u - z[i]); const auto y = v + z[i]; z[i] = y + v; u = y; }
-            x[s] = out * u;
+            auto y = u; for (int i = 0; i < 4; ++i) { const auto v = h * (u - z[i]); u = v + z[i]; z[i] = u + v; if (i < taps) y = u; }
+            x[s] = out * y;
         }
         now[0] = G; now[1] = f2 (k);
     }
 
-    /** Peigne accordé sur la coupure ; « Shape » assombrit la réaction. */
-    void comb (f2 delay, float res, float shape, int n, f2* x)
+    /** Un seul pôle, grave ou aigu. */
+    void pole (f2 g, int n, f2* x, bool high)
+    {
+        const auto G = g / (f2 (1.0f) + g); auto* now = coef[0]; if (fresh) now[0] = G; const auto d = (G - now[0]) * f2 (1 / (float) n);
+        for (int s = 0; s < n; ++s) { now[0] += d; const auto v = now[0] * (x[s] - z[0]), low = v + z[0]; z[0] = low + v; x[s] = high ? x[s] - low : low; }
+        now[0] = G;
+    }
+
+    /** Six passe-tout du premier ordre ajoutés au son direct : trois creux qui suivent la coupure. « Shape » les écarte. */
+    void phaser (f2 g, float feed, float shape, int n, f2* x)
+    {
+        const auto wide = std::exp2 (1.5f * shape); const f2 near = g / f2 (wide), far = g * f2 (wide); const f2 goal[3] { near / (f2 (1.0f) + near), g / (f2 (1.0f) + g), far / (f2 (1.0f) + far) };
+        auto* now = coef[0]; if (fresh) for (int i = 0; i < 3; ++i) now[i] = goal[i]; f2 d[3]; for (int i = 0; i < 3; ++i) d[i] = (goal[i] - now[i]) * f2 (1 / (float) n);
+        const auto back = f2 (feed), norm = f2 (0.5f * (1 - 0.5f * feed));
+        for (int s = 0; s < n; ++s)
+        {
+            for (int i = 0; i < 3; ++i) now[i] += d[i];
+            auto u = x[s] + back * z[6]; for (int i = 0; i < 6; ++i) { const auto v = now[i / 2] * (u - z[i]), low = v + z[i]; z[i] = low + v; u = f2 (2.0f) * low - u; }
+            z[6] = u; x[s] = norm * (x[s] + u);
+        }
+        for (int i = 0; i < 3; ++i) now[i] = goal[i];
+    }
+
+    /** Le son relu à une cadence plus basse, deux fois la coupure ; la résonance retire des niveaux. */
+    void reducer (f2 hz, float res, int n, f2* x)
+    {
+        const auto step = f2 (2 / rate) * hz; const auto grid = std::exp2 (14 - 12 * res), back = 1 / grid;
+        for (int s = 0; s < n; ++s)
+        {
+            z[1] += step; for (int c = 0; c < 2; ++c) if (z[1][c] >= 1) { z[1][c] -= 1; z[0][c] = std::round (x[s][c] * grid) * back; }
+            x[s] = z[0];
+        }
+    }
+
+    /** Peigne accordé sur la coupure ; « Shape » assombrit la réaction, « sign » l'inverse, et « both » ajoute le retard au son direct (flanger). */
+    void comb (f2 delay, float res, float shape, int n, f2* x, float sign, bool both)
     {
         const auto size = (int) line.size(); for (int c = 0; c < 2; ++c) delay[c] = std::clamp (delay[c], 2.0f, (float) size - 4);
         auto* now = coef[0]; if (fresh) now[0] = delay;
-        const auto d = (delay - now[0]) * f2 (1 / (float) n); const auto feed = f2 (0.985f * std::sqrt (res)), dark = f2 (1 - 0.9f * shape), norm = f2 (1 - 0.45f * res);
+        const auto d = (delay - now[0]) * f2 (1 / (float) n); const auto feed = f2 (sign * (both ? 0.9f * res : 0.985f * std::sqrt (res))), dark = f2 (1 - 0.9f * shape), norm = f2 (1 - 0.45f * res);
         for (int s = 0; s < n; ++s)
         {
             now[0] += d;
@@ -112,7 +162,7 @@ private:
             z[0] += dark * (back - z[0]);
             const auto y = x[s] + feed * z[0];
             line[(size_t) at] = y; at = at + 1 == size ? 0 : at + 1;
-            x[s] = norm * y;
+            x[s] = both ? f2 (0.6f) * norm * (x[s] + z[0]) : norm * y;
         }
         now[0] = delay;
     }
@@ -136,7 +186,7 @@ private:
     }
 
     float rate = 48000;
-    f2 coef[3][3] {}, z[6] {};
+    f2 coef[3][3] {}, z[7] {};
     std::vector<f2> line; int at = 0;
     FilterType last = FilterType::low24; bool fresh = true;
 };

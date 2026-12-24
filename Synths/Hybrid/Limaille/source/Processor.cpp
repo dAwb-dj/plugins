@@ -19,6 +19,7 @@ static juce::String describe (const Spec& s, float v)
 {
     using juce::String;
     if (s.unit == "%") return String (juce::roundToInt (v * 100)) + " %";
+    if (s.unit == "deg") return String (juce::roundToInt (v * 360)) + String::charToString (0xb0);
     if (s.unit == "pan") { const auto p = juce::roundToInt (v * 100); return p == 0 ? String ("C") : p < 0 ? "L " + String (-p) : "R " + String (p); }
     if (s.unit == "Hz") return v >= 1000 ? String (v / 1000, 2) + " kHz" : v >= 100 ? String (juce::roundToInt (v)) + " Hz" : String (v, v >= 10 ? 1 : 2) + " Hz";
     if (s.unit == "s") return v < 0.01f ? String (v * 1000, 1) + " ms" : v < 1 ? String (juce::roundToInt (v * 1000)) + " ms" : String (v, 2) + " s";
@@ -32,6 +33,7 @@ static float understand (const Spec& s, const juce::String& t)
 {
     const auto v = t.getFloatValue(); const auto low = t.toLowerCase();
     if (s.unit == "%") return v / 100;
+    if (s.unit == "deg") return v / 360;
     if (s.unit == "pan") return low.contains ("l") ? -std::abs (low.retainCharacters ("0123456789.").getFloatValue()) / 100 : low.retainCharacters ("0123456789.-").getFloatValue() / 100;
     if (s.unit == "Hz") return low.contains ("k") ? v * 1000 : v;
     if (s.unit == "s") return low.contains ("m") ? v / 1000 : v;
@@ -136,7 +138,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout Processor::createLayout()
     for (int i = 0; i < paramCount; ++i)
     {
         const auto& s = specs()[(size_t) i];
-        const ParameterID id { s.id, i >= playAt + play::mpe && i < slotAt ? 5 : i >= playAt && i < slotAt ? 4 : i >= srcAt && i < fxAt ? 3 : i >= sendAt && i < slotAt ? 2 : 1 }; // version du synthé où le réglage est arrivé : 0.1 à 0.5
+        const ParameterID id { s.id, i < subAt && i % osc::count == osc::from2 ? 6 : i >= playAt + play::mpe && i < slotAt ? 5 : i >= playAt && i < slotAt ? 4 : i >= srcAt && i < fxAt ? 3 : i >= sendAt && i < slotAt ? 2 : 1 }; // version du synthé où le réglage est arrivé : 0.1 à 0.5, puis 0.8
         // Le câblage de la matrice est sauvegardé mais ne s'automatise pas ; ses quantités, si.
         const auto automatable = i < slotAt || (i - slotAt) % slot::count == slot::amount;
         if (s.law == Spec::Law::toggle) layout.add (std::make_unique<AudioParameterBool> (id, s.name, s.def > 0.5f, AudioParameterBoolAttributes().withAutomatable (automatable)));

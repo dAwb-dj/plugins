@@ -1,4 +1,5 @@
 #include "Views.h"
+#include <set>
 
 namespace limaille
 {
@@ -261,7 +262,24 @@ float filterResponse (FilterType type, float cut, float res, float shape, float 
     {
         case FilterType::low12: h = low (s, k); break;
         case FilterType::low24: h = low (s, wide) * low (up, k); break;
-        case FilterType::ladder: { const auto p = one / (one + s); const auto p4 = p * p * p * p; h = (1 + 2.05f * res) * p4 / (one + 4.1f * res * p4); break; }
+        case FilterType::ladder: case FilterType::ladder6: case FilterType::ladder12: case FilterType::ladder18:
+        {
+            const auto p = one / (one + s); const auto p4 = p * p * p * p; h = (1 + 2.05f * res) / (one + 4.1f * res * p4);
+            for (int i = type == FilterType::ladder6 ? 1 : type == FilterType::ladder12 ? 2 : type == FilterType::ladder18 ? 3 : 4; i > 0; --i) h *= p;
+            break;
+        }
+        case FilterType::low6: h = one / (one + s) * (one + 3 * res * s * low (s, 1.2f - 0.9f * res)); break;
+        case FilterType::high6: h = s / (one + s) * (one + 3 * res * s * low (s, 1.2f - 0.9f * res)); break;
+        case FilterType::low18: h = one / (one + s) * low (up, k); break;
+        case FilterType::high18: h = s / (one + s) * high (down, k); break;
+        case FilterType::low36: h = low (s, 1.93f) * low (C (0, hz / (cut * (1 + 1.5f * shape))), 1.41f) * low (up, k); break;
+        case FilterType::high36: h = high (s, 1.93f) * high (C (0, hz * (1 + 1.5f * shape) / cut), 1.41f) * high (down, k); break;
+        case FilterType::notch24: { const C far { 0, hz / (cut * (1.6f + 3 * shape)) }; h = (one - k * s * low (s, k)) * (one - k * far * low (far, k)); break; }
+        case FilterType::morph: { const auto a = juce::jmax (0.0f, 1 - 2 * shape), b = 1 - std::abs (2 * shape - 1), c = juce::jmax (0.0f, 2 * shape - 1); h = a * low (s, k) + b * band (s, k) + c * high (s, k); break; }
+        case FilterType::phaser: { C a = one; const auto wide = std::exp2 (1.5f * shape); for (const auto by : { 1 / wide, 1.0f, wide }) { const C x { 0, hz / (cut * by) }; const auto pass = (one - x) / (one + x); a *= pass * pass; } const auto feed = 0.85f * res; h = 0.5f * (1 - 0.5f * feed) * (one + a / (one - feed * a)); break; }
+        case FilterType::reducer: { const auto x = 1.5707963f * hz / cut; h = x > 0.001f ? std::sin (x) / x : 1.0f; break; }
+        case FilterType::combMinus: h = (1 - 0.45f * res) / (one + 0.985f * std::sqrt (res) * std::polar (1.0f, -6.2831853f * hz / cut)); break;
+        case FilterType::flanger: { const auto late = std::polar (1.0f, -6.2831853f * hz / cut); h = 0.6f * (1 - 0.45f * res) * (one + late / (one - 0.9f * res * late)); break; }
         case FilterType::high12: h = high (s, k); break;
         case FilterType::high24: h = high (s, wide) * high (down, k); break;
         case FilterType::band12: h = band (s, k); break;
@@ -291,7 +309,7 @@ void FilterView::paint (juce::Graphics& g)
     [&] (Canvas& c)
     {
         // Un calcul toutes les quatre colonnes suffit à une courbe aussi lisse ; le peigne, lui, a besoin de toutes.
-        const auto count = c.columns(), step = (int) plugin.plain (filterParam (index, filter::type)) == (int) FilterType::comb ? 1 : 4; heights.assign ((size_t) count, 0);
+        const auto count = c.columns(), step = std::set<FilterType> { FilterType::comb, FilterType::combMinus, FilterType::flanger, FilterType::reducer }.count ((FilterType) (int) plugin.plain (filterParam (index, filter::type))) > 0 ? 1 : 4; heights.assign ((size_t) count, 0);
         const auto at = [&] (int i) { const auto n = juce::jlimit (0.0f, 1.0f, (c.toPoints (i) - inner.getX()) / inner.getWidth()); return inner.getY() + inner.getHeight() * (18 - juce::jlimit (-42.0f, 21.0f, response (20 * std::exp2 (n * std::log2 (1000.0f))))) / 58; };
         auto last = at (0);
         for (int i = 0; i < count; i += step) { const auto next = at (juce::jmin (count - 1, i + step)); for (int k = 0; k < step && i + k < count; ++k) heights[(size_t) (i + k)] = last + (next - last) * (float) k / (float) step; last = next; }
