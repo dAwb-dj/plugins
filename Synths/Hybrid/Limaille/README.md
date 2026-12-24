@@ -45,8 +45,26 @@ The sounds come from [Salamander Grand Piano](https://github.com/sfzinstruments/
 
 The recording is 18 MB in each format, and takes about 260 MB of memory once a preset uses it, shared between the tracks of a same process. Nothing is loaded otherwise. Notes last 1 to 6 seconds depending on the key.
 
+## Following tutorials
+
+The Osc page reads from left to right like most wavetable synths: sub and noise, oscillators A, B and C, filters, with envelopes, LFOs and macros underneath and the voicing next to the keyboard. Inside an oscillator, from top to bottom: engine and output, wave, Oct / Sem / Fin / Crs, drawing, Phase and Rand, WT Pos / Unison / Detune / Blend / Pan, the two warps and Level. Settings that are particular to Limaille come last.
+
+| A tutorial says | In Limaille |
+|---|---|
+| Pick a wavetable | Click the wave, or its name: families first, then shapes. The arrows go to the next one |
+| WT Pos, or frame | WT Pos knob, or drag the wave up and down. A table is a stack of up to 64 waves and this chooses which one plays |
+| FM from sub, FM from B, PD, AM, RM | Warp menu, then FM, then From Sub, From Osc B... Each warp has its own source |
+| Bend + / -, Asym + / -, Sync | Warp menu, Bend or Sync |
+| 6 dB low pass with resonance | Filter type, Ladder, Ladder 6 |
+| Send A, B, C, N or S into a filter | The letters beside the filter curve |
+| Mono, legato, portamento | Bottom right |
+| LFO in envelope mode, BPM, rise | LFO mode Envelope, BPM switch, Rise |
+
+Two synths never sound exactly the same with the same numbers: copy the settings, then finish by ear.
+
 ## Using it
 
+- Window size: the percentage button at the top, from 50 to 200 %, or drag the bottom right corner. The size is kept for this Mac, and the window opens smaller if the screen needs it.
 - Drag a source (Env, LFO, M1 to M8, or the chips next to the keyboard) onto any knob. An orange ring of filings shows how far it reaches.
 - Alt-drag a modulated knob to change the depth. Right-click it to bypass, invert the range or remove a link.
 - LFO: double-click to add or remove a point, drag a line to bend it, hold Shift to leave the grid.
@@ -69,12 +87,12 @@ The recording is 18 MB in each format, and takes about 260 MB of memory once a p
 
 | Page | What is there |
 |---|---|
-| Osc | 3 oscillators, each Wavetable (22 tables: Basic, Analog, Digital, Vocal, 8-Bit), Sample, Multisample, Granular (up to 256 grains) or Spectral; 2 warps, 1 to 16 unison voices, sub, noise, 2 filters |
+| Osc | 3 oscillators, each Wavetable (47 tables: Basic, Analog, FM, Digital, Vocal, 8-Bit, Kick and Zap), Sample, Multisample, Granular (up to 256 grains) or Spectral; 2 warps out of 15, 1 to 16 unison voices, sub, noise, 2 filters out of 26 types |
 | Mix | level, pan, width and route of every source; sends of the filters and of the direct sound to the main rack and the two buses |
 | FX | main rack of 8 slots, two bus racks of 4: reverb, convolver, delay, distortion, compressor (single band or multiband), chorus, flanger, phaser, EQ, filter, frequency shifter, widener, utility, and three splitters |
 | Matrix | 32 links: source, amount, target, second source, curve, bypass, bipolar |
 | Play | arpeggiator, clips with piano roll and macro lanes, key and scale, transpose, key and velocity range of each oscillator |
-| Global | poly, mono or legato, glide, bend range, drift, filters in series, MPE, oscillator oversampling |
+| Global | poly, mono or legato, portamento, bend range, drift, filters in series, MPE, oscillator oversampling |
 | Always visible | 4 envelopes (Env 1 is the volume), 10 LFOs, 8 macros, keyboard |
 
 ## Formulas
@@ -95,7 +113,7 @@ The recording is 18 MB in each format, and takes about 260 MB of memory once a p
 
 The plugin's name and codes are set once, in `CMakeLists.txt`.
 
-Limits: modulation of an effect follows the last note played. The distortion delays its band by 48 samples. Spectral uses at most 4 unison voices and the first 30 seconds; other engines load up to 5 minutes. Recordings accept the Wavefold, FM, Phase Mod, AM and Ring Mod warps, Spectral only Wavefold, AM and Ring Mod. Of SFZ, zones, tuning, volume, pan, loops, round robin and random are read; its envelopes, filters and release samples are not.
+Limits: modulation of an effect follows the last note played. The distortion delays its band by 48 samples. Spectral uses at most 4 unison voices and the first 30 seconds; other engines load up to 5 minutes. Recordings accept the Wavefold, FM, PD, AM and RM warps, Spectral only Wavefold, AM and RM. Of SFZ, zones, tuning, volume, pan, loops, round robin and random are read; its envelopes, filters and release samples are not.
 
 A missing file keeps its reference and plays silence. It is also searched next to the preset and in `~/Library/Audio/Presets/dAwb/Limaille/Samples`; click its name to locate it.
 
