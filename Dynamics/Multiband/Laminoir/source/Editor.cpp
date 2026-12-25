@@ -507,9 +507,11 @@ Editor::Editor (Processor& p)
 {
     setLookAndFeel (&look);
     setOpaque (true);
-    for (juce::Component* c : std::initializer_list<juce::Component*> { &spectrum, &presetBar, &meters, &depth, &time, &drive, &input, &output }) addAndMakeVisible (c);
-    for (int b = 0; b < numBands; ++b) addAndMakeVisible (*(stages[(size_t) b] = std::make_unique<BandStage> (p, b)));
-    setSize (1060, 664);
+    for (juce::Component* c : std::initializer_list<juce::Component*> { &spectrum, &presetBar, &meters, &depth, &time, &drive, &input, &output, &zoom.button }) zoom.stage.addAndMakeVisible (c);
+    for (int b = 0; b < numBands; ++b) zoom.stage.addAndMakeVisible (*(stages[(size_t) b] = std::make_unique<BandStage> (p, b)));
+    zoom.stage.draw = [this] (juce::Graphics& g) { draw (g); };
+    arrange();
+    zoom.open();
     startTimerHz (30);
 }
 
@@ -520,12 +522,14 @@ void Editor::tick()
     for (auto& s : stages) s->tick();
 }
 
-void Editor::paint (juce::Graphics& g)
+void Editor::paint (juce::Graphics& g) { g.fillAll (theme.night); }
+
+void Editor::draw (juce::Graphics& g)
 {
     // Le décor ne bouge jamais : dessiné une fois, puis recopié sous les vues qui se rafraîchissent.
-    background.paint (g, getLocalBounds(), shared::style::keyOf (press.getWidth(), split.getWidth()), [this] (juce::Graphics& b)
+    background.paint (g, zoom.stage.getLocalBounds(), shared::style::keyOf (press.getWidth(), split.getWidth()), [this] (juce::Graphics& b)
     {
-        shared::style::drawBackground (b, getLocalBounds().toFloat(), theme);
+        shared::style::drawBackground (b, zoom.stage.getLocalBounds().toFloat(), theme);
         // Emblème : trois bandes pressées entre deux rouleaux.
         juce::Path rolls;
         rolls.addLineSegment ({ 0.0f, 0.0f, 1.0f, 0.0f }, 0.01f);
@@ -539,12 +543,13 @@ void Editor::paint (juce::Graphics& g)
     });
 }
 
-void Editor::resized()
+void Editor::arrange()
 {
-    auto area = getLocalBounds().reduced (20, 0);
+    auto area = zoom.stage.getLocalBounds().reduced (20, 0);
     area.removeFromTop (12);
     header = area.removeFromTop (shared::style::headerHeight);
     presetBar.setBounds (header.withSizeKeepingCentre (400, 28));
+    zoom.button.setBounds (header.withTrimmedRight (14).removeFromRight (58).withSizeKeepingCentre (58, 28));
     area.removeFromTop (12);
 
     constexpr int gap = 12;

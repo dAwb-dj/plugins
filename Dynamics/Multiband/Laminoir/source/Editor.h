@@ -2,7 +2,7 @@
 #include "Processor.h"
 #include "Presets.h"
 #include "Spectrum.h"
-#include <ui/Style.h>
+#include <ui/Zoom.h>
 
 namespace laminoir
 {
@@ -137,21 +137,25 @@ public:
     ~Editor() override { setLookAndFeel (nullptr); }
     void tick();
     void paint (juce::Graphics&) override;
-    void resized() override;
+    void resized() override { zoom.resized(); }
+    shared::style::Zoom& size() { return zoom; }
 
     SpectrumView spectrum;
 
 private:
+    void draw (juce::Graphics&);
+    void arrange();
     void timerCallback() override { tick(); }
 
     shared::style::Look look { theme };
+    shared::style::Zoom zoom { *this, 1060, 664, JucePlugin_Name, 1.0f };
     shared::PresetBar presetBar;
     std::array<std::unique_ptr<BandStage>, numBands> stages;
     PeakMeters meters;
     Knob depth, time, drive, input, output;
     juce::Rectangle<int> header, press, split, bar;
     shared::style::Layer background;
-    juce::TooltipWindow tooltips { this, 600 };
+    juce::TooltipWindow tooltips { &zoom.stage, 600 };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (Editor)
 };

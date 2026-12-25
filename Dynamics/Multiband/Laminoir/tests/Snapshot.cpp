@@ -1,6 +1,7 @@
 // Fait passer un signal rythmé dans chaque preset, vérifie le traitement et enregistre une image de l'interface.
 #include "../source/Processor.h"
 #include "../source/Editor.h"
+#include <tests/WindowSizes.h>
 #include <iostream>
 
 constexpr double sr = 48000;
@@ -39,7 +40,7 @@ static float spread (const juce::AudioBuffer<float>& b)
 
 int main (int argc, char** argv)
 {
-    juce::ScopedJuceInitialiser_GUI gui;
+    juce::ScopedJuceInitialiser_GUI gui; shared::tests::ownWindowFolder();
     laminoir::Processor p; shared::PresetBank bank (p.state, laminoir::presets);
     p.setRateAndBufferSizeDetails (sr, block);
     std::unique_ptr<juce::AudioProcessorEditor> e (p.createEditor());
@@ -47,6 +48,8 @@ int main (int argc, char** argv)
     const auto source = makeLoop (8); juce::MidiBuffer midi;
     auto failures = 0;
     const auto check = [&] (bool ok, const juce::String& what) { std::cout << (ok ? "OK     " : "ECHEC  ") << what << std::endl; failures += ! ok; };
+
+    shared::tests::windowSizes (*e, editor.size(), check);
 
     const auto render = [&]
     {

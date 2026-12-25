@@ -16,6 +16,8 @@ Three-band upward and downward compressor in the spirit of "OTT": what is too lo
 
 On the spectrum, the filled area is the output, the grey line the input, and the colored curve the gain applied right now (above 0 dB the band is being lifted). In each band card, the segments show the band's input level and the white line its level after compression. At the bottom, input and output peaks.
 
+The percentage button at the top sets the window size: seven sizes, from 50 to 200 %. The size is kept for this Mac, and the window opens smaller if the screen needs it.
+
 ## Presets
 
 The menu at the top offers settings grouped by use, defined in `source/Presets.h`. To save your own, use your host's preset menu.
