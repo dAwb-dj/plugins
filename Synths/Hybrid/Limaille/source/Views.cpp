@@ -15,10 +15,10 @@ Control::Control (Processor& p, int index, juce::String name, Kind k) : plugin (
     dial.setTextBoxStyle (kind == Kind::knob ? juce::Slider::TextBoxBelow : juce::Slider::NoTextBox, false, 60, 14);
     if (kind == Kind::bar) dial.setSliderSnapsToMousePosition (false);
     dial.setMouseDragSensitivity (180);
-    addAndMakeVisible (dial);
+    addAndMakeVisible (dial); addChildComponent (depth);
     attachment = std::make_unique<juce::SliderParameterAttachment> (p.parameter (index), dial);
     dial.setDoubleClickReturnValue (true, spec.def);
-    const auto full = index >= fxAt && index < busAt ? p.family (index) + ": " + p.title (index) : p.title (index); dial.setTooltip (spec.target > 0 ? full + ". Right-click for modulations, Alt-drag for their depth" : full);
+    const auto full = index >= fxAt && index < busAt ? p.family (index) + ": " + p.title (index) : p.title (index); dial.setTooltip (spec.target > 0 ? full + ". Drag an LFO, an envelope or a macro onto it to make it move, or right-click" : full);
     setBufferedToImage (true);
     refresh (true);
 }
@@ -28,18 +28,20 @@ void Control::resized()
     auto area = getLocalBounds();
     if (kind == Kind::knob) area.removeFromTop (12);
     dial.setBounds (area);
+    if (kind == Kind::knob) { const auto round = area.withTrimmedBottom (14).toFloat(); const auto r = 0.5f * juce::jmin (round.getWidth(), round.getHeight()) * 0.8f; depth.setBounds (juce::Rectangle<float> (13, 13).withCentre (round.getCentre().translated (r, -r)).toNearestInt()); }
 }
 
 void Control::paint (juce::Graphics& g)
 {
     if (kind != Kind::knob) return;
-    g.setColour (palette.soft); g.setFont (font (12.0f));
-    g.drawFittedText (title, getLocalBounds().removeFromTop (13), juce::Justification::centred, 1, 0.75f);
+    // Pendant qu'on règle une modulation, sa source et sa quantité prennent la place du nom.
+    const auto s = telling && ! slots.empty() ? slots.back() : -1; g.setColour (s >= 0 ? spark : palette.soft); g.setFont (font (12.0f));
+    g.drawFittedText (s >= 0 ? juce::String (sourceNames[(size_t) plugin.plain (slotParam (s, slot::source))]) + " " + juce::String (juce::roundToInt (100 * plugin.plain (slotParam (s, slot::amount)))) + "%" : title, getLocalBounds().removeFromTop (13), juce::Justification::centred, 1, 0.75f);
 }
 
 void Control::paintOverChildren (juce::Graphics& g)
 {
-    if (! slots.empty() || aimed) ring (g);
+    if (! slots.empty() || aimed || invited) ring (g);
 }
 
 /** L'anneau : des grains autour du bouton. Dans l'étendue modulée ils brillent et se couchent dans le sens du mouvement ;
@@ -48,7 +50,7 @@ void Control::ring (juce::Graphics& g)
 {
     if (kind == Kind::bar)
     {
-        const auto area = getLocalBounds().toFloat().reduced (3, 0); g.setColour (spark);
+        const auto area = getLocalBounds().toFloat().reduced (3, 0); if (invited && ! aimed) { g.setColour (spark.withAlpha (0.5f)); g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (0.5f), 5, 1); if (slots.empty()) return; } g.setColour (spark);
         if (aimed) { g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (0.5f), 5, 1.5f); return; }
         g.fillRoundedRectangle (area.getX() + area.getWidth() * low, area.getBottom() - 3, juce::jmax (2.0f, area.getWidth() * (high - low)), 2, 1);
         return;
@@ -60,14 +62,27 @@ void Control::ring (juce::Graphics& g)
     for (int i = 0; i < grains; ++i)
     {
         const auto n = (float) i / (grains - 1), angle = rotary.startAngleRadians + n * (rotary.endAngleRadians - rotary.startAngleRadians);
-        const auto inside = aimed || (n >= low - 0.02f && n <= high + 0.02f);
+        const auto inside = aimed || (! slots.empty() && n >= low - 0.02f && n <= high + 0.02f);
         const auto tilt = angle + (inside ? juce::MathConstants<float>::halfPi * 0.8f : 0.0f);
         const auto at = centre.getPointOnCircumference (radius, angle); const juce::Point<float> way { std::sin (tilt), -std::cos (tilt) };
         const auto half = inside ? 1.9f : 1.0f;
         (inside ? lit : dim).addLineSegment ({ at - way * half, at + way * half }, inside ? 1.6f : 1.0f);
     }
-    g.setColour (palette.edge); g.fillPath (dim); g.setColour (spark); g.fillPath (lit);
+    g.setColour (invited ? spark.withAlpha (0.6f) : palette.edge); g.fillPath (dim); g.setColour (spark); g.fillPath (lit);
 }
+
+void Control::say (bool on) { if (on == telling) return; telling = on; repaint(); }
+void Control::Depth::paint (juce::Graphics& g)
+{ const auto dot = getLocalBounds().toFloat().withSizeKeepingCentre (7, 7); g.setColour (palette.night); g.fillEllipse (dot.expanded (1.5f)); g.setColour (isMouseOverOrDragging() ? spark.brighter (0.5f) : spark); g.fillEllipse (dot); }
+void Control::Depth::mouseDown (const juce::MouseEvent& e)
+{
+    slot = -1; if (e.mods.isPopupMenu()) { owner.showMenu(); return; } if (owner.slots.empty()) return;
+    slot = owner.slots.back(); before = owner.plugin.plain (slotParam (slot, slot::amount)); owner.plugin.parameter (slotParam (slot, slot::amount)).beginChangeGesture(); owner.say (true);
+}
+void Control::Depth::mouseDrag (const juce::MouseEvent& e)
+{ if (slot < 0) return; auto& p = owner.plugin.parameter (slotParam (slot, slot::amount)); p.setValueNotifyingHost (p.convertTo0to1 (juce::jlimit (-1.0f, 1.0f, before + (float) (e.getDistanceFromDragStartX() - e.getDistanceFromDragStartY()) / 150.0f))); owner.repaint(); }
+void Control::Depth::mouseUp (const juce::MouseEvent& e)
+{ if (slot >= 0) owner.plugin.parameter (slotParam (slot, slot::amount)).endChangeGesture(); slot = -1; if (! getLocalBounds().contains (e.getPosition())) owner.say (false); repaint(); }
 
 void Control::refresh (bool matrixChanged)
 {
@@ -76,6 +91,8 @@ void Control::refresh (bool matrixChanged)
     {
         slots.clear();
         for (int s = 0; s < slotCount; ++s) if (plugin.plain (slotParam (s, slot::source)) > 0.5f && (int) plugin.plain (slotParam (s, slot::target)) == target()) slots.push_back (s);
+        depth.setVisible (kind == Kind::knob && ! slots.empty()); juce::StringArray list; for (const auto k : slots) list.add (sourceNames[(size_t) plugin.plain (slotParam (k, slot::source))]);
+        depth.setTooltip (list.joinIntoString (", ") + ". Drag up or down to set how much it moves this knob, right-click to remove it");
     }
     if (slots.empty()) { if (shown != 0) { shown = 0; repaint(); } return; }
     const auto base = plugin.parameter (param).getValue(); low = high = base;
@@ -105,8 +122,8 @@ void Control::showMenu()
     }
     if (target() > 0)
     {
-        juce::PopupMenu add;
-        for (int s = 1; s < source::count; ++s) add.addItem (sourceNames[(size_t) s], [this, s] { plugin.connect (s, target(), 0.25f); });
+        juce::PopupMenu add; const auto group = [&] (const char* name, int from, int to) { juce::PopupMenu m; for (int i = from; i < to; ++i) m.addItem (sourceNames[(size_t) i], [this, i] { plugin.connect (i, target(), 0.25f); }); add.addSubMenu (name, m); };
+        group ("LFOs", source::lfo1, source::macro1); group ("Envelopes", source::env1, source::lfo1); group ("Macros", source::macro1, source::velocity); group ("Playing", source::velocity, source::lfoY1); group ("LFOs, second output", source::lfoY1, source::count);
         menu.addSubMenu ("Modulate with", add);
     }
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this).withParentComponent (menuHome (*this)).withMaximumNumColumns (1));
@@ -211,6 +228,7 @@ void Chip::paint (juce::Graphics& g)
     g.setColour (selected ? palette.accent : palette.seam); g.drawRoundedRectangle (area, 5, 1);
     g.setColour (selected ? palette.text : palette.soft); g.setFont (font (11.5f, selected));
     g.drawFittedText (text, getLocalBounds().reduced (4, 0), juce::Justification::centred, 1, 0.8f);
+    if (isMouseOver() && text.length() < 7) { g.setColour (palette.soft); for (int x = 0; x < 2; ++x) for (int y = -1; y <= 1; ++y) g.fillEllipse (juce::Rectangle<float> (1.8f, 1.8f).withCentre ({ area.getX() + 5 + 3.2f * (float) x, area.getCentreY() + 3.4f * (float) y })); } // on peut l'attraper
     if (uses > 0) { g.setColour (spark); g.fillEllipse (area.getRight() - 7, area.getY() + 3, 4, 4); }
 }
 

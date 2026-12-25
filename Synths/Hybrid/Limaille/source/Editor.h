@@ -127,11 +127,13 @@ class FxCard final : public Card, public juce::DragAndDropTarget
 {
 public:
     FxCard (Processor&, int unit); void resized() override; void tick (bool) override; void paint (juce::Graphics&) override; void paintOverChildren (juce::Graphics&) override;
-    bool isInterestedInDragSource (const SourceDetails& d) override { const auto t = d.description.toString(); return d.description.isString() && (t.startsWith ("unit ") || t.startsWith ("add ")); }
+    bool isInterestedInDragSource (const SourceDetails& d) override { const auto t = d.description.toString(); return d.description.isString() && t.startsWith ("unit "); }
     void itemDragEnter (const SourceDetails&) override { aimed = true; repaint(); }
     void itemDragExit (const SourceDetails&) override { aimed = false; repaint(); }
-    void itemDropped (const SourceDetails& d) override { aimed = false; repaint(); const auto t = d.description.toString(); const auto n = t.getTrailingIntValue(); if (t.startsWith ("unit ")) plugin.moveUnit (n, unit); else if (kind == Fx::none) plugin.setUnit (unit, (Fx) n); else plugin.addUnit (rackOf (unit), (Fx) n, unit); }
-    void mouseDown (const juce::MouseEvent&) override; void mouseEnter (const juce::MouseEvent&) override { if (kind == Fx::none) repaint(); } void mouseExit (const juce::MouseEvent&) override { if (kind == Fx::none) repaint(); }
+    void itemDropped (const SourceDetails& d) override { aimed = false; repaint(); plugin.moveUnit (d.description.toString().getTrailingIntValue(), unit); }
+    void mouseDown (const juce::MouseEvent&) override { if (kind == Fx::none) openList (getLocalBounds().withSizeKeepingCentre (216, 0)); } void mouseEnter (const juce::MouseEvent&) override { if (kind == Fx::none) repaint(); } void mouseExit (const juce::MouseEvent&) override { if (kind == Fx::none) repaint(); }
+    /** Le menu des effets, par catégorie, avec sa recherche. */
+    void openList (juce::Rectangle<int> under); SearchMenu* list() const { return effects.get(); }
 private:
     struct Grip final : juce::Component, juce::SettableTooltipClient
     {
@@ -144,25 +146,7 @@ private:
     };
     void build(); void fillLanes(); void showMenu();
     const int unit; Fx kind = Fx::count; Fx split = Fx::count; bool aimed = false, synced = false;
-    juce::ComboBox types, modes, lanes; std::unique_ptr<juce::ParameterAttachment> typeLink, modeLink, laneLink; Grip grip { *this }; GlyphButton gone { Glyph::clear, "", "Remove this effect" }; Toggle* power = nullptr; FxView* view = nullptr;
-};
-
-/** Tous les effets, rangés par famille, à côté du rack ouvert. Un clic pose l'effet à la suite des autres, ou on le glisse sur une place. */
-class FxShelf final : public Card
-{
-public:
-    explicit FxShelf (Processor&); void resized() override; void paint (juce::Graphics&) override; void tick (bool) override;
-    void show (int rack); std::function<void()> onAdd;
-    struct Item final : juce::Button
-    {
-        Item (FxShelf&, Fx, const char* name, const char* help); void paintButton (juce::Graphics&, bool, bool) override; void clicked() override;
-        void mouseDrag (const juce::MouseEvent& e) override
-        { if (auto* c = juce::DragAndDropContainer::findParentDragContainerFor (this); c != nullptr && e.getDistanceFromDragStart() > 6 && ! c->isDragAndDropActive()) { setState (buttonNormal); c->startDragging ("add " + juce::String ((int) kind), this); } }
-        FxShelf& shelf; const Fx kind; int uses = 0;
-    };
-private:
-    struct Family { const char* name; int column; std::vector<Item*> items; juce::Rectangle<int> title; };
-    std::vector<Family> families; int rack = 0; bool full = false;
+    DropButton types { "Effect" }; juce::ComboBox modes, lanes; std::unique_ptr<juce::ParameterAttachment> modeLink, laneLink; std::unique_ptr<SearchMenu> effects; bool next = false; Grip grip { *this }; GlyphButton gone { Glyph::clear, "", "Remove this effect" }; Toggle* power = nullptr; FxView* view = nullptr;
 };
 
 /** Barre de presets : ceux d'usine et ceux de l'utilisateur dans un même menu. */
@@ -207,7 +191,10 @@ public:
     void openBrowser() { browsing.open (presets.current()); }
     BrowsePanel& browser() { return browsing; }
     bool keyPressed (const juce::KeyPress&) override;
-    void showRack (int);
+    void dragOperationStarted (const juce::DragAndDropTarget::SourceDetails& d) override { invite (d.description.isInt()); } void dragOperationEnded (const juce::DragAndDropTarget::SourceDetails&) override { invite (false); }
+    /** Pendant qu'on glisse une source, tous les réglages qui peuvent la recevoir se signalent. */
+    void invite (bool);
+    void showBuses (bool);
     static constexpr int wide = 1320, tall = 848;
     Zoom& size() { return zoom; } juce::Component& scene() { return zoom.stage; }
     void editTable (int osc);
@@ -224,7 +211,7 @@ private:
     Browser presets; std::array<juce::TextButton, tabCount> tabs; Control volume; LevelView meters; juce::Label voices;
     std::array<std::vector<std::unique_ptr<Card>>, pageCount> pages; std::vector<std::unique_ptr<Card>> common;
     juce::MidiKeyboardComponent keys; shared::style::Layer background; int page = -1, shownVoices = -1, followed = 0; juce::int64 matrix = -1;
-    juce::TextButton racks[3]; int rack = 0; SavePanel saving; BrowsePanel browsing;
+    juce::TextButton racks[2]; bool buses = false; SavePanel saving; BrowsePanel browsing;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (Editor)
 };

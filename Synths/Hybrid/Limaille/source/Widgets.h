@@ -87,6 +87,8 @@ public:
     void retext() { dial.updateText(); }
     /** Une autre façon d'écrire la valeur, et de la relire quand on la tape. */
     void speak (std::function<juce::String (double)> write, std::function<double (const juce::String&)> read) { dial.textFromValueFunction = std::move (write); dial.valueFromTextFunction = std::move (read); dial.updateText(); }
+    /** Une source est en train d'être glissée : le réglage montre qu'il peut la recevoir. */
+    void invite (bool on) { if (target() == 0 || on == invited) return; invited = on; repaint(); }
     /** Barre étroite : la valeur sans son unité. */
     void bare() { dial.getProperties().set ("bare", true); }
 
@@ -104,13 +106,21 @@ private:
         void mouseUp (const juce::MouseEvent& e) override;
         Control& owner; int deep = -1; float before = 0; bool menu = false;
     };
-    int target() const { return specs()[(size_t) param].target; }
+    /** Le point orange à côté d'un bouton modulé : le tirer règle la quantité de la dernière liaison, comme Alt sur le bouton. */
+    struct Depth final : juce::Component, juce::SettableTooltipClient
+    {
+        explicit Depth (Control& c) : owner (c) { setTitle ("Modulation depth"); setMouseCursor (juce::MouseCursor::UpDownResizeCursor); }
+        void paint (juce::Graphics&) override; void mouseEnter (const juce::MouseEvent&) override { owner.say (true); } void mouseExit (const juce::MouseEvent& e) override { if (! e.mods.isLeftButtonDown()) owner.say (false); }
+        void mouseDown (const juce::MouseEvent&) override; void mouseDrag (const juce::MouseEvent&) override; void mouseUp (const juce::MouseEvent&) override;
+        Control& owner; int slot = -1; float before = 0;
+    };
+    void say (bool); int target() const { return specs()[(size_t) param].target; }
     void showMenu();
     void ring (juce::Graphics&);
 
     juce::SharedResourcePointer<Look> look; // la case de valeur se construit avec le style, donc avant d'entrer dans la fenêtre
     Processor& plugin; const int param; const Kind kind; const juce::String title;
-    Dial dial { *this };
+    Dial dial { *this }; Depth depth { *this }; bool invited = false, telling = false;
     std::unique_ptr<juce::SliderParameterAttachment> attachment;
     std::vector<int> slots; float low = 0, high = 0; bool aimed = false; juce::int64 shown = 0;
 };
@@ -162,9 +172,9 @@ private:
 class Chip final : public juce::Component, public juce::SettableTooltipClient
 {
 public:
-    Chip (int s, juce::String t) : source (s), text (std::move (t)) { setTooltip ("Drag onto a control to modulate it"); setTitle (text); setMouseCursor (juce::MouseCursor::DraggingHandCursor); }
+    Chip (int s, juce::String t) : source (s), text (std::move (t)) { setTooltip ("Drag onto any knob to make it move"); setTitle (text); setMouseCursor (juce::MouseCursor::DraggingHandCursor); }
     void paint (juce::Graphics&) override;
-    void mouseDown (const juce::MouseEvent&) override { if (onPick) onPick(); }
+    void mouseDown (const juce::MouseEvent&) override { if (onPick) onPick(); } void mouseEnter (const juce::MouseEvent&) override { repaint(); } void mouseExit (const juce::MouseEvent&) override { repaint(); }
     void mouseDrag (const juce::MouseEvent& e) override
     { if (auto* c = juce::DragAndDropContainer::findParentDragContainerFor (this); c != nullptr && e.getDistanceFromDragStart() > 4 && ! c->isDragAndDropActive()) c->startDragging (source, this); }
     void setText (const juce::String& t) { if (t != text) { text = t; repaint(); } }

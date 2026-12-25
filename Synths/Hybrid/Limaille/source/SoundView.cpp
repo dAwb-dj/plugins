@@ -139,14 +139,9 @@ Picker::Picker (Processor& p, int o) : juce::Button ("Sound"), plugin (p), index
 void Picker::tick()
 {
     const auto now = keyOf (plugin.drawings.load(), plugin.sources.arrivals(), (int) plugin.engineOf (index), plugin.plain (oscParam (index, osc::table)), plugin.sources.failed (index)); if (now == key) return;
-    key = now; shown = plugin.nameOfSound (index); lost = plugin.sources.failed (index); repaint(); if (waves != nullptr) waves->repaint();
+    key = now; shown = plugin.nameOfSound (index); lost = plugin.sources.failed (index); repaint();
 }
-void Picker::paintButton (juce::Graphics& g, bool over, bool)
-{
-    const auto area = getLocalBounds().toFloat().reduced (0.5f); g.setColour (palette.night.withAlpha (0.65f)); g.fillRoundedRectangle (area, 5); g.setColour (lost ? spark : over ? palette.edge : palette.seam); g.drawRoundedRectangle (area, 5, 1);
-    juce::Path arrow; const auto x = (float) getWidth() - 11, y = (float) getHeight() * 0.5f; arrow.startNewSubPath (x - 3, y - 1.5f); arrow.lineTo (x, y + 1.5f); arrow.lineTo (x + 3, y - 1.5f); g.setColour (palette.soft); g.strokePath (arrow, juce::PathStrokeType (1.4f));
-    g.setColour (lost ? spark : palette.text); g.setFont (font (12.0f)); g.drawFittedText (shown, getLocalBounds().withTrimmedLeft (7).withTrimmedRight (19), juce::Justification::centredLeft, 1, 0.75f);
-}
+void Picker::paintButton (juce::Graphics& g, bool over, bool) { DropButton::draw (g, getLocalBounds(), shown, over && ! lost, lost ? spark : palette.text, lost ? spark : palette.seam); }
 void Picker::choose (int i)
 {
     if (plugin.engineOf (index) == Kind::wavetable) { plugin.setWave (index, {}); plugin.change (oscParam (index, osc::table), (float) i); }
@@ -159,7 +154,7 @@ void Picker::browse (bool asTable)
     chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles, [this, asTable] (const juce::FileChooser& c) { if (c.getResult().existsAsFile()) plugin.openFile (index, c.getResult(), asTable); });
 }
 juce::File Picker::ownFile() const { const auto now = plugin.engineOf (index) == Kind::wavetable ? plugin.waveOf (index) : plugin.soundOf (index); return now.isNotEmpty() && ! now.startsWith ("factory:") ? import::resolve (now, {}) : juce::File(); }
-/** Les sons d'usine tiennent dans un menu ; les ondes, plus nombreuses, ont leur panneau. */
+/** Les sons d'usine tiennent dans un menu ; les ondes, plus nombreuses, ont une recherche. */
 juce::PopupMenu Picker::menu()
 {
     juce::PopupMenu m; const auto kind = plugin.engineOf (index); const auto now = plugin.soundOf (index); const auto own = now.isNotEmpty() && ! now.startsWith ("factory:");
@@ -177,8 +172,16 @@ void Picker::showMenu()
 {
     auto* home = menuHome (*this);
     if (plugin.engineOf (index) != Kind::wavetable) { menu().showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this).withParentComponent (home).withMinimumWidth (getWidth()).withStandardItemHeight (26)); return; }
-    if (waves == nullptr) waves = std::make_unique<WavePanel> (plugin, *this, index);
-    if (home != nullptr) waves->open (*home, home->getLocalArea (this, getLocalBounds()));
+    if (home == nullptr) return;
+    if (waves == nullptr) { waves = std::make_unique<SearchMenu> ("Wavetables"); waves->tries = true; waves->onPick = [this] (int i) { choose (i); }; }
+    static const auto groups = []
+    {
+        // Le dessin de chaque table, pris vers son milieu : calculé une fois, sans construire la table.
+        std::vector<SearchMenu::Group> all; for (const auto& g : tableGroups) { SearchMenu::Group to { g.name, {} }; for (const auto t : g.tables) { juce::String words; for (const auto& w : tableWords) if (w.table == t) words = w.words; to.items.push_back ({ t, tableNames[(size_t) t], words, waveIcon (detail::frameOf (t, 0.45), { 0, 0, 30, 16 }) }); } all.push_back (std::move (to)); } return all;
+    }();
+    std::vector<SearchMenu::Action> more { { plugin.sources.failed (index) ? "Locate the file..." : "Open a wavetable...", [this] { browse (true); } } };
+    if (const auto f = ownFile(); f != juce::File()) { more.push_back ({ "Show in Finder", [f] { f.revealToUser(); } }); more.push_back ({ "Use as a sample", [this, f] { plugin.openFile (index, f, false); } }); }
+    waves->open (*home, home->getLocalArea (this, getLocalBounds()), groups, plugin.waveOf (index).isNotEmpty() ? -1 : (int) plugin.plain (oscParam (index, osc::table)), std::move (more));
 }
 void Picker::step (int way)
 {
@@ -186,84 +189,6 @@ void Picker::step (int way)
     if (kind == Kind::wavetable) { const auto own = plugin.waveOf (index).isNotEmpty(); for (const auto& group : tableGroups) for (const auto i : group.tables) { if (! own && (int) plugin.plain (oscParam (index, osc::table)) == i) at = (int) all.size(); all.push_back (i); } }
     else for (int i = 0; i < (int) std::size (factorySounds); ++i) if (const auto& f = factorySounds[i]; f.instrument == (kind == Kind::multisample) && ! f.old) { if (plugin.soundOf (index) == "factory:" + juce::String (f.name)) at = (int) all.size(); all.push_back (i); }
     if (const auto n = (int) all.size(); n > 0) choose (all[(size_t) (at < 0 ? (way > 0 ? 0 : n - 1) : (at + way + n) % n)]);
-}
-
-//==============================================================================
-WavePanel::WavePanel (Processor& p, Picker& k, int o) : plugin (p), picker (k), index (o)
-{
-    setTitle ("Wavetables"); setWantsKeyboardFocus (true); search.setTitle ("Search"); search.setFont (font (14.0f)); search.setIndents (8, 5); search.setInputRestrictions (40);
-    search.setColour (juce::TextEditor::outlineColourId, palette.seam); search.setColour (juce::TextEditor::focusedOutlineColourId, palette.accent); search.onTextChange = [this] { refresh(); }; search.addKeyListener (this);
-    file.onClick = [this] { close(); picker.browse (true); }; finder.onClick = [this] { picker.ownFile().revealToUser(); }; sample.onClick = [this] { const auto f = picker.ownFile(); close(); plugin.openFile (index, f, false); };
-    addAndMakeVisible (search); for (auto* b : { &file, &finder, &sample }) addChildComponent (b);
-}
-/** Vrai si chaque mot tapé se trouve dans le nom de la table, sa catégorie ou ses mots voisins. */
-bool WavePanel::matches (int table, const char* group, const juce::String& typed)
-{
-    const auto plain = [] (const juce::String& t) { return t.toLowerCase().replaceCharacters (juce::String::fromUTF8 ("\xc3\xa9\xc3\xa8\xc3\xa0\xc3\xaa-"), "eeae "); };
-    auto all = juce::String (tableNames[(size_t) table]) + " " + group; for (const auto& w : tableWords) if (w.table == table) all << " " << w.words; all = " " + plain (all);
-    auto words = juce::StringArray::fromTokens (plain (typed), " ", ""); words.removeEmptyStrings(); for (const auto& w : words) if (! all.contains (" " + w)) return false; return true;
-}
-int WavePanel::now() const { return plugin.waveOf (index).isNotEmpty() ? -1 : (int) plugin.plain (oscParam (index, osc::table)); }
-void WavePanel::open (juce::Component& home, juce::Rectangle<int> under)
-{
-    setBounds (home.getLocalBounds()); const auto w = columns * wide + 28, h = 12 * high + 104;
-    box = juce::Rectangle<int> (juce::jlimit (14, juce::jmax (14, getWidth() - 14 - w), under.getX() - 60), juce::jmin (under.getBottom() + 5, getHeight() - h - 14), w, h);
-    auto a = box.reduced (14, 12); search.setBounds (a.removeFromTop (28).removeFromLeft (2 * wide - 8).withTrimmedLeft (74)); auto foot = a.removeFromBottom (24); file.setBounds (foot.removeFromLeft (150)); foot.removeFromLeft (8); finder.setBounds (foot.removeFromLeft (120)); foot.removeFromLeft (8); sample.setBounds (foot.removeFromLeft (130));
-    const auto own = picker.ownFile() != juce::File(); file.setButtonText (plugin.sources.failed (index) ? "Locate the file..." : "Open a wavetable..."); file.setVisible (true); finder.setVisible (own); sample.setVisible (own);
-    search.setText ({}, false); refresh(); home.addAndMakeVisible (this); toFront (false); if (isShowing()) search.grabKeyboardFocus();
-}
-void WavePanel::close() { if (auto* p = getParentComponent()) p->removeChildComponent (this); }
-void WavePanel::refresh()
-{
-    // Chaque catégorie va dans la colonne la moins remplie : tout se voit sans défiler.
-    found.clear(); spots.clear(); headings.clear(); over = -1; walked = false; int filled[columns] {}; const auto from = box.getTopLeft().translated (14, 50);
-    for (const auto& group : tableGroups)
-    {
-        std::vector<int> kept; for (const auto t : group.tables) if (matches (t, group.name, search.getText())) kept.push_back (t); if (kept.empty()) continue;
-        const auto c = (int) (std::min_element (std::begin (filled), std::end (filled)) - filled); const auto place = [&] { return juce::Rectangle<int> (from.x + c * wide, from.y + filled[c]++ * high, wide - 8, high); };
-        headings.push_back ({ group.name, place() }); for (const auto t : kept) { found.push_back (t); spots.push_back (place()); }
-    }
-    repaint();
-}
-/** Ce que choisit la touche Entrée : le nom exact, sinon le premier nom qui contient ce qui est tapé, sinon la première trouvée. */
-int WavePanel::best() const
-{
-    const auto typed = search.getText().trim(); for (size_t i = 0; i < found.size(); ++i) if (typed.equalsIgnoreCase (juce::String (tableNames[(size_t) found[i]]))) return (int) i;
-    for (size_t i = 0; i < found.size(); ++i) if (juce::String (tableNames[(size_t) found[i]]).containsIgnoreCase (typed)) return (int) i; return 0;
-}
-void WavePanel::aim (int row) { if (row == over) return; for (const auto r : { over, row }) if (r >= 0 && r < (int) spots.size()) repaint (spots[(size_t) r]); over = row; setMouseCursor (row >= 0 ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor); }
-void WavePanel::mouseMove (const juce::MouseEvent& e) { auto at = -1; for (size_t i = 0; i < spots.size(); ++i) if (spots[i].contains (e.getPosition())) at = (int) i; aim (at); }
-void WavePanel::mouseDown (const juce::MouseEvent& e)
-{
-    if (! box.contains (e.getPosition())) { close(); return; }
-    for (size_t i = 0; i < spots.size(); ++i) if (spots[i].contains (e.getPosition())) { picker.choose (found[i]); close(); return; }
-}
-bool WavePanel::keyPressed (const juce::KeyPress& k, juce::Component*)
-{
-    if (k == juce::KeyPress::escapeKey) { if (search.isEmpty()) close(); else search.setText ({}); return true; }
-    const auto n = (int) found.size(); const auto at = (int) (std::find (found.begin(), found.end(), now()) - found.begin());
-    if (k == juce::KeyPress::returnKey) { if (n > 0 && (at == n || (! walked && ! search.isEmpty()))) picker.choose (found[(size_t) best()]); close(); return true; }
-    if (k == juce::KeyPress::downKey || k == juce::KeyPress::upKey) { walked = true; if (n > 0) picker.choose (found[(size_t) (at == n ? 0 : juce::jlimit (0, n - 1, at + (k == juce::KeyPress::downKey ? 1 : -1)))]); repaint (box); return true; }
-    return false;
-}
-void WavePanel::paint (juce::Graphics& g)
-{
-    // Calculé une fois par onde, vers le milieu de sa table, sans construire la table.
-    static std::map<int, juce::Path> known; const auto drawing = [] (int t) -> const juce::Path& { auto& p = known[t]; if (p.isEmpty()) p = waveIcon (detail::frameOf (t, 0.45), { 0, 0, 34, 15 }); return p; };
-    juce::DropShadow (juce::Colours::black.withAlpha (0.6f), 18, { 0, 6 }).drawForRectangle (g, box); g.setColour (palette.panel); g.fillRoundedRectangle (box.toFloat(), 9); g.setColour (palette.edge); g.drawRoundedRectangle (box.toFloat().reduced (0.5f), 9, 1);
-    g.setColour (palette.accent); g.setFont (font (12.0f, true)); for (const auto& [name, r] : headings) g.drawText (name, r.withTrimmedLeft (6), juce::Justification::centredLeft);
-    const auto playing = now();
-    for (size_t i = 0; i < found.size(); ++i)
-    {
-        const auto r = spots[i].toFloat().reduced (0, 1); if (! g.clipRegionIntersects (spots[i])) continue; const auto lit = found[i] == playing;
-        if (lit || (int) i == over) { g.setColour (lit ? palette.accent : palette.seam); g.fillRoundedRectangle (r, 5); }
-        g.setColour (lit ? palette.night : (int) i == over ? palette.text : palette.soft); g.strokePath (drawing (found[i]), juce::PathStrokeType (1.3f), juce::AffineTransform::translation (r.getX() + 7, r.getY() + 4));
-        g.setColour (lit ? palette.night : palette.text); g.setFont (font (12.5f, lit)); g.drawFittedText (tableNames[(size_t) found[i]], spots[i].withTrimmedLeft (49).withTrimmedRight (3), juce::Justification::centredLeft, 1, 0.8f);
-    }
-    const juce::Point<float> lens ((float) search.getX() - 62, (float) search.getBounds().getCentreY() - 1.5f); g.setColour (palette.text); g.drawEllipse (juce::Rectangle<float> (9, 9).withCentre (lens), 1.5f); g.drawLine ({ lens.translated (3.4f, 3.4f), lens.translated (7, 7) }, 1.8f);
-    g.setFont (font (13.0f, true)); g.drawText ("Search", search.getBounds().withX (search.getX() - 50).withWidth (48), juce::Justification::centredLeft);
-    g.setColour (palette.soft); g.setFont (font (12.0f)); if (found.empty()) g.drawText ("No wavetable matches", box.withTrimmedTop (60).withHeight (40), juce::Justification::centred);
-    g.drawText (juce::String ((int) found.size()) + " of " + juce::String ((int) tableNames.size()), search.getBounds().withX (search.getRight() + 12).withWidth (120), juce::Justification::centredLeft);
 }
 
 //==============================================================================

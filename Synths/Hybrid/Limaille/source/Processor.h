@@ -46,8 +46,6 @@ public:
     /** Effets : une place reçoit un type avec ses réglages d'origine, se déplace (les autres se décalent) ou se copie. Les liaisons suivent. */
     Fx kind (int unit) const { return (Fx) (int) plain (fxParam (unit, fx::type)); }
     void setUnit (int unit, Fx kind);
-    /** Pose un effet dans un rack, à la suite des autres ou juste avant la place « at ». Rend sa place, ou -1 si le rack est plein. */
-    int addUnit (int rack, Fx f, int at = -1);
     void moveUnit (int from, int to);
     void copyUnit (int unit);
     /** Dernier séparateur allumé avant cette place, dans le même rack : il décide des bandes proposées. */

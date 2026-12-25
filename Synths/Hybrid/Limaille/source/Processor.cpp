@@ -102,13 +102,6 @@ void Processor::setUnit (int u, Fx f)
     setAll (u, v);
 }
 
-int Processor::addUnit (int rack, Fx f, int at)
-{
-    // À la suite du dernier effet ; si le bout du rack est pris, dans le dernier trou.
-    auto free = -1; for (int u = rackStart[rack + 1] - 1; u >= rackStart[rack]; --u) { if (kind (u) == Fx::none) free = u; else if (free >= 0) break; }
-    if (free < 0) return -1; setUnit (free, f); if (at >= 0 && at < free) { moveUnit (free, at); return at; } return free;
-}
-
 void Processor::moveUnit (int from, int to)
 {
     if (from == to) return;
