@@ -1,5 +1,8 @@
 # Vernis changelog
 
+## 0.9.0
+- **Window size**: the percentage button at the top gives seven sizes, from 50 to 200 %. The size is kept for this Mac. The sound does not change.
+
 ## 0.8.2
 - **The clipper no longer crushes a loud master.** Measured on real mixes, it was the main source of distortion: the harder Push went, the more it shaved, up to 10 % distortion on a dense mix with the loud presets. A fast guard limiter now sits just before it and hands any excess to gain, so the clipper only ever trims transients, at most 3 dB at full Clipper. Distortion is 2 to 4 times lower (about -28 dB instead of -21 dB with Auto on two mixes, -38 dB instead of -22 dB with Balanced), for 0.3 to 0.8 dB less loudness at the same settings, which Auto wins back.
 - The limiter meter includes the guard, so it shows the real gain reduction.

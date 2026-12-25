@@ -1,5 +1,5 @@
 # Version shown in the plugin header and reported to the host.
-set(PLUGIN_VERSION 0.8.2)
+set(PLUGIN_VERSION 0.9.0)
 
 juce_add_plugin(Vernis
     VERSION ${PLUGIN_VERSION}

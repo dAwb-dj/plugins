@@ -2,6 +2,7 @@
 #include "Presets.h"
 #include "Views.h"
 #include <ui/Choice.h>
+#include <ui/Zoom.h>
 
 namespace vernis
 {
@@ -40,13 +41,16 @@ public:
     void tick();
     void refreshPreset() { presetBar.refresh(); }
     void paint (juce::Graphics&) override;
-    void paintOverChildren (juce::Graphics&) override;
-    void resized() override;
+    void resized() override { zoom.resized(); }
+    shared::style::Zoom& size() { return zoom; }
     bool isInterestedInFileDrag (const juce::StringArray& files) override { return files.size() == 1; }
     void filesDropped (const juce::StringArray& files, int, int) override { plugin.loadReference (juce::File (files[0])); }
 
 private:
     void timerCallback() override { tick(); }
+    void draw (juce::Graphics&);
+    void drawOver (juce::Graphics&);
+    void arrange();
     juce::String advice() const;
     juce::String listenText() const;
     void chooseReference();
@@ -55,7 +59,8 @@ private:
     void applyMode();
     std::unique_ptr<Look> look;
     int shownMode = -1;
-    juce::TooltipWindow tooltips { this, 600 };
+    shared::style::Zoom zoom { *this, 1160, 740, JucePlugin_Name, 1.0f };
+    juce::TooltipWindow tooltips { &zoom.stage, 600 };
     shared::PresetBar presetBar;
 
     Stage eqStage, glueStage, tubeStage, imageStage, volumeStage;

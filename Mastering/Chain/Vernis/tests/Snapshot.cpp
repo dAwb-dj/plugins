@@ -1,6 +1,7 @@
 // Passe un faux mix dans chaque preset, vérifie l'assistant de volume, la comparaison et la sauvegarde, puis enregistre une image de l'interface.
 #include "../source/Processor.h"
 #include "../source/Editor.h"
+#include <tests/WindowSizes.h>
 #include <iostream>
 
 using namespace vernis;
@@ -41,7 +42,7 @@ struct Transport final : juce::AudioPlayHead
 
 int main (int argc, char** argv)
 {
-    juce::ScopedJuceInitialiser_GUI gui;
+    juce::ScopedJuceInitialiser_GUI gui; shared::tests::ownWindowFolder();
     Processor p; shared::PresetBank bank (p.state, presets, keptByPresets);
     p.setRateAndBufferSizeDetails (sr, block);
     auto failures = 0;
@@ -178,6 +179,7 @@ int main (int argc, char** argv)
 
     std::unique_ptr<juce::AudioProcessorEditor> e (p.createEditor());
     auto& editor = dynamic_cast<Editor&> (*e);
+    shared::tests::windowSizes (*e, editor.size(), check);
     auto count = 0; each = [&] { if (++count % 3 == 0) editor.tick(); };
     run (mix);
     editor.refreshPreset();

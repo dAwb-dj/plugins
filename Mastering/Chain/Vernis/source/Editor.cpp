@@ -95,16 +95,16 @@ Editor::Editor (Processor& p)
     shared::style::fillByFamily (modeBox, modes);
     modeAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (p.state, id::mode, modeBox);
     modeBox.setTooltip ("What Auto aims for, and the colour of Vernis. Each mode is measured on hundreds of released tracks of that style.");
-    addAndMakeVisible (modeBox);
+    zoom.stage.addAndMakeVisible (modeBox);
     applyMode();
     for (auto* k : { &widthMid, &widthHigh }) k->slider.getProperties().set ("neutral", 1.0); // 100 % : largeur inchangée
     for (juce::Component* c : std::initializer_list<juce::Component*> { &presetBar, &eqStage, &glueStage, &tubeStage, &imageStage, &volumeStage, &eq, &glueView, &volumeView,
              &stereo, &tubeView, &loudness, &automatic, &undo, &calibrate, &resetMeasure, &load, &aim, &equal,
-             &input, &cut, &threshold, &ratio, &attack, &release, &mono, &widthMid, &widthHigh, &open, &dose, &weight, &dip, &forward, &tubeAir, &drive, &tape, &clip, &push, &ceiling, &limitRelease, &glueStyle })
-        addAndMakeVisible (c);
+             &input, &cut, &threshold, &ratio, &attack, &release, &mono, &widthMid, &widthHigh, &open, &dose, &weight, &dip, &forward, &tubeAir, &drive, &tape, &clip, &push, &ceiling, &limitRelease, &glueStyle, &zoom.button })
+        zoom.stage.addAndMakeVisible (c);
     const std::pair<const char*, const char*> bands[] { { "Low", "Weight of the kick and bass. One dB is often enough." }, { "Mud", "Cut it when the mix sounds muffled or cluttered." },
                                                         { "Presence", "Attack and clarity. Too much gets tiring." }, { "Air", "Sheen and openness at the very top." } };
-    for (size_t b = 0; b < 4; ++b) addAndMakeVisible (*(eqKnobs[b] = std::make_unique<Knob> (p, id::eqDb[b], bands[b].first, bands[b].second)));
+    for (size_t b = 0; b < 4; ++b) zoom.stage.addAndMakeVisible (*(eqKnobs[b] = std::make_unique<Knob> (p, id::eqDb[b], bands[b].first, bands[b].second)));
 
     automatic.setTooltip (fr ("Click, then play your track. Vernis listens to tone, dynamics, stereo and loudness, then sets the whole chain. With a reference loaded, it moves toward it."));
     automatic.onClick = [this] { if (plugin.autopilot.running()) plugin.autopilot.stop(); else plugin.startAuto(); tick(); };
@@ -130,14 +130,17 @@ Editor::Editor (Processor& p)
         b.setButtonText (fr (names[i]));
         b.setConnectedEdges ((i > 0 ? juce::Button::ConnectedOnLeft : 0) | (i < 2 ? juce::Button::ConnectedOnRight : 0));
         b.onClick = [this, i] { plugin.setListen ((Listen) i); tick(); };
-        addAndMakeVisible (b);
+        zoom.stage.addAndMakeVisible (b);
     }
     equal.getProperties().set ("small", true);
     equal.onClick = [this] { plugin.equalLoudness = equal.getToggleState(); };
     equal.setTooltip (fr ("Plays all three at the same perceived loudness, so you judge the sound, not the level. Ignored when bouncing."));
 
     setOpaque (true);
-    setSize (1160, 740);
+    zoom.stage.draw = [this] (juce::Graphics& g) { draw (g); };
+    zoom.stage.over = [this] (juce::Graphics& g) { drawOver (g); };
+    arrange();
+    zoom.open();
     tick();
     startTimerHz (30);
 }
@@ -218,19 +221,21 @@ void Editor::tick()
     const auto learning = plugin.autopilot.running() && ! plugin.autopilot.following();
     const auto progress = learning ? plugin.autopilot.progress() : plugin.assistant.running() ? plugin.assistant.progress() : -1.0f;
     if (const auto now = shared::style::keyOf (advice().hashCode64(), juce::roundToInt (progress * 400.0f)); now != shownAdvice)
-    { shownAdvice = now; repaint (adviceArea.withHeight (adviceArea.getHeight() + 8)); }
+    { shownAdvice = now; zoom.stage.repaint (adviceArea.withHeight (adviceArea.getHeight() + 8)); }
     if (const auto now = shared::style::keyOf (info.name.hashCode64(), info.problem.hashCode64(), info.loading, juce::roundToInt (info.lufs * 10.0f), listenText().hashCode64(), shownMode);
         now != shownReference)
-    { shownReference = now; repaint (referenceArea); repaint (statusArea); repaint (modeLabel); }
+    { shownReference = now; for (const auto& area : { referenceArea, statusArea, modeLabel }) zoom.stage.repaint (area); }
 }
 
-void Editor::paint (juce::Graphics& g)
+void Editor::paint (juce::Graphics& g) { g.fillAll (paletteOf (*this).theme.night); }
+
+void Editor::draw (juce::Graphics& g)
 {
     // Le décor ne change qu'avec le mode : dessiné une fois, puis recopié sous les vues qui se rafraîchissent.
     const auto& colour = paletteOf (*this);
-    background.paint (g, getLocalBounds(), shared::style::keyOf (&colour, bar.getY(), load.getX()), [&] (juce::Graphics& b)
+    background.paint (g, zoom.stage.getLocalBounds(), shared::style::keyOf (&colour, bar.getY(), load.getX()), [&] (juce::Graphics& b)
     {
-        shared::style::drawBackground (b, getLocalBounds().toFloat(), colour.theme);
+        shared::style::drawBackground (b, zoom.stage.getLocalBounds().toFloat(), colour.theme);
         // Emblème : trois couches de vernis.
         juce::Path coats;
         for (const auto y : { 0.28f, 0.52f, 0.76f })
@@ -248,7 +253,7 @@ void Editor::paint (juce::Graphics& g)
     });
 }
 
-void Editor::paintOverChildren (juce::Graphics& g)
+void Editor::drawOver (juce::Graphics& g)
 {
     const auto& colour = paletteOf (*this);
     g.setColour (colour.paper);
@@ -272,12 +277,13 @@ void Editor::paintOverChildren (juce::Graphics& g)
     g.drawText ("Mode", modeLabel, juce::Justification::centredLeft, true);
 }
 
-void Editor::resized()
+void Editor::arrange()
 {
-    auto area = getLocalBounds().reduced (20, 0);
+    auto area = zoom.stage.getLocalBounds().reduced (20, 0);
     area.removeFromTop (12);
     header = area.removeFromTop (shared::style::headerHeight);
     presetBar.setBounds (header.withSizeKeepingCentre (400, 28));
+    zoom.button.setBounds (header.withTrimmedRight (14).removeFromRight (58).withSizeKeepingCentre (58, 28));
     area.removeFromTop (12);
 
     const auto spread = [] (juce::Rectangle<int> strip, std::initializer_list<Knob*> knobs)

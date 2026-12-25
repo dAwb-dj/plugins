@@ -37,6 +37,8 @@ The **Mode** menu at the bottom chooses what Auto aims for, and the color of Ver
 Drag the target on the LUFS scale. "On Spotify" shows how much Spotify would turn the track down (normalization to -14 LUFS).
 Original, Reference and Level Match are for listening only: an offline bounce always contains the master. For a real-time bounce, switch back to Master and turn Level Match off.
 
+The percentage button at the top sets the window size: seven sizes, from 50 to 200 %. The size is kept for this Mac, and the window opens smaller if the screen needs it.
+
 ## Why this order
 
 Correct first, so the compressor reacts to a clean sound. Color comes after the compressor, so its boosts do not trigger it. The clipper sits right before the limiter to also shave peaks the color creates. The limiter closes the chain.
