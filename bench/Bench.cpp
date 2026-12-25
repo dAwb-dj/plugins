@@ -4,9 +4,8 @@
 // Le coût est le temps passé dans processBlock, en pourcentage d'un cœur, à 48 kHz par blocs de 512.
 #include "Processor.h"
 #include "Presets.h"
-#if BENCH_PLUGIN_LIMAILLE
- #include "Editor.h"
-#endif
+#include "Editor.h"
+#include <tests/WindowSizes.h>
 #include <chrono>
 #include <libproc.h>
 #include <pthread.h>
@@ -231,14 +230,9 @@ int main (int argc, char** argv)
 #endif
     p.prepareToPlay (sr, block);
     pthread_set_qos_class_self_np (QOS_CLASS_USER_INTERACTIVE, 0); // la priorité du thread d'interface d'un hôte ; sinon macOS ralentit les minuteries
-#if BENCH_PLUGIN_LIMAILLE
-    // La taille mesurée se choisit par BENCH_SIZE, et celle retenue sur ce Mac n'est ni lue ni écrite.
-    limaille::Zoom::folder = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("limaille-bench");
-#endif
+    shared::tests::ownWindowFolder(); // la taille mesurée se choisit par BENCH_SIZE
     std::unique_ptr<juce::AudioProcessorEditor> editor (p.createEditor());
-#if BENCH_PLUGIN_LIMAILLE
-    dynamic_cast<limaille::Editor&> (*editor).size().set (std::getenv ("BENCH_SIZE") ? (float) std::atof (std::getenv ("BENCH_SIZE")) : 1.0f, false);
-#endif
+    dynamic_cast<plugin::Editor&> (*editor).size().set (std::getenv ("BENCH_SIZE") ? (float) std::atof (std::getenv ("BENCH_SIZE")) : 1.0f, false);
     auto* screen = new Screen (*editor);
     editor->setCachedComponentImage (screen);
     editor->setVisible (true);

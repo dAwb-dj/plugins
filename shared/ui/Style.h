@@ -195,7 +195,10 @@ public:
     {
         // Dessiné dans la fenêtre du plugin et non dans une fenêtre à part : dans Logic, une fenêtre à part
         // mangeait le premier clic pour prendre le focus, et le choix tombait à côté ou pas du tout.
-        return juce::PopupMenu::Options().withTargetComponent (&box).withParentComponent (box.getTopLevelComponent())
+        // Sur « stage » quand il y en a une (Zoom.h), pour suivre la taille choisie.
+        juce::Component* home = box.getTopLevelComponent();
+        for (auto* c = box.getParentComponent(); c != nullptr; c = c->getParentComponent()) if (c->getComponentID() == "stage") { home = c; break; }
+        return juce::PopupMenu::Options().withTargetComponent (&box).withParentComponent (home)
             .withMinimumWidth (box.getWidth()).withMaximumNumColumns (1)
             .withStandardItemHeight (26).withPreferredPopupDirection (juce::PopupMenu::Options::PopupDirection::downwards);
     }
