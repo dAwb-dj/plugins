@@ -28,7 +28,7 @@ struct Look final : shared::style::Look
     }
     juce::Font getComboBoxFont (juce::ComboBox&) override { return font (12.5f); }
     juce::PopupMenu::Options getOptionsForComboBoxPopupMenu (juce::ComboBox& box, juce::Label& label) override { return shared::style::Look::getOptionsForComboBoxPopupMenu (box, label).withParentComponent (menuHome (box)); }
-    juce::Font getTextButtonFont (juce::TextButton&, int) override { return font (12.0f, true); }
+    juce::Font getTextButtonFont (juce::TextButton& b, int) override { return font (b.getProperties().contains ("tab") ? 14.0f : 12.0f, true); }
     void drawComboBox (juce::Graphics& g, int w, int h, bool, int, int, int, int, juce::ComboBox& box) override
     {
         const auto area = juce::Rectangle<int> (w, h).toFloat().reduced (0.5f);
@@ -85,6 +85,8 @@ public:
     void paintOverChildren (juce::Graphics&) override;
     void refresh (bool matrixChanged);
     void retext() { dial.updateText(); }
+    /** Une autre façon d'écrire la valeur, et de la relire quand on la tape. */
+    void speak (std::function<juce::String (double)> write, std::function<double (const juce::String&)> read) { dial.textFromValueFunction = std::move (write); dial.valueFromTextFunction = std::move (read); dial.updateText(); }
     /** Barre étroite : la valeur sans son unité. */
     void bare() { dial.getProperties().set ("bare", true); }
 

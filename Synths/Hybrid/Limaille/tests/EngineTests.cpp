@@ -182,7 +182,7 @@ int main()
             const auto kind = (Fx) k; const auto modes = std::max (1, (int) kindOf (kind).modes.size()); std::string text;
             for (int m = 0; m < modes; ++m)
             {
-                Rig x; place (x, 2, kind, {}, m); if (kind == Fx::eq) place (x, 2, kind, { { "Low Gain", 9 } }, m); if (kind == Fx::shifter) place (x, 2, kind, { { "Shift", 150 } }, m); if (kind == Fx::utility) place (x, 2, kind, { { "Pan", 0.5f } }, m); note (x);
+                Rig x; place (x, 2, kind, {}, m); if (kind == Fx::eq) place (x, 2, kind, { { "Low Gain", 9 } }, m); if (kind == Fx::shifter) place (x, 2, kind, { { "Shift", 150 } }, m); if (kind == Fx::filter) place (x, 2, kind, { { "Cutoff", 700 } }, m); if (kind == Fx::utility) place (x, 2, kind, { { "Pan", 0.5f } }, m); note (x);
                 auto diff = 0.0; for (size_t i = 0; i < dry.l.size(); ++i) diff = std::max (diff, (double) std::abs (dry.l[i] - x.l[i])); const auto now = rms (x.l, 0.1, 0.6); text += " " + num (now - level);
                 if (peak (x.l) > 3 || now < level - 16 || now > level + 9 || (! isSplit (kind) && diff < 0.01)) { ok = false; bad += " " + kindOf (kind).name + "/" + std::to_string (m) + ":" + num (peak (x.l), 2) + "," + num (diff, 3); }
                 x.set ("x3_on", 0); Rig y; y.p = x.p; note (y); same &= y.l == dry.l;

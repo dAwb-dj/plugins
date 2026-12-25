@@ -51,8 +51,12 @@ The Osc page reads from left to right like most wavetable synths: sub and noise,
 
 | A tutorial says | In Limaille |
 |---|---|
-| Pick a wavetable | Click the wave, or its name: families first, then shapes, each with its drawing. The arrows go to the next one. The sub has one button per shape |
-| WT Pos, or frame | WT Pos knob, or drag the wave up and down. A table is a stack of up to 64 waves and this chooses which one plays |
+| Pick a wavetable | Click the wave, or its name: every table is there with its drawing, and Search finds one by name or by kind ("sync", "voice", "8-bit"). The arrows go to the next one. The sub has one button per shape |
+| WT Pos, or frame | WT Pos, the large knob under the wave. A table is a row of up to 64 shapes: the drawing shows them one behind the other, the first in front, and the bright one is playing. The knob gives its number. It is dimmed when the table has a single shape |
+| Add a reverb, a distortion, a compressor... | FX page: click the effect in the list on the left |
+| Hyper, dimension | Widener |
+| Distortion with a filter before or after | Pre Filter and Post Filter: left for a low pass, right for a high pass |
+| OTT, multiband compression | Compressor, Multiband, then turn Upward up |
 | FM from sub, FM from B, PD, AM, RM | Warp menu, then FM, then From Sub, From Osc B... Each warp has its own source |
 | Bend + / -, Asym + / -, Sync | Warp menu, Bend or Sync |
 | 6 dB low pass with resonance | Filter type, Ladder, Ladder 6 |
@@ -65,14 +69,14 @@ Two synths never sound exactly the same with the same numbers: copy the settings
 
 ## Using it
 
-- Window size: the percentage button at the top, from 50 to 200 %, or drag the bottom right corner. The size is kept for this Mac, and the window opens smaller if the screen needs it.
+- Window size: the percentage button at the top gives seven sizes, from 50 to 200 %. The size is kept for this Mac, and the window opens smaller if the screen needs it.
 - Drag a source (Env, LFO, M1 to M8, or the chips next to the keyboard) onto any knob. An orange ring of filings shows how far it reaches.
 - Alt-drag a modulated knob to change the depth. Right-click it to bypass, invert the range or remove a link.
 - LFO: double-click to add or remove a point, drag a line to bend it, hold Shift to leave the grid.
 - Sounds: choose an engine at the top of an oscillator, then a factory sound, or drop a WAV, AIFF, FLAC or SFZ file on it. The left half loads it as a sound, the right half turns it into a wavetable. Drag the markers to set start, end and loop.
 - Slices play from C2 upwards, one per key.
 - Filter button (Spectral): click to add a point, double-click to remove it. The curve filters the sound from 20 Hz to 20 kHz.
-- FX: pick an effect in an empty slot. Drag its dots onto another slot to change the order, click them to duplicate, move or remove it. After a splitter, each effect can work on one band only.
+- FX: click an effect in the list to add it after the others, or drag it onto a slot. Main, Bus A and Bus B choose where it goes. Drag its dots onto another slot to change the order, click them to duplicate or move it, and use the cross to remove it. After a splitter, each effect can work on one band only.
 - Play: choose Keys, Arp or Clip. Both banks have 12 slots; right-click a slot to copy, paste or clear it.
 - Arp: hold a chord. Drag across a lane to draw velocities, lengths, chances, shifts and repeats. The Key lane plays one held note instead of the shape.
 - Clip: a key launches the clip and transposes it, C3 plays it as written. Follow song plays it with the host instead. Drop a MIDI file on the roll, or press Record and play.

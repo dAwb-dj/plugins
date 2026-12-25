@@ -36,14 +36,14 @@ void FxView::paint (juce::Graphics& g)
                 for (int k = 1; k < 24 && a > 0.04f; ++k)
                 {
                     const auto tall = a * (middle - 5); const auto bar = [&] (float t, bool up) { if (const auto x = 5 + (w - 10) * t / span; x < w - 4) c.grain (x, up ? middle - 1 - tall * 0.5f : middle + 1 + tall * 0.5f, 0, tall * 0.5f, 2.2f, ink); };
-                    if (mode == 1) bar (l * (float) k, k % 2); else { bar (l * (float) k, true); bar (r * (float) k, false); } a *= juce::jmin (1.0f, v[3]);
+                    if (mode == 1) bar (l * (float) k, k % 2); else if (mode == 3) { if (k == 1) { bar (l, true); bar (l, false); } bar (r * (float) k, true); bar (r * (float) k, false); } else { bar (l * (float) k, true); bar (r * (float) k, false); } a *= juce::jmin (1.0f, v[3]);
                 }
                 break;
             }
             case Fx::distortion:
             {
                 const auto push = dbToGain (v[0]) ; const auto levels = std::exp2 (9 - 7.5f * v[4]), hold = juce::jmax (4.0f, 60 * std::exp2 (-6 * v[4]) + 4);
-                each ([&] (float x) { const auto in = mode == 8 ? wave (std::floor (x * hold) / hold) : 2 * x - 1; const auto y = mode < 7 ? Distortion::shape (mode, in * juce::jmin (push, 12.0f), v[1]) : mode == 7 ? std::round (juce::jlimit (-1.0f, 1.0f, in * push) * levels) / levels : in; return middle - y * (middle - 5); });
+                each ([&] (float x) { const auto in = mode == 8 ? wave (std::floor (x * hold) / hold) : 2 * x - 1; const auto y = Distortion::smooth (mode) ? Distortion::shape (mode, in * juce::jmin (push, 12.0f), v[1]) : mode == 7 ? std::round (juce::jlimit (-1.0f, 1.0f, in * push) * levels) / levels : in; return middle - y * (middle - 5); });
                 line (ink); break;
             }
             case Fx::compressor:
@@ -59,7 +59,7 @@ void FxView::paint (juce::Graphics& g)
                     const auto low = mode == 1 || mode == 3 ? bell (hz / v[0], k, 1, -k, -1) : bell (hz / v[0] * std::sqrt (a), k, 1, k * (a - 1), a * a - 1), mid = bell (hz / v[2], 1 / (v[4] * b), 1, (b * b - 1) / (v[4] * b), 0), high = mode >= 2 ? bell (hz / v[5], k, 0, 0, 1) : bell (hz / v[5] / std::sqrt (e), k, e * e, k * (1 - e) * e, 1 - e * e);
                     return 20 * std::log10 (std::abs (low * mid * high) + 1.0e-4f);
                 }, 20, -20); break;
-            case Fx::filter: dbLine ([&] (float hz) { return filterResponse ((FilterType) juce::jlimit (0, 15, mode), v[0], v[1], v[3], mix, 1, hz); }, 18, -36); break;
+            case Fx::filter: dbLine ([&] (float hz) { return filterResponse ((FilterType) juce::jlimit (0, (int) filterNames.size() - 1, mode), v[0], v[1], v[3], mix, 1, hz); }, 18, -36); break;
             case Fx::chorus: case Fx::flanger: case Fx::phaser:
             {
                 const auto count = kind == Fx::chorus ? 2 + 2 * mode : 2; const auto wide = kind == Fx::chorus ? 1.0f / (float) count : 0.5f * v[5], cycles = 1 + 3 * raw[0];

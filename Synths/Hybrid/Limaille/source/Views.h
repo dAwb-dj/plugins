@@ -27,11 +27,12 @@ private:
     juce::int64 shown = -1; juce::Rectangle<int> mark;
 };
 
-/** L'onde lue par un oscillateur, dans un champ de grains de métal qui s'alignent sur elle. */
+/** La table d'un oscillateur en perspective : ses formes rangées de l'avant vers le fond, celle qu'on entend allumée à sa place.
+    Les formes au repos font partie du fond, peint une seule fois ; seule la forme allumée se redessine quand WT Pos bouge. */
 class WaveView final : public View
 {
 public:
-    WaveView (Processor& p, int o) : View (p), index (o) { setTooltip ("Click to choose a wave. Drag up or down to move WT Pos"); still = rim; setMouseCursor (juce::MouseCursor::PointingHandCursor); }
+    WaveView (Processor& p, int o) : View (p), index (o) { setTooltip ("The shapes of this wavetable, the first in front. The bright one is playing. Click to choose another wavetable, drag up or down to move WT Pos"); still = rim; setMouseCursor (juce::MouseCursor::PointingHandCursor); }
     void paint (juce::Graphics&) override;
     void mouseDown (const juce::MouseEvent&) override { start = plugin.plain (oscParam (index, osc::pos)); moving = false; }
     void mouseDrag (const juce::MouseEvent& e) override
@@ -41,6 +42,8 @@ public:
     }
     void mouseUp (const juce::MouseEvent& e) override { if (moving) { moving = false; plugin.parameter (oscParam (index, osc::pos)).endChangeGesture(); } else if (! e.mouseWasDraggedSinceMouseDown() && onClick) onClick(); }
     std::function<void()> onClick;
+    /** Combien de formes différentes dans une table : 1 pour une onde seule, 0 si elle n'est pas encore prête. */
+    static int shapesOf (const shared::Wavetable*); static int shapesOf (Processor&, int osc);
 private:
     juce::int64 state() const override;
     Canvas canvas; std::vector<float> heights;

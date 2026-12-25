@@ -3,11 +3,11 @@
 
 namespace shared::style
 {
-/** Taille de fenêtre réglable, commune aux plugins. L'interface est dessinée une fois pour toutes à sa taille de référence sur « stage »,
-    qui grandit ou rétrécit d'un bloc. Un bouton propose 50 à 200 %, le coin de la fenêtre se tire, et la taille se retient sur ce Mac.
+/** Taille de fenêtre au choix, commune aux plugins. L'interface est dessinée une fois pour toutes à sa taille de référence sur « stage »,
+    qui grandit ou rétrécit d'un bloc. Un bouton propose quelques tailles fixes, et la taille choisie se retient sur ce Mac.
 
     L'éditeur pose ses composants sur « stage » et non sur lui-même, dessine son fond dans « draw », appelle « open » à la fin de son
-    constructeur, « resized » dans le sien, et « tick » depuis son minuteur. */
+    constructeur et « resized » dans le sien. */
 class Zoom
 {
 public:
@@ -16,32 +16,30 @@ public:
     Zoom (juce::AudioProcessorEditor& e, int referenceWidth, int referenceHeight, juce::String pluginName) : wide (referenceWidth), tall (referenceHeight), editor (e), name (std::move (pluginName))
     {
         stage.setComponentID ("stage"); stage.setBounds (0, 0, wide, tall); editor.addAndMakeVisible (stage);
-        button.setTitle ("Window size"); button.setTooltip ("Window size. You can also drag the bottom right corner"); button.onClick = [this] { showMenu(); };
+        button.setTitle ("Window size"); button.setTooltip ("Window size"); button.onClick = [this] { showMenu(); };
     }
+
+    static constexpr float sizes[] { 0.5f, 0.75f, 0.9f, 1.0f, 1.25f, 1.5f, 2.0f };
 
     /** Ouvre la fenêtre à la taille retenue sur ce Mac, ou à celle qui convient à l'écran. */
     void open()
     {
-        const auto xml = juce::parseXML (file()); editor.setResizable (true, true); editor.getConstrainer()->setFixedAspectRatio ((double) wide / tall); editor.setResizeLimits (wide / 2, tall / 2, wide * 2, tall * 2);
-        set (sizeFor (screen(), xml != nullptr ? (float) xml->getDoubleAttribute ("size") : 0.0f), false); ready = true;
+        const auto xml = juce::parseXML (file()); editor.setResizable (false, false);
+        set (sizeFor (screen(), xml != nullptr ? (float) xml->getDoubleAttribute ("size") : 0.0f), false);
     }
     void resized()
-    {
-        stage.setTransform (juce::AffineTransform::scale (juce::jmin ((float) editor.getWidth() / (float) wide, (float) editor.getHeight() / (float) tall))); button.setButtonText (percent (now()));
-        if (ready) moved = true; // tirée par le coin : écrite une fois la souris relâchée
-    }
-    void tick() { if (moved && ! juce::Component::isMouseButtonDownAnywhere()) { moved = false; keep(); } }
+    { stage.setTransform (juce::AffineTransform::scale (juce::jmin ((float) editor.getWidth() / (float) wide, (float) editor.getHeight() / (float) tall))); button.setButtonText (percent (now())); }
 
     float now() const { return (float) editor.getWidth() / (float) wide; }
-    void set (float scale, bool remember)
-    { const auto was = ready; ready = false; editor.setSize (juce::roundToInt (scale * (float) wide), juce::roundToInt (scale * (float) tall)); ready = was; if (remember) keep(); }
+    void set (float scale, bool remember) { editor.setSize (juce::roundToInt (scale * (float) wide), (int) std::ceil (scale * (float) tall - 0.001f)); if (remember) keep(); }
 
-    /** La taille demandée si elle tient sous le bandeau de l'hôte, sinon la plus grande qui tient. Sans demande : à l'aise sur l'écran, 125 % au plus. */
+    /** La plus grande des tailles proposées qui ne dépasse ni la demande ni l'écran, bandeau de l'hôte compris. Sans demande : 125 % au plus.
+        Une ancienne taille libre rejoint la taille proposée la plus proche. */
+    static float nearest (float wanted) { auto best = sizes[0]; for (const auto z : sizes) if (std::abs (z - wanted) < std::abs (best - wanted)) best = z; return best; }
     float sizeFor (juce::Rectangle<int> area, float wanted) const
     {
-        const auto fits = juce::jlimit (0.5f, 2.0f, juce::jmin ((float) (area.getWidth() - 20) / (float) wide, (float) (area.getHeight() - 90) / (float) tall));
-        // Sans demande, une taille ronde : à 100 %, les images gardées tombent pile sur les pixels et l'interface coûte le moins cher à dessiner.
-        return wanted > 0 ? juce::jlimit (0.5f, fits, wanted) : fits >= 1.25f ? 1.25f : fits >= 1 ? 1.0f : fits;
+        const auto room = juce::jmin ((float) (area.getWidth() - 20) / (float) wide, (float) (area.getHeight() - 90) / (float) tall), most = wanted > 0 ? nearest (wanted) : 1.25f;
+        auto best = sizes[0]; for (const auto z : sizes) if (z <= most + 0.001f && z <= room) best = z; return best;
     }
 
     Stage stage; juce::TextButton button; const int wide, tall;
@@ -60,12 +58,10 @@ private:
     void showMenu()
     {
         juce::PopupMenu m; const auto fits = sizeFor (screen(), 2.0f); m.addSectionHeader ("Window size");
-        for (const auto z : { 0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f })
-        { const auto roomy = z <= fits + 0.001f; m.addItem (percent (z) + (roomy ? "" : ", larger than this screen"), roomy, std::abs (z - now()) < 0.005f, [this, z] { set (z, true); }); }
-        m.addSeparator(); m.addItem ("Fill this screen", [this, fits] { set (fits, true); });
+        for (const auto z : sizes) { const auto roomy = z <= fits + 0.001f; m.addItem (percent (z) + (roomy ? "" : ", larger than this screen"), roomy, std::abs (z - now()) < 0.005f, [this, z] { set (z, true); }); }
         m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (button).withParentComponent (&stage).withStandardItemHeight (26));
     }
 
-    juce::AudioProcessorEditor& editor; const juce::String name; bool ready = false, moved = false;
+    juce::AudioProcessorEditor& editor; const juce::String name;
 };
 }

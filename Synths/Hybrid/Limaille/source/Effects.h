@@ -102,20 +102,22 @@ public:
     void process (const FxFrame& f, f2* x, int n) override
     {
         enum { size, decay, dampen, lowCut, preDelay, width, motion, build };
-        struct Shape { float base[8], from, to, diffuse, sway; };
+        struct Shape { float base[8], from, to, diffuse, sway, top; };
         static constexpr Shape shapes[] {
-            { { 0.0531f, 0.0613f, 0.0687f, 0.0761f, 0.0839f, 0.0931f, 0.1013f, 0.1109f }, 0.35f, 1.9f, 0.62f, 0.00045f },
-            { { 0.0223f, 0.0257f, 0.0311f, 0.0337f, 0.0389f, 0.0431f, 0.0467f, 0.0523f }, 0.5f, 1.8f, 0.72f, 0.0002f },
-            { { 0.0089f, 0.0113f, 0.0139f, 0.0157f, 0.0181f, 0.0211f, 0.0239f, 0.0271f }, 0.4f, 1.8f, 0.55f, 0.0001f },
-            { { 0.0797f, 0.0919f, 0.1031f, 0.1187f, 0.1301f, 0.1433f, 0.1583f, 0.1723f }, 0.5f, 1.9f, 0.78f, 0.0014f } };
-        const auto& s = shapes[std::clamp (f.mode, 0, 3)]; const auto scale = (s.from + (s.to - s.from) * f.v[size]) * rate;
+            { { 0.0531f, 0.0613f, 0.0687f, 0.0761f, 0.0839f, 0.0931f, 0.1013f, 0.1109f }, 0.35f, 1.9f, 0.62f, 0.00045f, 18000 },
+            { { 0.0223f, 0.0257f, 0.0311f, 0.0337f, 0.0389f, 0.0431f, 0.0467f, 0.0523f }, 0.5f, 1.8f, 0.72f, 0.0002f, 18000 },
+            { { 0.0089f, 0.0113f, 0.0139f, 0.0157f, 0.0181f, 0.0211f, 0.0239f, 0.0271f }, 0.4f, 1.8f, 0.55f, 0.0001f, 18000 },
+            { { 0.0797f, 0.0919f, 0.1031f, 0.1187f, 0.1301f, 0.1433f, 0.1583f, 0.1723f }, 0.5f, 1.9f, 0.78f, 0.0014f, 18000 },
+            { { 0.0431f, 0.0503f, 0.0577f, 0.0643f, 0.0719f, 0.0797f, 0.0887f, 0.0997f }, 0.5f, 1.8f, 0.5f, 0.0024f, 6500 },    // Vintage : bande étroite, grain clairsemé, ondulation marquée
+            { { 0.0967f, 0.1069f, 0.1181f, 0.1279f, 0.1373f, 0.1483f, 0.1597f, 0.1709f }, 1.1f, 2.0f, 0.8f, 0.0008f, 14000 } }; // Huge : un volume qui met du temps à se remplir
+        const auto& s = shapes[std::clamp (f.mode, 0, 5)]; const auto scale = (s.from + (s.to - s.from) * f.v[size]) * rate;
         for (int i = 0; i < 8; ++i)
         {
             const auto goal = std::floor (s.base[i] * scale); length[i] = settled ? length[i] + (goal - length[i]) * 0.02f : goal; if (std::abs (goal - length[i]) < 0.01f) length[i] = goal;
             keep[i] = std::pow (10.0f, -3 * length[i] / (1.18f * f.v[decay] * rate));
         }
         settled = true; cut.tune (f.v[lowCut], rate);
-        const auto soft = f2 (1 - std::exp (-tau * std::min (18000 * std::exp2 (-5 * f.v[dampen]), rate * 0.45f) / rate));
+        const auto soft = f2 (1 - std::exp (-tau * std::min (s.top * std::exp2 (-5 * f.v[dampen]), rate * 0.45f) / rate));
         const auto before = f.v[preDelay] * rate, sway = f.v[motion] * s.sway * rate, wide = f.v[width]; const auto g = f2 (s.diffuse * f.v[build]);
         // Les balancements : calculés aux bords du morceau, en ligne droite entre les deux.
         f2 now[4], step[4]; const auto turn = 0.31f * (float) n / rate;
@@ -322,13 +324,13 @@ public:
     {
         enum { left, right, sync, feedback, lowCut, highCut, wobble, width };
         const auto length = [&] (int k) { return std::min (2.0f, f.v[sync] > 0.5f ? 60 / f.bpm * divisions[divisionAt (f.raw[k])].beats : freeTime (f.raw[k])) * rate; };
-        const auto pong = f.mode == 1, tape = f.mode == 2; const f2 goal { length (left), length (pong ? left : right) }; if (time.x < 0) time = goal;
+        const auto pong = f.mode == 1, tape = f.mode == 2, tap = f.mode == 3; const f2 goal { length (left), length (pong ? left : right) }; if (time.x < 0) time = goal;
         low.tune (f.v[lowCut], rate); high.tune (f.v[highCut], rate); const auto glide = f2 (1 - std::exp (-1 / (0.06f * rate))), back = f2 (f.v[feedback]); const auto wide = f2 (f.v[width]);
         const auto sway = [&] (float p) { const auto d = f.v[wobble] * 0.0022f * rate; return f2 { d * (1 + 0.7f * wave (p) + 0.3f * wave (p * 6.7f)), d * (1 + 0.7f * wave (p + 0.17f) + 0.3f * wave (p * 6.7f + 0.4f)) }; };
         const auto turn = 0.6f * (float) n / rate; auto s = sway (phase); const auto ds = (sway (phase + turn) - s) * f2 (1 / (float) n); phase += turn; if (phase > 1000) phase -= 1000;
         for (int i = 0; i < n; ++i)
         {
-            time += glide * (goal - time); s += ds; auto y = line.read (time + s - f2 (1.0f)); const auto wet = y;
+            time += glide * (goal - time); s += ds; const auto when = time + s - f2 (1.0f); auto y = line.read (tap ? f2 (when.y) : when); const auto wet = tap ? y + line.read (f2 (when.x)) : y; // Tap : un premier écho seul à Left, puis la répétition à Right
             y = high.lowPass (low.highPass (y)); y = tape ? soften (f2 (1.4f) * y) * f2 (0.75f) : soften (y * f2 (0.5f)) * f2 (2.0f); // borné : la réaction peut dépasser 100 % sans exploser
             line.write (pong ? f2 { x[i].x + x[i].y, 0 } * f2 (0.7f) + back * f2 { y.y, 0 } + f2 { 0, y.x } : x[i] + back * y);
             const auto m = toMid (wet); x[i] = m + wide * (wet - m);
@@ -343,18 +345,20 @@ class Distortion final : public Module
 {
 public:
     void prepare (float r) override { rate = r; shared::Kernel::get(); reset(); }
-    void reset() override { for (auto& u : up) u.reset(); for (auto& d : down) d.reset(); keep.reset(); top.reset(); mean = f2 (0.0f); held = f2 (0.0f); clock = 0; std::memset (late, 0, sizeof late); std::memset (wait, 0, sizeof wait); at = spot = 0; push = -1; }
+    void reset() override { for (auto& u : up) u.reset(); for (auto& d : down) d.reset(); keep.reset(); top.reset(); weight.reset(); ahead.reset(); behind.reset(); mean = f2 (0.0f); held = f2 (0.0f); clock = 0; std::memset (late, 0, sizeof late); std::memset (wait, 0, sizeof wait); at = spot = 0; push = -1; }
     int latency() const override { return shared::taps; }
     void process (const FxFrame& f, f2* x, int n) override
     {
         const auto goal = dbToGain (f.v[0]), bias = f.v[1], grain = f.v[4]; if (push < 0) push = goal; const auto step = (goal - push) / (float) n; const auto makeUp = std::pow (goal, -0.45f);
         const auto split = f.v[2] > 21; if (split) keep.tune (f.v[2], rate); const auto cut = f.v[3] < 19500; if (cut) top.tune (f.v[3], rate);
+        const auto pre = f.v[5], post = f.v[6]; const auto before = std::abs (pre) > 0.02f, after = std::abs (post) > 0.02f; if (before) ahead.tune (sweepOf (pre), rate); if (after) behind.tune (sweepOf (post), rate); if (f.mode == overdrive) weight.tune (320, rate);
         for (int i = 0; i < n; ++i)
         {
             push += step; auto v = x[i]; f2 clean = f2 (0.0f), body = v; if (split) keep.run (v, clean, body);
             std::swap (late[at], clean); at = (at + 1) % shared::taps;
-            body *= f2 (push);
-            if (f.mode < 7) for (int c = 0; c < 2; ++c) { auto four = up[c].process (body[c]); for (auto& s : four) s = shape (f.mode, s, bias); body[c] = down[c].process (four); }
+            if (before) body = pre < 0 ? ahead.lowPass (body) : ahead.highPass (body);
+            body *= f2 (push); if (f.mode == overdrive) body -= f2 (0.75f) * weight.lowPass (body); // le grave entre moins fort : la saturation se concentre dans le médium
+            if (smooth (f.mode)) for (int c = 0; c < 2; ++c) { auto four = up[c].process (body[c]); for (auto& s : four) s = shape (f.mode, s, bias); body[c] = down[c].process (four); }
             else
             {
                 if (f.mode == 7) { const auto levels = std::exp2 (9 - 7.5f * grain); for (int c = 0; c < 2; ++c) body[c] = std::round ((std::clamp (body[c], -1.0f, 1.0f) + 0.4f * bias) * levels) / levels; }
@@ -362,11 +366,14 @@ public:
                 // Même retard que les modes suréchantillonnés, pour que le son direct reste en phase.
                 std::swap (wait[spot], body); spot = (spot + 1) % shared::taps;
             }
-            mean += f2 (0.0008f) * (body - mean); body = f2 (makeUp) * (body - mean); if (cut) body = top.lowPass (body); // la composante continue du biais s'en va
+            mean += f2 (0.0008f) * (body - mean); body = f2 (makeUp) * (body - mean); if (cut) body = top.lowPass (body); if (after) body = post < 0 ? behind.lowPass (body) : behind.highPass (body); // la composante continue du biais s'en va
             x[i] = body + clean;
         }
         push = goal;
     }
+    static constexpr int overdrive = 9;
+    /** Vrai pour une courbe suréchantillonnée ; faux pour la réduction de bits ou de cadence, dont le repliement fait le son. */
+    static bool smooth (int mode) { return mode != 7 && mode != 8; }
     static float soft (float v) { v = std::clamp (v, -3.0f, 3.0f); return v * (27 + v * v) / (27 + 9 * v * v); }
     static float shape (int mode, float v, float bias)
     {
@@ -379,11 +386,17 @@ public:
             case 3: { const auto t = 0.25f * v + 0.25f; return 1 - 4 * std::abs (t - std::floor (t) - 0.5f); }
             case 4: return std::sin (1.5707963f * std::clamp (v, -64.0f, 64.0f));
             case 5: return soft (std::abs (v)) * 1.6f - 0.5f;
+            case 9: { const auto a = soft (1.4f * v); return a + 0.18f * a * a; }                                // Overdrive : saturation douce, un peu plus ronde d'un côté
+            case 10: return 0.45f * std::asinh (3 * v);                                                          // Diode : ne plafonne jamais tout à fait
+            case 11: return 1.5f * soft (std::max (0.0f, v)) - 0.4f;                                             // Une seule moitié de l'onde passe
+            case 12: return soft (1.3f * std::copysign (std::max (0.0f, std::abs (v) - 0.12f), v));              // Un trou au passage par zéro
+            case 13: { const auto a = soft (v); return 0.35f * a + 0.75f * a * (4 * a * a - 3); }                 // Troisième harmonique, par le polynôme de Tchebychev
+            case 14: return v - 2 * std::floor (0.5f * v + 0.5f);                                                // Débordement numérique : ce qui dépasse revient par l'autre côté
             default: { const auto a = std::abs (v); return (v > 0 ? 1.0f : -0.65f) * a * a / (0.12f + a * a); }   // Scorch : zone morte au centre, puis tout ou rien
         }
     }
 private:
-    float rate = 48000, clock = 0, push = -1; shared::Upsampler up[2]; shared::Downsampler down[2]; Cross keep; Pole top; f2 mean, held, late[shared::taps] {}, wait[shared::taps] {}; int at = 0, spot = 0;
+    float rate = 48000, clock = 0, push = -1; shared::Upsampler up[2]; shared::Downsampler down[2]; Cross keep; Pole top, weight; Cell ahead, behind; f2 mean, held, late[shared::taps] {}, wait[shared::taps] {}; int at = 0, spot = 0;
 };
 
 //==============================================================================
@@ -513,7 +526,7 @@ public:
     void reset() override { inner.reset(); }
     void process (const FxFrame& f, f2* x, int n) override
     {
-        float p[filter::count] {}; p[filter::type] = (float) std::clamp (f.mode, 0, 10); p[filter::res] = f.v[1]; p[filter::drive] = f.v[2]; p[filter::shape] = f.v[3]; p[filter::split] = f.v[4]; p[filter::mix] = p[filter::level] = 1;
+        float p[filter::count] {}; p[filter::type] = (float) std::clamp (f.mode, 0, (int) filterNames.size() - 1); p[filter::res] = f.v[1]; p[filter::drive] = f.v[2]; p[filter::shape] = f.v[3]; p[filter::split] = f.v[4]; p[filter::mix] = p[filter::level] = 1;
         float l[chunk], r[chunk]; for (int i = 0; i < n; ++i) { l[i] = x[i].x; r[i] = x[i].y; } inner.process (p, f.v[0], n, l, r); for (int i = 0; i < n; ++i) x[i] = { l[i], r[i] };
     }
 private:

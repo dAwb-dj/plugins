@@ -48,6 +48,7 @@ juce::String Processor::fxText (int unit, int knob, float n) const
     const auto& s = knobs[(size_t) knob]; const auto at = kindOf (kind (unit)).find ("Sync"); const auto synced = at >= 0 && plain (fxParam (unit, fx::knob + at)) > 0.5f;
     if (s.unit == "sync") return n > 0.5f ? "On" : "Off";
     if (s.unit == "time" || s.unit == "rate") return synced ? juce::String (divisions[divisionAt (n)].name) : describe (Spec { "", "", 0, 1, 0, Spec::Law::linear, s.unit == "time" ? "s" : "Hz", 0, 0, {} }, s.unit == "time" ? freeTime (n) : freeRate (n));
+    if (s.unit == "sweep") { const auto v = s.toPlain (n), hz = sweepOf (v); return std::abs (v) <= 0.02f ? juce::String ("Off") : (v < 0 ? "LP " : "HP ") + (hz >= 1000 ? juce::String (hz / 1000, 1) + "k" : juce::String (juce::roundToInt (hz))); }
     if (s.unit == "q") return juce::String (s.toPlain (n), 2);
     if (s.unit == ":1") return juce::String (s.toPlain (n), 1) + ":1";
     if (s.unit == "Hz" && s.lo < 0) return juce::String (s.toPlain (n), 1) + " Hz";
@@ -60,6 +61,7 @@ float Processor::fxValue (int unit, int knob, const juce::String& t) const
     for (int i = 0; i < 16; ++i) if ((s.unit == "time" || s.unit == "rate") && t.trim().equalsIgnoreCase (divisions[i].name)) return (float) i / 15;
     if (s.unit == "time") return juce::jlimit (0.0f, 1.0f, std::log2 (juce::jmax (0.001f, understand (Spec { "", "", 0, 1, 0, Spec::Law::linear, "s", 0, 0, {} }, t)) / 0.001f) / 10.965784f);
     if (s.unit == "rate") return juce::jlimit (0.0f, 1.0f, std::log2 (juce::jmax (0.02f, t.getFloatValue()) / 0.02f) / 9.965784f);
+    if (s.unit == "sweep") { const auto hz = juce::jmax (20.0f, t.retainCharacters ("0123456789.").getFloatValue() * (t.containsIgnoreCase ("k") ? 1000 : 1)); return s.toNorm (t.containsIgnoreCase ("lp") ? juce::jlimit (-1.0f, 0.0f, std::log2 (hz / 18000) / 7.5f) : t.containsIgnoreCase ("hp") ? juce::jlimit (0.0f, 1.0f, std::log2 (hz / 25) / 8) : 0.0f); }
     return s.toNorm (understand (s, t));
 }
 
@@ -98,6 +100,13 @@ void Processor::setUnit (int u, Fx f)
     v[fx::type] = (float) (int) f; v[fx::on] = 1; v[fx::mode] = (float) k.mode; v[fx::lane] = f == Fx::none ? 0 : plain (fxParam (u, fx::lane)); v[fx::mix] = k.mix;
     for (size_t i = 0; i < knobCount; ++i) v[fx::knob + i] = i < k.knobs.size() ? k.knobs[i].toNorm (k.knobs[i].def) : 0.5f;
     setAll (u, v);
+}
+
+int Processor::addUnit (int rack, Fx f, int at)
+{
+    // À la suite du dernier effet ; si le bout du rack est pris, dans le dernier trou.
+    auto free = -1; for (int u = rackStart[rack + 1] - 1; u >= rackStart[rack]; --u) { if (kind (u) == Fx::none) free = u; else if (free >= 0) break; }
+    if (free < 0) return -1; setUnit (free, f); if (at >= 0 && at < free) { moveUnit (free, at); return at; } return free;
 }
 
 void Processor::moveUnit (int from, int to)

@@ -113,6 +113,12 @@ inline const std::vector<std::string> tableNames { "Sine to Square", "Saw Bright
 struct TableGroup { const char* name; std::vector<int> tables; };
 inline const std::vector<TableGroup> tableGroups { { "Basic", { 47, 18, 19, 20, 21, 6, 0, 22, 23, 24, 25 } }, { "Analog", { 1, 26, 27, 28, 29, 7, 15, 30, 31, 9, 13 } }, { "FM", { 32, 33, 34, 35, 8, 14 } },
                                                    { "Digital", { 36, 37, 38, 4, 5, 2, 11, 12 } }, { "Vocal", { 3, 39, 40, 41 } }, { "8-Bit", { 17, 48, 16, 10, 42 } }, { "Kick and Zap", { 43, 44, 45, 46 } } };
+/** Autres mots qui mènent à une table dans la recherche, en anglais et en français. */
+struct TableWords { int table; const char* words; };
+inline constexpr TableWords tableWords[] { { 47, "basic shapes sine triangle saw square sinus scie carre" }, { 18, "sinus pure sub" }, { 19, "soft" }, { 20, "sawtooth scie dent" }, { 21, "carre hollow" }, { 6, "pwm square carre" }, { 0, "sinus carre" }, { 22, "scie" }, { 23, "scie carre" }, { 24, "sinus" }, { 25, "carre" },
+    { 1, "filter bright scie" }, { 26, "carre" }, { 27, "scie reso" }, { 28, "scie octave" }, { 29, "scie quinte" }, { 7, "scie phaser" }, { 15, "hard sync scie" }, { 30, "hard sync carre" }, { 31, "hard sync sinus" }, { 9, "orgue drawbars" }, { 13, "clarinet anche" },
+    { 8, "bass dubstep talk" }, { 14, "metal bell" }, { 4, "cloche fm" }, { 36, "pd" }, { 37, "reso sinus" }, { 38, "overtone" }, { 5, "sinus wavefold" }, { 11, "random" }, { 12, "noise bruit" }, { 3, "voice voix vowel talk formant" }, { 39, "voice voix vowel" }, { 40, "voice voix aah" }, { 41, "voice voix vocoder talk" },
+    { 17, "chiptune retro square" }, { 48, "chiptune retro square" }, { 16, "chiptune retro" }, { 10, "chiptune retro lofi sinus" }, { 42, "chiptune retro lofi scie" }, { 43, "laser drop sinus" }, { 44, "laser drop carre" }, { 45, "laser drop scie" }, { 46, "laser riser sinus" } };
 inline const std::vector<std::string> subNames { "Sine", "Triangle", "Saw", "Square", "Pulse", "Rounded Square" };
 inline constexpr int subOrder[] { 0, 5, 1, 2, 3, 4 }; // l'ordre des boutons, du plus doux au plus riche
 inline const std::vector<std::string> warpNames { "Off", "Sync", "Soft Sync", "Asym +", "Asym -", "Pulse Width", "Skew", "Mirror", "Quantize", "Wavefold", "FM", "PD", "AM", "RM", "Bend +", "Bend -" };
@@ -298,7 +304,7 @@ inline std::vector<Spec> buildSpecs()
         const auto to = [&] (int k) { return 512 + u * 16 + k; };
         pick (at (fx::type), p + "type", n + "type", kinds, 0);
         toggle (at (fx::on), p + "on", n + "on", true);
-        put (at (fx::mode), p + "mode", n + "mode", 0, 15, 0, Law::linear, "", 1, 0);
+        put (at (fx::mode), p + "mode", n + "mode", 0, 31, 0, Law::linear, "", 1, 0);
         put (at (fx::lane), p + "lane", n + "band", 0, 3, 0, Law::linear, "", 1, 0);
         put (at (fx::mix), p + "mix", n + "mix", 0, 1, 1, Law::linear, "%", 0, to (fx::mix));
         put (at (fx::level), p + "level", n + "level", -24, 24, 0, Law::linear, "dB", 0, to (fx::level));

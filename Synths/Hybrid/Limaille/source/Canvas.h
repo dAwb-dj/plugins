@@ -51,10 +51,12 @@ public:
     }
 
     /** Courbe lumineuse : une hauteur (en points) par colonne de pixels. « margin » : rien sur les bords. */
-    void curve (const std::vector<float>& heights, float thickness, juce::Colour c, float margin = 0)
+    void curve (const std::vector<float>& heights, float thickness, juce::Colour c, float margin = 0) { stretch (heights, thickness, c, margin, (float) width / scale - margin); }
+    /** La même, d'une abscisse à une autre. */
+    void stretch (const std::vector<float>& heights, float thickness, juce::Colour c, float from, float to)
     {
         const Ink ink (c); const auto core = 0.5f * thickness * scale + 0.5f, reach = core + 4.0f * scale;
-        const auto first = juce::roundToInt (margin * scale), count = juce::jmin (width, (int) heights.size()) - first;
+        const auto first = juce::jmax (0, juce::roundToInt (from * scale)), count = juce::jmin (width, (int) heights.size(), juce::roundToInt (to * scale));
         for (int x = first; x < count; ++x)
         {
             const auto y = heights[(size_t) x] * scale, before = 0.5f * (y + heights[(size_t) juce::jmax (first, x - 1)] * scale), after = 0.5f * (y + heights[(size_t) juce::jmin (count - 1, x + 1)] * scale);
