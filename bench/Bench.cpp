@@ -231,7 +231,14 @@ int main (int argc, char** argv)
 #endif
     p.prepareToPlay (sr, block);
     pthread_set_qos_class_self_np (QOS_CLASS_USER_INTERACTIVE, 0); // la priorité du thread d'interface d'un hôte ; sinon macOS ralentit les minuteries
+#if BENCH_PLUGIN_LIMAILLE
+    // La taille mesurée se choisit par BENCH_SIZE, et celle retenue sur ce Mac n'est ni lue ni écrite.
+    limaille::Zoom::folder = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("limaille-bench");
+#endif
     std::unique_ptr<juce::AudioProcessorEditor> editor (p.createEditor());
+#if BENCH_PLUGIN_LIMAILLE
+    dynamic_cast<limaille::Editor&> (*editor).size().set (std::getenv ("BENCH_SIZE") ? (float) std::atof (std::getenv ("BENCH_SIZE")) : 1.0f, false);
+#endif
     auto* screen = new Screen (*editor);
     editor->setCachedComponentImage (screen);
     editor->setVisible (true);
