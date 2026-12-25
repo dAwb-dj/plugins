@@ -20,7 +20,7 @@ public:
 
     Zoom (juce::AudioProcessorEditor& e, int referenceWidth, int referenceHeight, juce::String pluginName, float usual = 1.25f) : wide (referenceWidth), tall (referenceHeight), editor (e), name (std::move (pluginName)), first (usual)
     {
-        stage.setComponentID ("stage"); stage.setBounds (0, 0, wide, tall); editor.addAndMakeVisible (stage);
+        stage.setComponentID ("stage"); stage.setOpaque (true); stage.setBounds (0, 0, wide, tall); editor.addAndMakeVisible (stage);
         button.setTitle ("Window size"); button.setTooltip ("Window size"); button.onClick = [this] { showMenu(); };
     }
 
