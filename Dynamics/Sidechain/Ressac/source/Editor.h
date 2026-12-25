@@ -1,6 +1,7 @@
 #pragma once
 #include "Processor.h"
 #include "Presets.h"
+#include <ui/Zoom.h>
 
 namespace ressac
 {
@@ -66,15 +67,19 @@ public:
     explicit Editor (Processor&);
     ~Editor() override { setLookAndFeel (nullptr); }
     void paint (juce::Graphics&) override;
-    void resized() override;
+    void resized() override { zoom.resized(); }
+    shared::style::Zoom& size() { return zoom; }
 
 private:
+    void draw (juce::Graphics&);
+    void arrange();
     void updateTrigger (bool sync);
     void showDetails (bool);
 
     static constexpr int width = 680, simpleHeight = 642, detailsHeight = 116;
 
     shared::style::Look look { theme };
+    shared::style::Zoom zoom { *this, width, simpleHeight, JucePlugin_Name, 1.0f };
     juce::AudioProcessorValueTreeState& state;
     shared::PresetBar presetBar;
     WaveView wave;
@@ -92,7 +97,7 @@ private:
     juce::AudioProcessorValueTreeState::ComboBoxAttachment rateAttachment;
     juce::AudioProcessorValueTreeState::ButtonAttachment bandAttachment;
     juce::ParameterAttachment triggerAttachment;
-    juce::TooltipWindow tooltips { this };
+    juce::TooltipWindow tooltips { &zoom.stage };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (Editor)
 };

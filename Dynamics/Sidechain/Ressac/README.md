@@ -16,6 +16,8 @@ Rhythmic volume ducking: carves the signal on every beat or every kick, without 
 
 Offset, Lows only, Cutoff and Threshold sit behind the **Settings** button.
 
+The percentage button at the top sets the window size: seven sizes, from 50 to 200 %. The size is kept for this Mac, and the window opens smaller if the screen needs it.
+
 ## Presets
 
 The menu at the top lists the factory presets, grouped by use; the arrows step through them. They live in `source/Presets.h`. To save your own, use your host's preset menu.

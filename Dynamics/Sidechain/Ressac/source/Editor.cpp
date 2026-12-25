@@ -214,11 +214,12 @@ Editor::Editor (Processor& p)
     setOpaque (true);
     if (! Processor::isMidiVariant) threshold = std::make_unique<Knob> (p, id::threshold, "Threshold");
 
-    for (juce::Component* c : std::initializer_list<juce::Component*> { &presetBar, &wave, &grid, &sync, &external, &rate, &details, &mix, &length, &attack, &meters })
-        addAndMakeVisible (c);
+    for (juce::Component* c : std::initializer_list<juce::Component*> { &presetBar, &wave, &grid, &sync, &external, &rate, &details, &mix, &length, &attack, &meters, &zoom.button })
+        zoom.stage.addAndMakeVisible (c);
     for (juce::Component* c : std::initializer_list<juce::Component*> { &band, &shift, &bandHz })
-        addChildComponent (c);
-    if (threshold) addChildComponent (*threshold);
+        zoom.stage.addChildComponent (c);
+    if (threshold) zoom.stage.addChildComponent (*threshold);
+    zoom.stage.draw = [this] (juce::Graphics& g) { draw (g); };
     mix.label.setFont (font (16.0f, true));
     sendLookAndFeelChange();   // les zones de texte des boutons reprennent nos couleurs
 
@@ -232,6 +233,7 @@ Editor::Editor (Processor& p)
     band.onStateChange();
     triggerAttachment.sendInitialUpdate();
     showDetails ((bool) state.state.getProperty ("details", false));
+    zoom.open();
 }
 
 void Editor::updateTrigger (bool isSync)
@@ -248,15 +250,18 @@ void Editor::showDetails (bool show)
     state.state.setProperty ("details", show, nullptr);
     for (juce::Component* c : std::initializer_list<juce::Component*> { &band, &shift, &bandHz }) c->setVisible (show);
     if (threshold) threshold->setVisible (show);
-    setSize (width, simpleHeight + (show ? detailsHeight : 0));
+    zoom.reshape (simpleHeight + (show ? detailsHeight : 0));
+    arrange();
 }
 
-void Editor::paint (juce::Graphics& g)
+void Editor::paint (juce::Graphics& g) { g.fillAll (theme.night); }
+
+void Editor::draw (juce::Graphics& g)
 {
     // Le décor ne bouge jamais : dessiné une fois, puis recopié sous les vues qui se rafraîchissent.
-    background.paint (g, getLocalBounds(), shared::style::keyOf ((int) cards.size()), [this] (juce::Graphics& b)
+    background.paint (g, zoom.stage.getLocalBounds(), shared::style::keyOf ((int) cards.size()), [this] (juce::Graphics& b)
     {
-        shared::style::drawBackground (b, getLocalBounds().toFloat(), theme);
+        shared::style::drawBackground (b, zoom.stage.getLocalBounds().toFloat(), theme);
         // Emblème : le creux, puis la remontée.
         juce::Path tide;
         tide.startNewSubPath (0.0f, 0.1f);
@@ -268,10 +273,10 @@ void Editor::paint (juce::Graphics& g)
     });
 }
 
-void Editor::resized()
+void Editor::arrange()
 {
     cards.clear();
-    auto area = getLocalBounds().reduced (18, 12);
+    auto area = zoom.stage.getLocalBounds().reduced (18, 12);
     const auto card = [&] (int height)
     {
         cards.push_back (area.removeFromTop (height));
@@ -282,8 +287,10 @@ void Editor::resized()
     header = area.removeFromTop (shared::style::headerHeight);
     auto top = header.reduced (12, 12);
     top.removeFromLeft (200);
-    details.setBounds (top.removeFromRight (96));
-    top.removeFromRight (12);
+    details.setBounds (top.removeFromRight (84));
+    top.removeFromRight (6);
+    zoom.button.setBounds (top.removeFromRight (58));
+    top.removeFromRight (10);
     presetBar.setBounds (top);
     area.removeFromTop (12);
 

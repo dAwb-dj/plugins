@@ -1,6 +1,8 @@
 // Fait tourner le plugin avec un faux transport, vérifie le traitement et enregistre une image de l'interface.
 #include "../source/Processor.h"
 #include "../source/Presets.h"
+#include "../source/Editor.h"
+#include <tests/WindowSizes.h>
 #include <iostream>
 
 struct Head final : juce::AudioPlayHead
@@ -12,7 +14,7 @@ struct Head final : juce::AudioPlayHead
 
 int main (int argc, char** argv)
 {
-    juce::ScopedJuceInitialiser_GUI gui;
+    juce::ScopedJuceInitialiser_GUI gui; shared::tests::ownWindowFolder();
     ressac::Processor p; Head head; p.setPlayHead (&head);
     constexpr double sr = 48000; constexpr int block = 480;
     p.setRateAndBufferSizeDetails (sr, block); p.prepareToPlay (sr, block);
@@ -50,11 +52,14 @@ int main (int argc, char** argv)
     }
     shared::PresetBank (p.state, ressac::factoryPresets (false)).apply (1);
 
-    bool metersOk = true;
+    bool metersOk = true, sizesOk = true;
+    const auto check = [&] (bool good, const juce::String& what) { std::cout << (good ? "OK     " : "ECHEC  ") << what << std::endl; sizesOk = sizesOk && good; };
     for (bool details : { false, true })
     {
         p.state.state.setProperty ("details", details, nullptr);
         std::unique_ptr<juce::AudioProcessorEditor> e (p.createEditor());
+        auto& zoom = dynamic_cast<ressac::Editor&> (*e).size();
+        shared::tests::windowSizes (*e, zoom, check);
         for (int n = 0; n < 50; ++n)
         {
             head.ppq += block * 2.0 / sr;
@@ -62,15 +67,21 @@ int main (int argc, char** argv)
             p.processBlock (b, m);
         }
         metersOk = metersOk && p.inputPeak.held > 0.45f && p.outputPeak.held > 0.3f;
-        for (auto* child : e->getChildren()) if (auto* meters = dynamic_cast<shared::style::Meters*> (child)) meters->tick();
+        for (auto* child : zoom.stage.getChildren()) if (auto* meters = dynamic_cast<shared::style::Meters*> (child)) meters->tick();
         const auto image = e->createComponentSnapshot (e->getLocalBounds(), true, 2.0f);
         auto out = juce::File::getCurrentWorkingDirectory().getChildFile (argc > 1 ? argv[1] : "ressac")
                        .withFileExtension (details ? "details.png" : "png");
         out.deleteFile();
         juce::FileOutputStream stream (out);
         juce::PNGImageFormat().writeImageToStream (image, stream);
+
+        // Déplier les réglages agrandit la fenêtre à la taille en cours, les replier la rend.
+        zoom.set (0.75f, true); const auto before = e->getHeight(); juce::Button* settings = nullptr;
+        for (auto* child : zoom.stage.getChildren()) if (auto* b = dynamic_cast<juce::Button*> (child); b != nullptr && b->getButtonText() == "Settings") settings = b;
+        settings->onClick(); const auto after = e->getHeight(), width = e->getWidth(); settings->onClick();
+        check (std::abs (std::abs (after - before) - 87) <= 1 && width == 510 && e->getHeight() == before, "Settings a 75 % : la hauteur suit, puis revient"); shared::style::Zoom::folder.deleteRecursively();
     }
-    const auto ok = onBeat < 0.1f && offBeat > 0.6f && restored && presetsOk && metersOk;
+    const auto ok = onBeat < 0.1f && offBeat > 0.6f && restored && presetsOk && metersOk && sizesOk;
     std::cout << "temps=" << onBeat << " contretemps=" << offBeat << " etat=" << restored << (ok ? " OK" : " ECHEC") << std::endl;
     return ok ? 0 : 1;
 }
