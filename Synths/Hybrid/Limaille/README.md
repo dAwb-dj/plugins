@@ -52,7 +52,7 @@ The Osc page reads from left to right like most wavetable synths: sub and noise,
 | A tutorial says | In Limaille |
 |---|---|
 | Pick a wavetable | Click the wave, or its name: pick a category, then a shape with its drawing. Search, at the top of the menu, finds one by name or by kind ("sync", "voice", "8-bit"). The arrows go to the next one. The sub has one button per shape |
-| WT Pos, or frame | WT Pos, the large knob under the wave. A table is a row of up to 64 shapes: the drawing shows them one behind the other, the first in front, and the bright one is playing. The knob gives its number. It is dimmed when the table has a single shape |
+| WT Pos, or frame | WT Pos, the large knob under the wave. A table is a row of up to 64 shapes: turn the knob and the drawing changes from one to the next, always showing the one you hear. The knob gives its number. It is dimmed when the table has a single shape |
 | Add a reverb, a distortion, a compressor... | FX page: click an empty slot, then pick a category and an effect, or type its name in Search |
 | Hyper, dimension | Widener |
 | Distortion with a filter before or after | Pre Filter and Post Filter: left for a low pass, right for a high pass |

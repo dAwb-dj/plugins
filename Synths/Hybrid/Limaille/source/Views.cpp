@@ -247,38 +247,25 @@ void WaveView::paint (juce::Graphics& g)
     const auto on = plugin.plain (oscParam (index, osc::on)) > 0.5f; const auto t = (int) plugin.plain (oscParam (index, osc::table));
     const auto own = plugin.sources.holdTable (index); const auto* table = own != nullptr ? own.get() : TableStore::get().ready (t);
     const auto pos = juce::jlimit (0.0f, 1.0f, plugin.display().voices.load() > 0 ? plugin.display().pos[index].load() : plugin.plain (oscParam (index, osc::pos)));
-    const auto shapes = shapesOf (table); const auto deep = shapes > 1;
+    const auto inner = area.reduced ((float) rim, 9); const auto middle = inner.getCentreY(), tall = 0.45f * inner.getHeight();
 
-    // Chaque forme recule d'un pas vers la droite et vers le haut. Une onde seule prend toute la place.
-    const auto inner = area.reduced (9, 9); const auto across = deep ? 0.2f * inner.getWidth() : 0.0f, up = deep ? 0.5f * inner.getHeight() : 0.0f, tall = (deep ? 0.25f : 0.46f) * inner.getHeight(), span = inner.getWidth() - across;
-    const auto leftOf = [&] (float depth) { return inner.getX() + depth * across; }; const auto middleOf = [&] (float depth) { return deep ? inner.getBottom() - tall - depth * up : inner.getCentreY(); };
-    // Relue dans une version peu riche : le trait reste net sans crénelage.
-    constexpr int level = 6; const auto length = table != nullptr ? (float) table->lengthOf (level) : 1.0f;
-    const auto reader = [&] (float depth)
+    canvas.paint (g, getLocalBounds(), 0, [&] (juce::Graphics& b)
+    { drawBack (b); b.setColour (palette.seam); b.drawHorizontalLine (juce::roundToInt (middle), inner.getX(), inner.getRight()); }, [&] (Canvas& c)
     {
-        const auto where = depth * (float) (table->frameCount() - 1); const auto f = juce::jmin ((int) where, table->frameCount() - 2);
-        return [a = table->frame (level, f), b = table->frame (level, f + 1), m = where - (float) f, length] (float x)
-        { const auto k = juce::jlimit (0.0f, length - 0.01f, length * x); const auto j = (int) k; const auto r = k - (float) j; const auto read = [&] (const float* w) { return w[j] + r * (w[j + 1] - w[j]); }; return read (a) + m * (read (b) - read (a)); };
-    };
-
-    canvas.paint (g, getLocalBounds(), keyOf (on, t, (juce::int64) (juce::pointer_sized_int) table, plugin.sources.arrivals()), [&] (juce::Graphics& b)
-    {
-        drawBack (b); const auto ink = on ? palette.accent : palette.edge;
         if (table == nullptr) return;
-        if (! deep) { b.setColour (palette.seam); b.drawHorizontalLine (juce::roundToInt (inner.getCentreY()), inner.getX(), inner.getRight()); if (on) return; }
-        const auto lines = juce::jmin (shapes, 18); const float dashes[] { 3.2f, 2.2f };
-        for (int i = lines - 1; i >= 0; --i)
+        // Une seule forme, celle qu'on entend. La moyenne sur une période de l'harmonique le plus aigu efface les ondulations
+        // que la limite de bande laisse aux angles : un carré se dessine carré.
+        constexpr int level = 4, top = shared::Wavetable::harmonics >> 2; const auto size = table->lengthOf (level), wide = juce::jmax (1, size / top);
+        const auto where = pos * (float) (table->frameCount() - 1); const auto f = juce::jmin ((int) where, table->frameCount() - 2); const auto m = where - (float) f;
+        const auto *one = table->frame (level, f), *two = table->frame (level, f + 1);
+        const auto smooth = [&] (int j) { auto sum = 0.0f; for (int i = 0; i < wide; ++i) { const auto k = (j + i - wide / 2 + size) & (size - 1); sum += one[k] + m * (two[k] - one[k]); } return sum / (float) wide; };
+        const auto count = c.columns(); heights.assign ((size_t) count, middle);
+        for (int i = 0; i < count; ++i)
         {
-            const auto depth = lines > 1 ? (float) i / (float) (lines - 1) : 0.0f; const auto shape = reader (depth); juce::Path p;
-            for (int k = 0; k <= 110; ++k) { const auto x = (float) k / 110; const juce::Point<float> at (leftOf (depth) + x * span, middleOf (depth) - tall * shape (x)); if (k == 0) p.startNewSubPath (at); else p.lineTo (at); }
-            juce::Path filings; juce::PathStrokeType (1.0f).createDashedStroke (filings, p, dashes, 2); b.setColour (ink.withAlpha ((on ? 0.62f : 0.5f) - 0.38f * depth)); b.fillPath (filings);
+            const auto x = (float) size * juce::jlimit (0.0f, 1.0f, (c.toPoints (i) - inner.getX()) / inner.getWidth()); heights[(size_t) i] = middle - tall * juce::jlimit (-1.0f, 1.0f, smooth (juce::roundToInt (x)));
         }
-    }, [&] (Canvas& c)
-    {
-        if (! on || table == nullptr) return;
-        const auto count = c.columns(); const auto left = leftOf (pos), middle = middleOf (pos); heights.assign ((size_t) count, middle); const auto shape = reader (pos);
-        for (int i = 0; i < count; ++i) heights[(size_t) i] = middle - tall * shape (juce::jlimit (0.0f, 1.0f, (c.toPoints (i) - left) / span));
-        c.stretch (heights, 1.8f, palette.text.interpolatedWith (palette.accent, 0.2f), left, left + span); c.restore (rim);
+        if (on) c.below (heights, 0.2f, 0.02f, palette.accent);
+        c.stretch (heights, on ? 2.2f : 1.4f, on ? palette.text.interpolatedWith (palette.accent, 0.25f) : palette.edge, inner.getX(), inner.getRight()); c.restore (rim);
     });
 }
 

@@ -32,7 +32,7 @@ private:
 class WaveView final : public View
 {
 public:
-    WaveView (Processor& p, int o) : View (p), index (o) { setTooltip ("The shapes of this wavetable, the first in front. The bright one is playing. Click to choose another wavetable, drag up or down to move WT Pos"); still = rim; setMouseCursor (juce::MouseCursor::PointingHandCursor); }
+    WaveView (Processor& p, int o) : View (p), index (o) { setTooltip ("The wave you hear. Turn WT Pos to change its shape, or drag up or down here. Click to choose another wavetable"); still = rim; setMouseCursor (juce::MouseCursor::PointingHandCursor); }
     void paint (juce::Graphics&) override;
     void mouseDown (const juce::MouseEvent&) override { start = plugin.plain (oscParam (index, osc::pos)); moving = false; }
     void mouseDrag (const juce::MouseEvent& e) override

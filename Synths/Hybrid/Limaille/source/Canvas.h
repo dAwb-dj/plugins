@@ -60,10 +60,17 @@ public:
         for (int x = first; x < count; ++x)
         {
             const auto y = heights[(size_t) x] * scale, before = 0.5f * (y + heights[(size_t) juce::jmax (first, x - 1)] * scale), after = 0.5f * (y + heights[(size_t) juce::jmin (count - 1, x + 1)] * scale);
-            const auto low = juce::jmin (before, after, y), high = juce::jmax (before, after, y), slope = after - before, straight = 1 / std::sqrt (1 + slope * slope), tall = reach / straight;
-            for (int py = juce::jmax (0, (int) (low - juce::jmin (tall, 3 * reach))), end = juce::jmin (height - 1, (int) (high + juce::jmin (tall, 3 * reach))); py <= end; ++py)
+            const auto low = juce::jmin (before, after, y), high = juce::jmax (before, after, y), slope = std::abs (after - before);
+            // Au-delà du trait, sa pente ne compte que si la courbe continue de ce côté : sinon chaque angle finirait en pointe.
+            auto above = 1.0f, under = 1.0f;
+            if (slope > 0.3f)
             {
-                const auto at = (float) py + 0.5f, d = juce::jmax (0.0f, low - at, at - high) * straight; if (d >= reach) continue;
+                auto top = low, bottom = high; for (int i = juce::jmax (first, x - 2); i <= juce::jmin (count - 1, x + 2); ++i) { top = juce::jmin (top, heights[(size_t) i] * scale); bottom = juce::jmax (bottom, heights[(size_t) i] * scale); }
+                const auto lean = [slope] (float more) { const auto s = juce::jmin (slope, 0.5f * more); return 1 / std::sqrt (1 + s * s); }; above = lean (low - top); under = lean (bottom - high);
+            }
+            for (int py = juce::jmax (0, (int) (low - juce::jmin (reach / above, 3 * reach))), end = juce::jmin (height - 1, (int) (high + juce::jmin (reach / under, 3 * reach))); py <= end; ++py)
+            {
+                const auto at = (float) py + 0.5f, d = juce::jmax (0.0f, (low - at) * above, (at - high) * under); if (d >= reach) continue;
                 const auto far = 1 - d / reach; ink.on (row (py) + 4 * x, juce::jmin (1.0f, juce::jlimit (0.0f, 1.0f, core - d) + 0.32f * far * far));
             }
         }
