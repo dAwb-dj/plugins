@@ -3,6 +3,7 @@
 #include "Tempo.h"
 #include "Views.h"
 #include <ui/Choice.h>
+#include <ui/Zoom.h>
 
 namespace luette
 {
@@ -89,17 +90,21 @@ public:
     /** Pour la capture : ouvre les temps de réverbe. */
     void showTimes() { times.setToggleState (true, juce::sendNotificationSync); }
     void paint (juce::Graphics&) override;
-    void paintOverChildren (juce::Graphics&) override;
-    void resized() override;
+    void resized() override { zoom.resized(); }
+    shared::style::Zoom& size() { return zoom; }
 
 private:
     void timerCallback() override { tick(); }
+    void draw (juce::Graphics&);
+    void drawOver (juce::Graphics&);
+    void arrange();
     juce::String advice() const;
     void listen (Assistant::Goal);
 
     Processor& plugin;
     Look look;
-    juce::TooltipWindow tooltips { this, 600 };
+    shared::style::Zoom zoom { *this, 1060, 666, JucePlugin_Name, 1.0f };
+    juce::TooltipWindow tooltips { &zoom.stage, 600 };
     shared::PresetBar presetBar;
 
     Stage compStage, toneStage, cleanStage, colourStage;

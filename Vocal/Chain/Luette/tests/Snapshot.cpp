@@ -2,6 +2,7 @@
 // Arguments : image à écrire, puis fichiers de voix (WAV ou AIFF).
 #include "../source/Processor.h"
 #include "../source/Editor.h"
+#include <tests/WindowSizes.h>
 #include <iostream>
 
 using namespace luette;
@@ -42,7 +43,7 @@ static Buffer load (const juce::File& f, float lufs, float gap = 55)
 
 int main (int argc, char** argv)
 {
-    juce::ScopedJuceInitialiser_GUI gui;
+    juce::ScopedJuceInitialiser_GUI gui; shared::tests::ownWindowFolder();
     if (argc < 3) { std::cout << "Usage : LuetteSnapshot image.png voix.aiff..." << std::endl; return 2; }
     const auto cwd = juce::File::getCurrentWorkingDirectory();
     Processor p; shared::PresetBank bank (p.state, presets, keptByPresets);
@@ -153,6 +154,7 @@ int main (int argc, char** argv)
 
     std::unique_ptr<juce::AudioProcessorEditor> e (p.createEditor());
     auto& editor = dynamic_cast<Editor&> (*e);
+    shared::tests::windowSizes (*e, editor.size(), check);
     { p.assistant.start (Assistant::Goal::mix); auto n = 0, loops = 0; each = [&] { if (++n % 10 == 0) p.assistant.tick(); }; while (p.assistant.running() && ++loops < 6) run (voice); p.prepareToPlay (sr, block); }
     auto count = 0; each = [&] { if (++count % 3 == 0) editor.tick(); };
     { Buffer part (2, (int) (sr * 6.4)); for (int c = 0; c < 2; ++c) part.copyFrom (c, 0, voice, c, 0, part.getNumSamples()); run (part); }
@@ -162,14 +164,14 @@ int main (int argc, char** argv)
     { juce::FileOutputStream stream (target); juce::PNGImageFormat().writeImageToStream (image, stream); }
 
     // Seconde image : les réglages avancés ouverts.
-    for (auto* child : e->getChildren())
+    for (auto* child : editor.size().stage.getChildren())
         if (auto* gear = dynamic_cast<juce::Button*> (child); gear != nullptr && gear->getName() == "Settings") gear->setToggleState (true, juce::sendNotificationSync);
     const auto open = e->createComponentSnapshot (e->getLocalBounds(), true, 2.0f);
     const auto second = target.getSiblingFile (target.getFileNameWithoutExtension() + "-advanced.png"); second.deleteFile();
     { juce::FileOutputStream stream (second); juce::PNGImageFormat().writeImageToStream (open, stream); }
 
     // Troisième image : les temps de réverbe, au tempo d'un morceau à 128 BPM.
-    for (auto* child : e->getChildren())
+    for (auto* child : editor.size().stage.getChildren())
         if (auto* gear = dynamic_cast<juce::Button*> (child); gear != nullptr && gear->getName() == "Settings") gear->setToggleState (false, juce::sendNotificationSync);
     p.bpm = 128; editor.showTimes(); editor.tick();
     const auto times = e->createComponentSnapshot (e->getLocalBounds(), true, 2.0f);

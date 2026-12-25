@@ -250,8 +250,8 @@ Editor::Editor (Processor& p)
     setOpaque (true);
     for (juce::Component* c : std::initializer_list<juce::Component*> { &presetBar, &compStage, &toneStage, &cleanStage, &colourStage,
              &levels, &voice, &compView, &tone, &shine, &mix, &fit, &original,
-             &input, &output, &cut, &gate, &depth, &denoise, &sib, &sibHz, &comp, &attack, &warm, &impact, &bright, &air, &twin, &compStyle, &warmType, &cleanPanel, &compPanel, &cleanGear, &compGear })
-        addAndMakeVisible (c);
+             &input, &output, &cut, &gate, &depth, &denoise, &sib, &sibHz, &comp, &attack, &warm, &impact, &bright, &air, &twin, &compStyle, &warmType, &cleanPanel, &compPanel, &cleanGear, &compGear, &zoom.button })
+        zoom.stage.addAndMakeVisible (c);
     cleanPanel.setVisible (false); compPanel.setVisible (false);
     cleanGear.setTooltip (fr ("Advanced gate settings, and listening to what the de-esser and denoise remove."));
     compGear.setTooltip (fr ("Advanced compression settings and output ceiling."));
@@ -272,7 +272,7 @@ Editor::Editor (Processor& p)
     listenNoise.onClick = [this] { plugin.listenNoise = listenNoise.getToggleState(); };
     const std::pair<const char*, const char*> bands[] { { "Body", "Natural warmth and weight of the voice." }, { "Mud", "Cut it when the vocal sounds muffled or boxy." },
                                                         { "Presence", "What makes the words understandable." }, { "Highs", "Overall sparkle, without the dynamic behavior of Air." } };
-    for (size_t b = 0; b < 4; ++b) addAndMakeVisible (*(eq[b] = std::make_unique<Knob> (p, id::eqDb[b], bands[b].first, bands[b].second)));
+    for (size_t b = 0; b < 4; ++b) zoom.stage.addAndMakeVisible (*(eq[b] = std::make_unique<Knob> (p, id::eqDb[b], bands[b].first, bands[b].second)));
 
     mix.setColour (juce::TextButton::buttonColourId, colour::rose);
     mix.setColour (juce::TextButton::textColourOffId, colour::night);
@@ -296,10 +296,13 @@ Editor::Editor (Processor& p)
         if (times.getToggleState()) { tempoPanel.toFront (false); tempoPanel.tick(); tempoPanel.grabKeyboardFocus(); }
     };
     tempoPanel.onClose = [this] { times.setToggleState (false, juce::sendNotification); };
-    addAndMakeVisible (times);
-    addChildComponent (tempoPanel);
+    zoom.stage.addAndMakeVisible (times);
+    zoom.stage.addChildComponent (tempoPanel);
 
-    setSize (1060, 666);
+    zoom.stage.draw = [this] (juce::Graphics& g) { draw (g); };
+    zoom.stage.over = [this] (juce::Graphics& g) { drawOver (g); };
+    arrange();
+    zoom.open();
     tick();
     startTimerHz (30);
 }
@@ -352,15 +355,17 @@ void Editor::tick()
     listenNoise.setToggleState (plugin.listenNoise, juce::dontSendNotification);
     // Le conseil et la barre de progression ne sont redessinés que s'ils changent.
     const auto key = shared::style::keyOf (advice().hashCode64(), running, juce::roundToInt (plugin.assistant.progress() * 400.0f));
-    if (key != shownAdvice) { shownAdvice = key; repaint (adviceArea.withHeight (adviceArea.getHeight() + 8)); }
+    if (key != shownAdvice) { shownAdvice = key; zoom.stage.repaint (adviceArea.withHeight (adviceArea.getHeight() + 8)); }
 }
 
-void Editor::paint (juce::Graphics& g)
+void Editor::paint (juce::Graphics& g) { g.fillAll (theme.night); }
+
+void Editor::draw (juce::Graphics& g)
 {
     // Le décor ne bouge jamais : dessiné une fois, puis recopié sous les vues qui se rafraîchissent.
-    background.paint (g, getLocalBounds(), shared::style::keyOf (bar.getY(), bar.getWidth()), [this] (juce::Graphics& b)
+    background.paint (g, zoom.stage.getLocalBounds(), shared::style::keyOf (bar.getY(), bar.getWidth()), [this] (juce::Graphics& b)
     {
-        shared::style::drawBackground (b, getLocalBounds().toFloat(), theme);
+        shared::style::drawBackground (b, zoom.stage.getLocalBounds().toFloat(), theme);
         // L'emblème : un fond de gorge, et la luette qui pend au milieu.
         juce::Path throat;
         throat.startNewSubPath (0.0f, 0.95f);
@@ -373,7 +378,7 @@ void Editor::paint (juce::Graphics& g)
     });
 }
 
-void Editor::paintOverChildren (juce::Graphics& g)
+void Editor::drawOver (juce::Graphics& g)
 {
     g.setColour (colour::paper);
     g.setFont (font (13.0f));
@@ -384,13 +389,18 @@ void Editor::paintOverChildren (juce::Graphics& g)
     g.setColour (colour::rose); g.fillRect (track.withWidth (track.getWidth() * plugin.assistant.progress()));
 }
 
-void Editor::resized()
+void Editor::arrange()
 {
-    auto area = getLocalBounds().reduced (20, 0);
+    auto area = zoom.stage.getLocalBounds().reduced (20, 0);
     area.removeFromTop (14);
     header = area.removeFromTop (shared::style::headerHeight);
     presetBar.setBounds (header.withSizeKeepingCentre (400, 28));
-    times.setBounds (header.withTrimmedRight (14).removeFromRight (128).withSizeKeepingCentre (128, 28));
+    {
+        auto right = header.withTrimmedRight (14).withSizeKeepingCentre (header.getWidth() - 14, 28);
+        zoom.button.setBounds (right.removeFromRight (58));
+        right.removeFromRight (8);
+        times.setBounds (right.removeFromRight (128));
+    }
     tempoPanel.setBounds (juce::Rectangle<int> (620, 340).withPosition (header.getRight() - 620, header.getBottom() + 6));
     area.removeFromTop (12);
 

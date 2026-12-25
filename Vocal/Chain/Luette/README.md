@@ -44,6 +44,8 @@ Decay is the tail minus the pre-delay, so pre-delay plus decay lasts exactly the
 | | Double | a detuned copy on each side |
 | Bottom | Input, Output | the vocal should come in between the two markers (about -18 LUFS) |
 
+The percentage button at the top sets the window size: seven sizes, from 50 to 200 %. The size is kept for this Mac, and the window opens smaller if the screen needs it.
+
 The gear in the Cleanup and Compression headers opens advanced settings, over the card's display:
 
 | Gear | Controls | What it does |
